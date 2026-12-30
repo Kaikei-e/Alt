@@ -176,6 +176,14 @@ func scrapingDomainFromProto(sd *datahubv1.ScrapingDomain) (*domain.ScrapingDoma
 	if err != nil {
 		return nil, err
 	}
+	aiUse := domain.AIUseFollowSite
+	if raw := sd.GetAiUse(); raw != "" {
+		parsed, err := domain.ParseAIUse(raw)
+		if err != nil {
+			return nil, err
+		}
+		aiUse = parsed
+	}
 
 	out := &domain.ScrapingDomain{
 		ID:                 id,
@@ -185,6 +193,7 @@ func scrapingDomainFromProto(sd *datahubv1.ScrapingDomain) (*domain.ScrapingDoma
 		AllowMLTraining:    sd.GetAllowMlTraining(),
 		AllowCacheDays:     int(sd.GetAllowCacheDays()),
 		ForceRespectRobots: sd.GetForceRespectRobots(),
+		AIUse:              aiUse,
 		// The driver normalises a NULL text[] to an empty slice, and the
 		// robots matcher treats nil and empty identically. Keeping it
 		// non-nil here means a round trip through the wire cannot turn
@@ -220,6 +229,10 @@ func scrapingDomainToProto(sd *domain.ScrapingDomain) *datahubv1.ScrapingDomain 
 	if sd == nil {
 		return nil
 	}
+	aiUse := sd.AIUse
+	if aiUse == "" {
+		aiUse = domain.AIUseFollowSite
+	}
 	out := &datahubv1.ScrapingDomain{
 		Id:              sd.ID.String(),
 		Domain:          sd.Domain,
@@ -231,6 +244,7 @@ func scrapingDomainToProto(sd *domain.ScrapingDomain) *datahubv1.ScrapingDomain 
 		// an out-of-range value's intent (rule 8: no silent fallback).
 		AllowCacheDays:      safeconv.Int32(sd.AllowCacheDays),
 		ForceRespectRobots:  sd.ForceRespectRobots,
+		AiUse:               string(aiUse),
 		RobotsDisallowPaths: sd.RobotsDisallowPaths,
 		RobotsTxtFetchedAt:  timePtrToProto(sd.RobotsTxtFetchedAt),
 		CreatedAt:           timeToProto(sd.CreatedAt),
@@ -268,6 +282,10 @@ func scrapingPolicyUpdateToProto(u *domain.ScrapingPolicyUpdate) *datahubv1.Scra
 		// the RPC still reports success (rule 8: no silent fallback).
 		v := safeconv.Int32(*u.AllowCacheDays)
 		out.AllowCacheDays = &v
+	}
+	if u.AIUse != nil {
+		v := string(*u.AIUse)
+		out.AiUse = &v
 	}
 	return out
 }

@@ -43,8 +43,21 @@ func (s *stubDB) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTa
 	return s.fetchTagsResult, s.fetchTagsErr
 }
 
+func withDefaultTestURL(a *domain.ArticleContent) *domain.ArticleContent {
+	if a == nil || a.URL != "" {
+		return a
+	}
+	cp := *a
+	cp.URL = "https://example.com/1"
+	return &cp
+}
+
+func newTestTagsGateway(db tagStore, article articleReader, tagger tagGenerator, config Config, quota article_tags_quota_port.ArticleTagsQuotaPort) *FetchArticleTagsGateway {
+	return NewFetchArticleTagsGateway(db, article, tagger, config, quota, &stubDomainPolicy{sd: autoAIAllowedDomain()})
+}
+
 func (s *stubDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
-	return s.fetchArticle, s.fetchArticleErr
+	return withDefaultTestURL(s.fetchArticle), s.fetchArticleErr
 }
 
 func (s *stubDB) UpsertArticleTags(_ context.Context, articleID, feedID string, tags []domain.TagUpsert) (int32, error) {
@@ -91,7 +104,7 @@ func TestFetchArticleTags_ExistingTags_ReturnsCached(t *testing.T) {
 
 	db := &stubDB{fetchTagsResult: existingTags}
 	tagger := &stubTagger{enabled: true}
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -140,7 +153,7 @@ func TestFetchArticleTags_NoTags_GeneratesAndPersists(t *testing.T) {
 		},
 	}
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -205,7 +218,7 @@ func TestFetchArticleTags_GenerateFails_RetriesOnce(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.RetryBackoff = time.Millisecond // fast for testing
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -249,7 +262,7 @@ func TestFetchArticleTags_UpsertFails_StillReturnsTags(t *testing.T) {
 		},
 	}
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -292,7 +305,7 @@ func TestFetchArticleTags_EmptyFeedID_SkipsUpsert(t *testing.T) {
 		},
 	}
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -329,7 +342,7 @@ func TestFetchArticleTags_AllRetriesFail_ReturnsTheFailure(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.RetryBackoff = time.Millisecond
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, allowAllQuota{})
 
 	_, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err == nil || !strings.Contains(err.Error(), "fail-2") {
@@ -371,7 +384,7 @@ func TestFetchArticleTags_FailureIsNotAnArticleWithoutTags(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			gw := NewFetchArticleTagsGateway(tc.db, tc.db, tc.tagger, DefaultConfig(), allowAllQuota{})
+			gw := newTestTagsGateway(tc.db, tc.db, tc.tagger, DefaultConfig(), allowAllQuota{})
 
 			tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 
@@ -391,7 +404,7 @@ func TestFetchArticleTags_FailureIsNotAnArticleWithoutTags(t *testing.T) {
 func TestFetchArticleTags_NoCandidatesIsAnEmptySuccess(t *testing.T) {
 	db := &stubDB{fetchArticle: &domain.ArticleContent{ID: "article-1", FeedID: "feed-1"}}
 	tagger := &stubTagger{enabled: true, responses: []*mqhub_connect.GenerateTagsResponse{{Success: true}}}
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
 
 	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
 	if err != nil {
@@ -452,7 +465,7 @@ func TestFetchArticleTags_ConcurrentSameArticle_SingleGeneration(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0 // no retries for this test
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, allowAllQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, allowAllQuota{})
 
 	const goroutines = 10
 	var wg sync.WaitGroup
@@ -507,7 +520,7 @@ func (r *userScopedArticleReader) FetchArticleByID(ctx context.Context, _ string
 	if err != nil || u.UserID != r.ownerID {
 		return nil, nil //nolint:nilerr // stub returns (nil, nil) when caller lacks matching user context
 	}
-	return r.article, nil
+	return withDefaultTestURL(r.article), nil
 }
 
 type blockingTagger struct {
@@ -564,7 +577,7 @@ func TestFetchArticleTags_ConcurrentCrossUser_DoesNotShareSingleflightResult(t *
 
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, reader, tagger, cfg, allowAllQuota{})
+	gw := newTestTagsGateway(db, reader, tagger, cfg, allowAllQuota{})
 
 	var (
 		tagsA, tagsB []*domain.FeedTag
@@ -673,7 +686,7 @@ func TestFetchArticleTags_GenerationIsChargedAndBoundedByBudget(t *testing.T) {
 	db := &stubDB{fetchTagsResult: []*domain.FeedTag{}, fetchArticle: &domain.ArticleContent{ID: "a", FeedID: "f"}}
 	tagger := successfulTagger()
 	quota := &countingQuota{budget: 2}
-	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota)
+	gw := newTestTagsGateway(db, db, tagger, DefaultConfig(), quota)
 
 	refused := 0
 	for i := 0; i < 5; i++ {
@@ -697,7 +710,7 @@ func TestFetchArticleTags_GenerationIsChargedAndBoundedByBudget(t *testing.T) {
 func TestFetchArticleTags_StoredTagsAreNeverCharged(t *testing.T) {
 	db := &stubDB{fetchTagsResult: []*domain.FeedTag{{ID: "t", TagName: "stored"}}}
 	quota := &countingQuota{}
-	gw := NewFetchArticleTagsGateway(db, db, successfulTagger(), DefaultConfig(), quota)
+	gw := newTestTagsGateway(db, db, successfulTagger(), DefaultConfig(), quota)
 
 	for i := 0; i < 20; i++ {
 		tags, err := gw.FetchArticleTags(context.Background(), "article-1")
@@ -713,7 +726,7 @@ func TestFetchArticleTags_StoredTagsAreNeverCharged(t *testing.T) {
 func TestFetchArticleTags_DisabledGenerationIsNeverCharged(t *testing.T) {
 	db := &stubDB{fetchTagsResult: []*domain.FeedTag{}}
 	quota := &countingQuota{}
-	gw := NewFetchArticleTagsGateway(db, db, &stubTagger{enabled: false}, DefaultConfig(), quota)
+	gw := newTestTagsGateway(db, db, &stubTagger{enabled: false}, DefaultConfig(), quota)
 
 	if _, err := gw.FetchArticleTags(context.Background(), "article-1"); err != nil {
 		t.Fatal(err)
@@ -731,7 +744,7 @@ func TestFetchArticleTags_SlotReleasedOnErrorCancelAndPanic(t *testing.T) {
 	t.Run("generator error", func(t *testing.T) {
 		quota := &countingQuota{budget: 1}
 		tagger := &stubTagger{enabled: true, errors: []error{errors.New("boom"), errors.New("boom")}}
-		gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+		gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 		_, _ = gw.FetchArticleTags(context.Background(), "a")
 		if quota.released != 1 {
 			t.Errorf("released=%d", quota.released)
@@ -745,7 +758,7 @@ func TestFetchArticleTags_SlotReleasedOnErrorCancelAndPanic(t *testing.T) {
 			entered: make(chan struct{}),
 			release: make(chan struct{}),
 		}
-		gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+		gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 		ctx, cancel := context.WithCancel(context.Background())
 		errCh := make(chan error, 1)
 		go func() {
@@ -770,7 +783,7 @@ func TestFetchArticleTags_SlotReleasedOnErrorCancelAndPanic(t *testing.T) {
 
 	t.Run("panic", func(t *testing.T) {
 		quota := &countingQuota{budget: 1}
-		gw := NewFetchArticleTagsGateway(db, db, panicTagger{}, cfg, quota)
+		gw := newTestTagsGateway(db, db, panicTagger{}, cfg, quota)
 		func() {
 			defer func() { _ = recover() }()
 			_, _ = gw.FetchArticleTags(context.Background(), "a")
@@ -796,7 +809,7 @@ func TestNewFetchArticleTagsGateway_PanicsWithoutQuotaPort(t *testing.T) {
 			t.Error("expected a panic for a nil quota port")
 		}
 	}()
-	NewFetchArticleTagsGateway(db, db, &stubTagger{}, DefaultConfig(), nil)
+	newTestTagsGateway(db, db, &stubTagger{}, DefaultConfig(), nil)
 }
 
 // --- shared generation cancellation and quota tests ---
@@ -869,7 +882,7 @@ func (d *singleArticleDB) FetchArticleTags(_ context.Context, _ string) ([]*doma
 }
 
 func (d *singleArticleDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
-	return d.article, nil
+	return withDefaultTestURL(d.article), nil
 }
 
 func (d *singleArticleDB) UpsertArticleTags(_ context.Context, _ string, _ string, _ []domain.TagUpsert) (int32, error) {
@@ -894,7 +907,7 @@ func TestFetchArticleTags_FirstCallerCancel_SecondCallerGetsTagsAndSingleQuotaCh
 	quota := &atomicCountingQuota{}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	ctx2 := context.Background()
@@ -976,7 +989,7 @@ func TestFetchArticleTags_ConcurrentSameArticle_Control(t *testing.T) {
 	quota := &atomicCountingQuota{}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	type result struct {
 		tags []*domain.FeedTag
@@ -1038,7 +1051,7 @@ func TestFetchArticleTags_SecondCallerCancel_ReturnsContextErrorWhileFirstGetsTa
 	quota := &atomicCountingQuota{}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	ctx2, cancel2 := context.WithCancel(context.Background())
 
@@ -1106,7 +1119,7 @@ func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testin
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
 	cfg.TagGenerationTimeoutMs = 5000
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), sharedCtxKey{}, "kept"))
 	done := make(chan error, 1)
@@ -1165,7 +1178,7 @@ func TestFetchArticleTags_AlreadyCancelledContext_ReturnsErrorWithoutChargingQuo
 	quota := &atomicCountingQuota{}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -1198,7 +1211,7 @@ func (d *timedStoreDB) FetchArticleTags(_ context.Context, _ string) ([]*domain.
 }
 
 func (d *timedStoreDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
-	return d.article, nil
+	return withDefaultTestURL(d.article), nil
 }
 
 func (d *timedStoreDB) UpsertArticleTags(ctx context.Context, _ string, _ string, tags []domain.TagUpsert) (int32, error) {
@@ -1288,7 +1301,7 @@ func TestFetchArticleTags_SlowFirstAttemptStillRetriesAndStores(t *testing.T) {
 	cfg.MaxRetries = 1
 	cfg.RetryBackoff = 20 * time.Millisecond
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
 	tags, err := gw.FetchArticleTags(context.Background(), "article-slow-retry")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -1334,7 +1347,7 @@ func TestFetchArticleTags_SlowFirstAttemptStillStoresGeneratedTags(t *testing.T)
 	cfg.TagGenerationTimeoutMs = 200
 	cfg.MaxRetries = 0
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
 	tags, err := gw.FetchArticleTags(context.Background(), "article-slow-store")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -1376,7 +1389,7 @@ func TestFetchArticleTags_NormalGenerationStoresTags_Control(t *testing.T) {
 	cfg.MaxRetries = 1
 	cfg.RetryBackoff = 10 * time.Millisecond
 
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
 	tags, err := gw.FetchArticleTags(context.Background(), "article-normal-store")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -1473,7 +1486,7 @@ func TestFetchArticleTags_SharedPanic_LoggedOnceWithStackWhenNoCallerWaits(t *te
 	quota := &atomicCountingQuota{onRelease: func() { close(released) }}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	out := captureLoggerOutput(t, func() {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -1525,7 +1538,7 @@ func TestFetchArticleTags_SharedPanic_LoggedOnceWithStackWithWaiter(t *testing.T
 	quota := &atomicCountingQuota{}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+	gw := newTestTagsGateway(db, db, tagger, cfg, quota)
 
 	var recovered any
 	out := captureLoggerOutput(t, func() {
@@ -1571,7 +1584,7 @@ func TestFetchArticleTags_NoPanic_NoErrorLog_Control(t *testing.T) {
 	}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
-	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	gw := newTestTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
 
 	out := captureLoggerOutput(t, func() {
 		tags, err := gw.FetchArticleTags(context.Background(), "article-no-panic")

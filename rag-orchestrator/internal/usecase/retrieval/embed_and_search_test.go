@@ -327,7 +327,7 @@ func TestEmbedAndSearch_HybridSearcher_UsedInsteadOfBM25AndVector(t *testing.T) 
 	assert.Equal(t, "fused result", sc.OriginalResults[0].Chunk.Content)
 	assert.Empty(t, sc.BM25Results, "hybrid searcher path should not run a separate BM25 arm")
 	mockChunkRepo.AssertNotCalled(t, "Search", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	mockChunkRepo.AssertNotCalled(t, "SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	mockChunkRepo.AssertNotCalled(t, "SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestEmbedAndSearch_HybridSearcher_SkippedWhenCandidateArticlesScoped(t *testing.T) {
@@ -351,7 +351,7 @@ func TestEmbedAndSearch_HybridSearcher_SkippedWhenCandidateArticlesScoped(t *tes
 		UserUUID:            testUUID,
 	}
 
-	mockChunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID).Return([]domain.SearchResult{
+	mockChunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID, "").Return([]domain.SearchResult{
 		{Chunk: domain.RagChunk{Content: "scoped result"}, Score: 0.7, ArticleID: "art-1"},
 	}, nil)
 

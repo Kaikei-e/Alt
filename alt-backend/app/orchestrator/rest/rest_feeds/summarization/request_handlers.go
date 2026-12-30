@@ -47,6 +47,9 @@ func RestHandleSummarizeFeed(container *di.ApplicationComponents, cfg *config.Co
 
 		articleID, articleTitle, existed, err := container.SummarizeArticleUsecase.EnsureArticle(ctx, req.FeedURL)
 		if err != nil {
+			if isKnownPolicyError(err) {
+				return handleError(c, err, "ensure_article")
+			}
 			logger.Logger.ErrorContext(ctx, "Failed to resolve article before summarization", "error", err, "url", req.FeedURL)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check article existence")
 		}
@@ -104,6 +107,9 @@ func RestHandleSummarizeFeedQueue(container *di.ApplicationComponents, cfg *conf
 
 		articleID, articleTitle, existed, err := container.SummarizeArticleUsecase.EnsureArticle(ctx, req.FeedURL)
 		if err != nil {
+			if isKnownPolicyError(err) {
+				return handleError(c, err, "ensure_article")
+			}
 			logger.Logger.ErrorContext(ctx, "Failed to resolve article before queueing", "error", err, "url", req.FeedURL)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Failed to check article existence")
 		}

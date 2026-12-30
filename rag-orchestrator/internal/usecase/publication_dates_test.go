@@ -133,7 +133,7 @@ func TestRetrieveContext_DropsAContextKnownToBeOutsideThePeriod(t *testing.T) {
 	encoder := new(MockVectorEncoder)
 	encoder.On("Encode", mock.Anything, mock.Anything).Return([][]float32{queryVec}, nil)
 	chunkRepo.On("Search", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.SearchResult{}, nil)
-	chunkRepo.On("SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	chunkRepo.On("SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return([]domain.SearchResult{}, nil)
 
 	uc := usecase.NewRetrieveContextUsecase(

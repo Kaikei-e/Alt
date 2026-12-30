@@ -361,14 +361,26 @@ func startStubServer(t *testing.T) int {
 		"nextId":     "art-002",
 	}))
 
-	dataHubProcedure(mux, "GetArticleContent", jsonPost(map[string]interface{}{
-		"articleId":   "art-001",
-		"title":       "Rust Memory Safety",
-		"content":     "An article about memory safety in Rust.",
-		"url":         "https://example.com/rust-memory-safety",
-		"userId":      "user-001",
-		"publishedAt": "2026-03-25T09:30:00Z",
-	}))
+	dataHubProcedure(mux, "GetArticleContent", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		body := map[string]interface{}{
+			"articleId":   "art-001",
+			"title":       "Rust Memory Safety",
+			"content":     "An article about memory safety in Rust.",
+			"url":         "https://example.com/rust-memory-safety",
+			"userId":      "user-001",
+			"publishedAt": "2026-03-25T09:30:00Z",
+		}
+		if articleContentReadingOnly.Load() {
+			body["readingOnly"] = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(body)
+	})
 
 	dataHubProcedure(mux, "UpsertArticleTags", jsonPost(map[string]interface{}{
 		"success":       true,
@@ -410,6 +422,10 @@ func startStubServer(t *testing.T) int {
 		"since": "2026-04-14T00:00:00Z",
 		"until": "2026-04-15T00:00:00Z",
 		"count": 1,
+	}))
+
+	dataHubProcedure(mux, "ListAIMaterialHosts", jsonPost(map[string]interface{}{
+		"hosts": []string{"example.com"},
 	}))
 
 	// ---- alt-butterfly-facade proxy targets (Connect-RPC, JSON wire format) ----

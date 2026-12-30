@@ -24,22 +24,17 @@ import (
 // ── Tag catalog: ListUntaggedArticles RPC tests ──
 
 func TestListUntaggedArticles_Success(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockList := mocks.NewMockListUntaggedArticlesPort(ctrl)
-
-	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithTagCatalogPorts(nil, nil, mockList))
-
 	now := time.Now()
 	feedID := "feed-1"
 	expected := []internal_tag_port.UntaggedArticle{
 		{ID: "a1", Title: "Title 1", Content: "Content 1", UserID: "u1", FeedID: &feedID, CreatedAt: now},
 		{ID: "a2", Title: "Title 2", Content: "Content 2", UserID: "u1", FeedID: &feedID, CreatedAt: now.Add(-time.Hour)},
 	}
+	fakeList := &stubListUntagged{articles: expected, nextAt: &now, nextID: "a2", total: 5}
 
-	mockList.EXPECT().
-		ListUntaggedArticles(gomock.Any(), (*time.Time)(nil), "", 200).
-		Return(expected, &now, "a2", int32(5), nil)
+	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
+		WithTagCatalogPorts(nil, nil, fakeList),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUntaggedArticlesRequest{Limit: 200})
 	resp, err := h.ListUntaggedArticles(context.Background(), req)
@@ -67,17 +62,12 @@ func TestListUntaggedArticles_Success(t *testing.T) {
 }
 
 func TestListUntaggedArticles_WithCursor(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockList := mocks.NewMockListUntaggedArticlesPort(ctrl)
-
+	fakeList := &stubListUntagged{}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithTagCatalogPorts(nil, nil, mockList))
+		WithTagCatalogPorts(nil, nil, fakeList),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	cursorTime := time.Date(2026, 3, 17, 12, 0, 0, 0, time.UTC)
-
-	mockList.EXPECT().
-		ListUntaggedArticles(gomock.Any(), gomock.Any(), "prev-id", 100).
-		Return([]internal_tag_port.UntaggedArticle{}, (*time.Time)(nil), "", int32(0), nil)
 
 	req := connect.NewRequest(&datahubv1.ListUntaggedArticlesRequest{
 		LastCreatedAt: timestamppb.New(cursorTime),
@@ -92,6 +82,24 @@ func TestListUntaggedArticles_WithCursor(t *testing.T) {
 	if len(resp.Msg.GetArticles()) != 0 {
 		t.Fatalf("expected 0 articles, got %d", len(resp.Msg.GetArticles()))
 	}
+	if fakeList.gotLastID != "prev-id" || fakeList.gotLimit != 100 {
+		t.Fatalf("unexpected cursor/limit: %q %d", fakeList.gotLastID, fakeList.gotLimit)
+	}
+}
+
+type stubListUntagged struct {
+	articles  []internal_tag_port.UntaggedArticle
+	nextAt    *time.Time
+	nextID    string
+	total     int32
+	gotLastID string
+	gotLimit  int
+}
+
+func (s *stubListUntagged) ListUntaggedArticles(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
+	s.gotLastID = lastID
+	s.gotLimit = limit
+	return s.articles, s.nextAt, s.nextID, s.total, nil
 }
 
 func TestListUntaggedArticles_Unimplemented(t *testing.T) {
@@ -642,15 +650,15 @@ type fakeFetchArticlesByTagPort struct {
 	err        error
 	sawTagName string
 	sawLimit   int
-	sawUser    *domain.UserContext
+	sawUser    *uuid.UUID
+	sawHosts   []string
 }
 
-func (f *fakeFetchArticlesByTagPort) ExecuteByTagName(ctx context.Context, tagName string, _ *time.Time, limit int) ([]*domain.TagTrailArticle, error) {
+func (f *fakeFetchArticlesByTagPort) FetchArticlesByTagName(_ context.Context, tagName string, userID *uuid.UUID, _ *time.Time, limit int, hosts []string) ([]*domain.TagTrailArticle, error) {
 	f.sawTagName = tagName
 	f.sawLimit = limit
-	if u, err := domain.GetUserFromContext(ctx); err == nil {
-		f.sawUser = u
-	}
+	f.sawUser = userID
+	f.sawHosts = hosts
 	return f.articles, f.err
 }
 
@@ -665,7 +673,8 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 		}},
 	}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-		WithRAGToolPorts(nil, fake))
+		WithRAGToolPorts(nil, fake),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	resp, err := h.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 		TagName: "ai",
@@ -675,15 +684,17 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ai", fake.sawTagName)
 	assert.Equal(t, 10, fake.sawLimit)
-	require.NotNil(t, fake.sawUser, "FetchArticlesByTag must propagate user_id into context for the port")
-	assert.Equal(t, uuid.MustParse(testTrailUserID), fake.sawUser.UserID)
+	require.NotNil(t, fake.sawUser, "FetchArticlesByTag must pass user_id to the port")
+	assert.Equal(t, uuid.MustParse(testTrailUserID), *fake.sawUser)
+	assert.Equal(t, []string{"example.com"}, fake.sawHosts)
 	require.Len(t, resp.Msg.GetArticles(), 1)
 	assert.Equal(t, testTrailArticle, resp.Msg.GetArticles()[0].GetId())
 
 	for _, badUserID := range []string{"", "not-a-uuid", uuid.Nil.String()} {
 		port := &fakeFetchArticlesByTagPort{}
 		handler := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-			WithRAGToolPorts(nil, port))
+			WithRAGToolPorts(nil, port),
+			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 		_, err := handler.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 			TagName: "ai",
 			Limit:   10,

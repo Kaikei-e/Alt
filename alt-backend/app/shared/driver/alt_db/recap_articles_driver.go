@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const recapArticlesQuery = `
+var recapArticlesQuery = `
 SELECT
     COUNT(*) OVER() AS total_count,
     a.id,
@@ -26,12 +26,13 @@ SELECT
     NULL::text AS lang_hint
 FROM articles a
 WHERE a.created_at BETWEEN $1 AND $2 AND a.deleted_at IS NULL
+  AND ` + aiMaterialHostMatchSQL("a.url", 5) + `
 ORDER BY a.created_at DESC, a.id DESC
 OFFSET $3
 LIMIT $4`
 
 // FetchRecapArticles retrieves recap-ready articles with deterministic ordering.
-func (r *RecapRepository) FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery) (*domain.RecapArticlesPage, error) {
+func (r *RecapRepository) FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
@@ -45,7 +46,7 @@ func (r *RecapRepository) FetchRecapArticles(ctx context.Context, query domain.R
 
 	offset := (query.Page - 1) * query.PageSize
 
-	rows, err := r.pool.Query(ctx, recapArticlesQuery, query.From, query.To, offset, query.PageSize)
+	rows, err := r.pool.Query(ctx, recapArticlesQuery, query.From, query.To, offset, query.PageSize, nonNilTextArray(allowedHosts))
 	if err != nil {
 		logger.SafeErrorContext(ctx, "recap articles query failed", "error", err, "from", query.From, "to", query.To)
 		return nil, fmt.Errorf("fetch recap articles: %w", err)

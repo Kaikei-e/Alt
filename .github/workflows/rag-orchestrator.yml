@@ -108,7 +108,7 @@ jobs:
         working-directory: rag-orchestrator
         env:
           CGO_ENABLED: "1"
-        run: scripts/with-rag-db.sh go test -race -count=1 -timeout 3m -tags integration ./internal/adapter/rag_http/
+        run: scripts/with-rag-db.sh go test -race -count=1 -p 1 -timeout 3m -tags integration ./internal/adapter/rag_http/ ./internal/adapter/repository/ ./internal/infra/metrics/
 
       - name: Save Go race build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'

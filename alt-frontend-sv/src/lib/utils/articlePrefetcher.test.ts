@@ -1472,6 +1472,37 @@ describe("ArticlePrefetcher", () => {
 				prefetcher.getCachedArticleId("https://example.com/feed-0"),
 			).toBeNull();
 		});
+
+		it("caches and evicts summary_unavailable alongside the body", async () => {
+			mockedGetContent.mockResolvedValueOnce({
+				content: "<p>Reading only</p>",
+				article_id: "art-ro",
+				og_image_url: "",
+				og_image_proxy_url: "",
+				summary_unavailable: true,
+			});
+
+			await prefetcher.ensureContent("https://example.com/ro");
+			expect(
+				prefetcher.getCachedSummaryUnavailable("https://example.com/ro"),
+			).toBe(true);
+			expect(
+				prefetcher.getCachedSummaryUnavailable("https://example.com/other"),
+			).toBe(false);
+
+			for (let i = 0; i < 31; i++) {
+				prefetcher.seedCache(
+					`https://example.com/feed-${i}`,
+					`<p>Feed ${i}</p>`,
+					`art-${i}`,
+					`https://og/${i}.png`,
+				);
+			}
+
+			expect(
+				prefetcher.getCachedSummaryUnavailable("https://example.com/ro"),
+			).toBe(false);
+		});
 	});
 
 	// ADR-000884 cut the lookahead from 10 to 4 after a production 429, and the

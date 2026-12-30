@@ -54,7 +54,20 @@ func (f *tagFixture) FetchArticleByID(_ context.Context, id string) (*domain.Art
 	if f.noArticle {
 		return nil, nil
 	}
-	return &domain.ArticleContent{ID: id, Title: "t", Content: "c", FeedID: uuid.NewString()}, nil
+	return &domain.ArticleContent{ID: id, Title: "t", Content: "c", URL: "https://example.com/" + id, FeedID: uuid.NewString()}, nil
+}
+
+func (f *tagFixture) GetByDomain(context.Context, string) (*domain.ScrapingDomain, error) {
+	status := 200
+	now := time.Now()
+	robots := "User-agent: *\nAllow: /\n"
+	return &domain.ScrapingDomain{
+		Domain:              "example.com",
+		AIUse:               domain.AIUseFollowSite,
+		RobotsTxtLastStatus: &status,
+		RobotsTxtFetchedAt:  &now,
+		RobotsTxtContent:    &robots,
+	}, nil
 }
 
 func (f *tagFixture) IsEnabled() bool { return true }
@@ -93,7 +106,7 @@ func newTagWiredMux(t *testing.T, fx *tagFixture, budget, inFlight int) *http.Se
 
 	gcfg := fetch_article_tags_gateway.DefaultConfig()
 	gcfg.RetryBackoff = time.Millisecond
-	gw := fetch_article_tags_gateway.NewFetchArticleTagsGateway(fx, fx, fx, gcfg, limiter)
+	gw := fetch_article_tags_gateway.NewFetchArticleTagsGateway(fx, fx, fx, gcfg, limiter, fx)
 	rf := &randomFeedFixture{}
 
 	container.UserQuotaLimiter = limiter

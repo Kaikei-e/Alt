@@ -20,14 +20,23 @@ import (
 	"alt/config"
 	"alt/domain"
 	articlesv2 "alt/gen/proto/alt/articles/v2"
+	"alt/orchestrator/port/archive_article_port"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/usecase/archive_article_usecase"
+	"alt/utils/logger"
 )
 
 // mockArticleUsecase implements fetch_article_usecase.ArticleUsecase for testing.
 type mockArticleUsecase struct {
-	content    string
-	articleID  string
-	ogImageURL string
-	err        error
+	content            string
+	articleID          string
+	ogImageURL         string
+	err                error
+	summaryUnavailable bool
+}
+
+func (m *mockArticleUsecase) IsSummaryUnavailable(_ context.Context, _ *url.URL) bool {
+	return m.summaryUnavailable
 }
 
 func (m *mockArticleUsecase) Execute(ctx context.Context, articleURL string) (*string, error) {
@@ -325,4 +334,82 @@ func TestFailureScope_ReachesTheWireAsAResponseHeader(t *testing.T) {
 
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	assert.Equal(t, FailureScopeHost, resp.Header.Get(FailureScopeHeader))
+}
+
+func TestFetchArticleContent_SetsSummaryUnavailable(t *testing.T) {
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+	mockUsecase := &mockArticleUsecase{
+		content:            "body",
+		articleID:          "art-1",
+		summaryUnavailable: true,
+	}
+	handler := NewHandler(ArticleHandlerDeps{Article: mockUsecase}, &config.Config{}, slog.Default())
+
+	resp, err := handler.FetchArticleContent(createAuthContext(), connect.NewRequest(&articlesv2.FetchArticleContentRequest{
+		Url: "https://example.com/article",
+	}))
+	require.NoError(t, err)
+	assert.True(t, resp.Msg.GetSummaryUnavailable())
+}
+
+type stubPolicy struct {
+	allowed bool
+	err     error
+}
+
+func (s stubPolicy) CanFetchArticle(_ context.Context, _ string) (bool, error) {
+	return s.allowed, s.err
+}
+
+type noopArchiveSaver struct{}
+
+func (noopArchiveSaver) SaveArticle(_ context.Context, _ archive_article_port.ArticleRecord) error {
+	return nil
+}
+
+type noopArticleFetcher struct{}
+
+func (noopArticleFetcher) FetchArticleContents(_ context.Context, _ string) (*string, error) {
+	return nil, errors.New("fetcher must not be called")
+}
+
+func TestArchiveArticle_MapsPolicyErrors(t *testing.T) {
+	logger.InitLogger()
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+
+	tests := []struct {
+		name      string
+		policy    stubPolicy
+		wantCode  connect.Code
+		wantRetry string
+	}{
+		{
+			name:     "compliance refusal maps to PermissionDenied",
+			policy:   stubPolicy{allowed: false},
+			wantCode: connect.CodePermissionDenied,
+		},
+		{
+			name:      "crawl delay maps to ResourceExhausted with Retry-After",
+			policy:    stubPolicy{err: &scraping_policy_port.CrawlDelayError{Domain: "example.com", RetryAfter: 7 * time.Second}},
+			wantCode:  connect.CodeResourceExhausted,
+			wantRetry: "7",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := archive_article_usecase.NewArchiveArticleUsecase(noopArticleFetcher{}, noopArchiveSaver{}, tc.policy)
+			handler := NewHandler(ArticleHandlerDeps{ArchiveArticle: uc}, &config.Config{}, slog.Default())
+			_, err := handler.ArchiveArticle(createAuthContext(), connect.NewRequest(&articlesv2.ArchiveArticleRequest{
+				FeedUrl: "https://example.com/a",
+			}))
+			require.Error(t, err)
+			var connectErr *connect.Error
+			require.ErrorAs(t, err, &connectErr)
+			assert.Equal(t, tc.wantCode, connectErr.Code())
+			if tc.wantRetry != "" {
+				assert.Equal(t, tc.wantRetry, connectErr.Meta().Get("Retry-After"))
+			}
+		})
+	}
 }

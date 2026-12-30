@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { test as base } from "@playwright/test";
-import type { APIRequestContext } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
+import type { APIRequestContext, APIResponse } from "@playwright/test";
+import { expectStatusIn } from "../../_shared/http.js";
 import { env } from "./env.js";
 
 /**
@@ -83,6 +84,14 @@ function workerToken(workerIndex: number): string {
 /** Feed/article URL on the one host alt-backend's SSRF allowlist admits. */
 export function stubURL(path: string): string {
 	return `http://${env.stubHost}/alt-backend/e2e/${path}`;
+}
+
+/** 5xx: the SSRF guard stopped the fetch. 429: another request holds the host's turn, told apart from the DoS middleware's 429 by its message. */
+export async function expectStubFetchRefused(response: APIResponse): Promise<void> {
+	await expectStatusIn(response, [429, 500, 503, 504]);
+	if (response.status() !== 429) return;
+	expect(await response.text()).toContain("This site is busy with another request");
+	expect(Number(response.headers()["retry-after"])).toBeGreaterThan(0);
 }
 
 export const test = base.extend<Record<never, never>, WorkerFixtures>({
@@ -239,4 +248,4 @@ export const test = base.extend<Record<never, never>, WorkerFixtures>({
 	],
 });
 
-export { expect } from "@playwright/test";
+export { expect };

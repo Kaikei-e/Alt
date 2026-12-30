@@ -43,7 +43,20 @@ func (f *restTagFixture) UpsertArticleTags(context.Context, string, string, []do
 }
 
 func (f *restTagFixture) FetchArticleByID(_ context.Context, id string) (*domain.ArticleContent, error) {
-	return &domain.ArticleContent{ID: id, Title: "t", Content: "c", FeedID: uuid.NewString()}, nil
+	return &domain.ArticleContent{ID: id, Title: "t", Content: "c", URL: "https://example.com/1", FeedID: uuid.NewString()}, nil
+}
+
+func (f *restTagFixture) GetByDomain(_ context.Context, _ string) (*domain.ScrapingDomain, error) {
+	status := 200
+	now := time.Now()
+	robots := "User-agent: *\nAllow: /\n"
+	return &domain.ScrapingDomain{
+		Domain:              "example.com",
+		AIUse:               domain.AIUseFollowSite,
+		RobotsTxtLastStatus: &status,
+		RobotsTxtFetchedAt:  &now,
+		RobotsTxtContent:    &robots,
+	}, nil
 }
 
 func (f *restTagFixture) IsEnabled() bool { return true }
@@ -71,7 +84,7 @@ func newTagRouteServer(t *testing.T, fx *restTagFixture, budget, inFlight int) (
 
 	gcfg := fetch_article_tags_gateway.DefaultConfig()
 	gcfg.RetryBackoff = time.Millisecond
-	gw := fetch_article_tags_gateway.NewFetchArticleTagsGateway(fx, fx, fx, gcfg, limiter)
+	gw := fetch_article_tags_gateway.NewFetchArticleTagsGateway(fx, fx, fx, gcfg, limiter, fx)
 
 	container := &di.ApplicationComponents{
 		UserQuotaLimiter:        limiter,

@@ -201,6 +201,9 @@ const (
 	// DataHubServiceListScrapingDomainsProcedure is the fully-qualified name of the DataHubService's
 	// ListScrapingDomains RPC.
 	DataHubServiceListScrapingDomainsProcedure = "/services.datahub.v1.DataHubService/ListScrapingDomains"
+	// DataHubServiceListAIMaterialHostsProcedure is the fully-qualified name of the DataHubService's
+	// ListAIMaterialHosts RPC.
+	DataHubServiceListAIMaterialHostsProcedure = "/services.datahub.v1.DataHubService/ListAIMaterialHosts"
 	// DataHubServiceUpdateScrapingDomainPolicyProcedure is the fully-qualified name of the
 	// DataHubService's UpdateScrapingDomainPolicy RPC.
 	DataHubServiceUpdateScrapingDomainPolicyProcedure = "/services.datahub.v1.DataHubService/UpdateScrapingDomainPolicy"
@@ -648,6 +651,8 @@ type DataHubServiceClient interface {
 	SaveScrapingDomain(context.Context, *connect.Request[v1.SaveScrapingDomainRequest]) (*connect.Response[v1.SaveScrapingDomainResponse], error)
 	// ListScrapingDomains pages through the recorded policies.
 	ListScrapingDomains(context.Context, *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error)
+	// ListAIMaterialHosts returns hosts whose text may be used by automatic AI features.
+	ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error)
 	// UpdateScrapingDomainPolicy applies a partial policy update. Unknown id is
 	// NotFound rather than a silent zero-row update.
 	UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error)
@@ -1377,6 +1382,12 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("ListScrapingDomains")),
 			connect.WithClientOptions(opts...),
 		),
+		listAIMaterialHosts: connect.NewClient[v1.ListAIMaterialHostsRequest, v1.ListAIMaterialHostsResponse](
+			httpClient,
+			baseURL+DataHubServiceListAIMaterialHostsProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("ListAIMaterialHosts")),
+			connect.WithClientOptions(opts...),
+		),
 		updateScrapingDomainPolicy: connect.NewClient[v1.UpdateScrapingDomainPolicyRequest, v1.UpdateScrapingDomainPolicyResponse](
 			httpClient,
 			baseURL+DataHubServiceUpdateScrapingDomainPolicyProcedure,
@@ -1963,6 +1974,7 @@ type dataHubServiceClient struct {
 	getScrapingDomainByID             *connect.Client[v1.GetScrapingDomainByIDRequest, v1.GetScrapingDomainByIDResponse]
 	saveScrapingDomain                *connect.Client[v1.SaveScrapingDomainRequest, v1.SaveScrapingDomainResponse]
 	listScrapingDomains               *connect.Client[v1.ListScrapingDomainsRequest, v1.ListScrapingDomainsResponse]
+	listAIMaterialHosts               *connect.Client[v1.ListAIMaterialHostsRequest, v1.ListAIMaterialHostsResponse]
 	updateScrapingDomainPolicy        *connect.Client[v1.UpdateScrapingDomainPolicyRequest, v1.UpdateScrapingDomainPolicyResponse]
 	saveDeclinedDomain                *connect.Client[v1.SaveDeclinedDomainRequest, v1.SaveDeclinedDomainResponse]
 	isDomainDeclined                  *connect.Client[v1.IsDomainDeclinedRequest, v1.IsDomainDeclinedResponse]
@@ -2290,6 +2302,11 @@ func (c *dataHubServiceClient) SaveScrapingDomain(ctx context.Context, req *conn
 // ListScrapingDomains calls services.datahub.v1.DataHubService.ListScrapingDomains.
 func (c *dataHubServiceClient) ListScrapingDomains(ctx context.Context, req *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error) {
 	return c.listScrapingDomains.CallUnary(ctx, req)
+}
+
+// ListAIMaterialHosts calls services.datahub.v1.DataHubService.ListAIMaterialHosts.
+func (c *dataHubServiceClient) ListAIMaterialHosts(ctx context.Context, req *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error) {
+	return c.listAIMaterialHosts.CallUnary(ctx, req)
 }
 
 // UpdateScrapingDomainPolicy calls services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy.
@@ -2924,6 +2941,8 @@ type DataHubServiceHandler interface {
 	SaveScrapingDomain(context.Context, *connect.Request[v1.SaveScrapingDomainRequest]) (*connect.Response[v1.SaveScrapingDomainResponse], error)
 	// ListScrapingDomains pages through the recorded policies.
 	ListScrapingDomains(context.Context, *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error)
+	// ListAIMaterialHosts returns hosts whose text may be used by automatic AI features.
+	ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error)
 	// UpdateScrapingDomainPolicy applies a partial policy update. Unknown id is
 	// NotFound rather than a silent zero-row update.
 	UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error)
@@ -3649,6 +3668,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		connect.WithSchema(dataHubServiceMethods.ByName("ListScrapingDomains")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataHubServiceListAIMaterialHostsHandler := connect.NewUnaryHandler(
+		DataHubServiceListAIMaterialHostsProcedure,
+		svc.ListAIMaterialHosts,
+		connect.WithSchema(dataHubServiceMethods.ByName("ListAIMaterialHosts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataHubServiceUpdateScrapingDomainPolicyHandler := connect.NewUnaryHandler(
 		DataHubServiceUpdateScrapingDomainPolicyProcedure,
 		svc.UpdateScrapingDomainPolicy,
@@ -4279,6 +4304,8 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceSaveScrapingDomainHandler.ServeHTTP(w, r)
 		case DataHubServiceListScrapingDomainsProcedure:
 			dataHubServiceListScrapingDomainsHandler.ServeHTTP(w, r)
+		case DataHubServiceListAIMaterialHostsProcedure:
+			dataHubServiceListAIMaterialHostsHandler.ServeHTTP(w, r)
 		case DataHubServiceUpdateScrapingDomainPolicyProcedure:
 			dataHubServiceUpdateScrapingDomainPolicyHandler.ServeHTTP(w, r)
 		case DataHubServiceSaveDeclinedDomainProcedure:
@@ -4652,6 +4679,10 @@ func (UnimplementedDataHubServiceHandler) SaveScrapingDomain(context.Context, *c
 
 func (UnimplementedDataHubServiceHandler) ListScrapingDomains(context.Context, *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListScrapingDomains is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListAIMaterialHosts is not implemented"))
 }
 
 func (UnimplementedDataHubServiceHandler) UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error) {

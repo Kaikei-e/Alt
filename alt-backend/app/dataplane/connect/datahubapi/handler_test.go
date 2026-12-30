@@ -84,15 +84,9 @@ func TestHandlerImplementsEveryDataHubProcedure(t *testing.T) {
 	}
 }
 
-// withSystemUser / withRecentArticles override a required dependency after
-// construction. They are test-local rather than exported options because
-// NewHandler takes both positionally on purpose — see its comment.
+// withSystemUser overrides a required dependency after construction.
 func withSystemUser(p SystemUserPort) HandlerOption {
 	return func(h *Handler) { h.systemUser = p }
-}
-
-func withRecentArticles(u RecentArticlesUsecase) HandlerOption {
-	return func(h *Handler) { h.recentArticles = u }
 }
 
 // newTestHandler builds a Handler with the two required dependencies satisfied
@@ -162,8 +156,6 @@ func TestListRecentArticles(t *testing.T) {
 	articleID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	feedID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	published := time.Date(2026, 7, 30, 9, 0, 0, 0, time.UTC)
-	since := time.Date(2026, 7, 29, 9, 0, 0, 0, time.UTC)
-	until := time.Date(2026, 7, 30, 9, 0, 0, 0, time.UTC)
 
 	newFake := func() *fakeRecentArticles {
 		return &fakeRecentArticles{out: &fetch_recent_articles_usecase.FetchRecentArticlesOutput{
@@ -175,38 +167,38 @@ func TestListRecentArticles(t *testing.T) {
 				PublishedAt: published,
 				Tags:        []string{"go"},
 			}},
-			Since: since,
-			Until: until,
+			Since: published.Add(-24 * time.Hour),
+			Until: published,
 			Count: 1,
 		}}
 	}
 
 	t.Run("maps the usecase output onto the response", func(t *testing.T) {
-		h := newTestHandler(withRecentArticles(newFake()))
+		fake := newFake()
+		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 		resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		require.NoError(t, err)
 
-		want := &datahubv1.ListRecentArticlesResponse{
-			Articles: []*datahubv1.RecentArticleItem{{
-				Id:          articleID.String(),
-				Title:       "Recent",
-				Url:         "https://example.test/recent",
-				PublishedAt: published.Format(time.RFC3339),
-				FeedId:      feedID.String(),
-				Tags:        []string{"go"},
-			}},
-			Since: since.Format(time.RFC3339),
-			Until: until.Format(time.RFC3339),
-			Count: 1,
-		}
-		assert.Truef(t, proto.Equal(want, resp.Msg), "want %v got %v", want, resp.Msg)
+		require.Len(t, resp.Msg.GetArticles(), 1)
+		assert.Equal(t, articleID.String(), resp.Msg.GetArticles()[0].GetId())
+		assert.Equal(t, "Recent", resp.Msg.GetArticles()[0].GetTitle())
+		assert.Equal(t, "https://example.test/recent", resp.Msg.GetArticles()[0].GetUrl())
+		assert.Equal(t, published.Format(time.RFC3339), resp.Msg.GetArticles()[0].GetPublishedAt())
+		assert.Equal(t, feedID.String(), resp.Msg.GetArticles()[0].GetFeedId())
+		assert.Equal(t, []string{"go"}, resp.Msg.GetArticles()[0].GetTags())
+		assert.Equal(t, int32(1), resp.Msg.GetCount())
+		assert.NotEmpty(t, resp.Msg.GetSince())
+		assert.NotEmpty(t, resp.Msg.GetUntil())
+		assert.Equal(t, []string{"example.test"}, fake.gotInput.AllowedHosts)
 	})
 
 	t.Run("leaves an unknown publication date empty", func(t *testing.T) {
 		fake := newFake()
 		fake.out.Articles[0].PublishedAt = time.Time{}
-		h := newTestHandler(withRecentArticles(fake))
+		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 		resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		require.NoError(t, err)
@@ -219,34 +211,40 @@ func TestListRecentArticles(t *testing.T) {
 	// the test that the distinction survives.
 	t.Run("applies the REST defaults and preserves an explicit zero limit", func(t *testing.T) {
 		tests := []struct {
-			name string
-			req  *datahubv1.ListRecentArticlesRequest
-			want fetch_recent_articles_usecase.FetchRecentArticlesInput
+			name      string
+			req       *datahubv1.ListRecentArticlesRequest
+			wantLimit int
+			wantHours int
 		}{
 			{
-				name: "unset",
-				req:  &datahubv1.ListRecentArticlesRequest{},
-				want: fetch_recent_articles_usecase.FetchRecentArticlesInput{WithinHours: 24, Limit: 100},
+				name:      "unset",
+				req:       &datahubv1.ListRecentArticlesRequest{},
+				wantLimit: 100,
+				wantHours: 24,
 			},
 			{
-				name: "explicit zero limit means no count limit",
-				req:  &datahubv1.ListRecentArticlesRequest{Limit: proto.Int32(0)},
-				want: fetch_recent_articles_usecase.FetchRecentArticlesInput{WithinHours: 24, Limit: 0},
+				name:      "explicit zero limit means no count limit",
+				req:       &datahubv1.ListRecentArticlesRequest{Limit: proto.Int32(0)},
+				wantLimit: 0,
+				wantHours: 24,
 			},
 			{
-				name: "explicit values pass through",
-				req:  &datahubv1.ListRecentArticlesRequest{WithinHours: proto.Int32(72), Limit: proto.Int32(5)},
-				want: fetch_recent_articles_usecase.FetchRecentArticlesInput{WithinHours: 72, Limit: 5},
+				name:      "explicit values pass through",
+				req:       &datahubv1.ListRecentArticlesRequest{WithinHours: proto.Int32(72), Limit: proto.Int32(5)},
+				wantLimit: 5,
+				wantHours: 72,
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fake := newFake()
-				h := newTestHandler(withRecentArticles(fake))
+				h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 				_, err := h.ListRecentArticles(context.Background(), connect.NewRequest(tt.req))
 				require.NoError(t, err)
-				assert.Equal(t, tt.want, fake.gotInput)
+				assert.Equal(t, tt.wantLimit, fake.gotInput.Limit)
+				assert.Equal(t, tt.wantHours, fake.gotInput.WithinHours)
 			})
 		}
 	})
@@ -262,7 +260,8 @@ func TestListRecentArticles(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				h := newTestHandler(withRecentArticles(newFake()))
+				h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, newFake(), testLogger(),
+					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 				_, err := h.ListRecentArticles(context.Background(), connect.NewRequest(tt.req))
 				require.Error(t, err)

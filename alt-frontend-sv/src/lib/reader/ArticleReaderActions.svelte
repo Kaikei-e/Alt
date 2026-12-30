@@ -10,6 +10,7 @@ import {
 	Sparkles,
 } from "@lucide/svelte";
 import { Button } from "#lib/components/ui/button/index.js";
+import { READING_ONLY_SUMMARY_MESSAGE } from "#lib/utils/errorClassification.js";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
 }
 
 const { reader }: Props = $props();
+const uid = $props.id();
+const summaryUnavailableNoteId = `${uid}-summarize-unavailable`;
 </script>
 
 <div class="reader-actions-cluster">
@@ -109,8 +112,12 @@ const { reader }: Props = $props();
 	<Button
 		data-testid="summarize-button"
 		aria-label={reader.summarizeAriaLabel}
+		aria-describedby={reader.summaryUnavailable
+			? summaryUnavailableNoteId
+			: undefined}
 		onclick={reader.handleSummarize}
-		disabled={reader.summarizer.buttonState === "loading" ||
+		disabled={reader.summaryUnavailable ||
+			reader.summarizer.buttonState === "loading" ||
 			(!reader.articleContent &&
 				reader.summarizer.buttonState !== "error" &&
 				reader.summarizer.buttonState !== "success")}
@@ -149,13 +156,23 @@ const { reader }: Props = $props();
 	{/if}
 </div>
 
+{#if reader.summaryUnavailable}
+	<p
+		class="notice notice--muted"
+		id={summaryUnavailableNoteId}
+		data-testid="summarize-unavailable-note"
+	>
+		{READING_ONLY_SUMMARY_MESSAGE}
+	</p>
+{/if}
+
 {#if reader.queueError}
 	<p class="notice notice--error" role="alert" data-testid="reader-queue-error">
 		{reader.queueError}
 	</p>
 {/if}
 
-{#if reader.isSummaryOffScreen}
+{#if reader.isSummaryOffScreen && !reader.summaryUnavailable}
 	{@const hasFailed = Boolean(reader.summarizer.summaryError)}
 	<p
 		class="notice"
@@ -186,6 +203,11 @@ const { reader }: Props = $props();
 		font-size: 0.82rem;
 		background: var(--surface-2, #f5f4f1);
 		border-left: 3px solid var(--alt-primary, #2f4f4f);
+	}
+
+	.notice--muted {
+		color: var(--alt-slate, #666666);
+		border-left-color: var(--surface-border, #c8c8c8);
 	}
 
 	.notice--error {

@@ -201,6 +201,9 @@ const (
 	// DataHubServiceListScrapingDomainsProcedure is the fully-qualified name of the DataHubService's
 	// ListScrapingDomains RPC.
 	DataHubServiceListScrapingDomainsProcedure = "/services.datahub.v1.DataHubService/ListScrapingDomains"
+	// DataHubServiceListAIMaterialHostsProcedure is the fully-qualified name of the DataHubService's
+	// ListAIMaterialHosts RPC.
+	DataHubServiceListAIMaterialHostsProcedure = "/services.datahub.v1.DataHubService/ListAIMaterialHosts"
 	// DataHubServiceUpdateScrapingDomainPolicyProcedure is the fully-qualified name of the
 	// DataHubService's UpdateScrapingDomainPolicy RPC.
 	DataHubServiceUpdateScrapingDomainPolicyProcedure = "/services.datahub.v1.DataHubService/UpdateScrapingDomainPolicy"
@@ -354,6 +357,15 @@ const (
 	// DataHubServiceUnsubscribeProcedure is the fully-qualified name of the DataHubService's
 	// Unsubscribe RPC.
 	DataHubServiceUnsubscribeProcedure = "/services.datahub.v1.DataHubService/Unsubscribe"
+	// DataHubServiceSetSubscriptionDailyCapProcedure is the fully-qualified name of the
+	// DataHubService's SetSubscriptionDailyCap RPC.
+	DataHubServiceSetSubscriptionDailyCapProcedure = "/services.datahub.v1.DataHubService/SetSubscriptionDailyCap"
+	// DataHubServiceGetFeedInflowByUserProcedure is the fully-qualified name of the DataHubService's
+	// GetFeedInflowByUser RPC.
+	DataHubServiceGetFeedInflowByUserProcedure = "/services.datahub.v1.DataHubService/GetFeedInflowByUser"
+	// DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure is the fully-qualified name of the
+	// DataHubService's BatchGetFeedLinkIDsByArticleIDs RPC.
+	DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure = "/services.datahub.v1.DataHubService/BatchGetFeedLinkIDsByArticleIDs"
 	// DataHubServiceAddFavoriteFeedProcedure is the fully-qualified name of the DataHubService's
 	// AddFavoriteFeed RPC.
 	DataHubServiceAddFavoriteFeedProcedure = "/services.datahub.v1.DataHubService/AddFavoriteFeed"
@@ -639,6 +651,8 @@ type DataHubServiceClient interface {
 	SaveScrapingDomain(context.Context, *connect.Request[v1.SaveScrapingDomainRequest]) (*connect.Response[v1.SaveScrapingDomainResponse], error)
 	// ListScrapingDomains pages through the recorded policies.
 	ListScrapingDomains(context.Context, *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error)
+	// ListAIMaterialHosts returns hosts whose text may be used by automatic AI features.
+	ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error)
 	// UpdateScrapingDomainPolicy applies a partial policy update. Unknown id is
 	// NotFound rather than a silent zero-row update.
 	UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error)
@@ -861,6 +875,12 @@ type DataHubServiceClient interface {
 	Subscribe(context.Context, *connect.Request[v1.SubscribeRequest]) (*connect.Response[v1.SubscribeResponse], error)
 	// Unsubscribe stops following a feed link. Idempotent.
 	Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error)
+	// SetSubscriptionDailyCap sets or clears the daily unread cap on a user's subscription.
+	SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error)
+	// GetFeedInflowByUser returns stored feed item counts per subscribed feed in a window.
+	GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error)
+	// BatchGetFeedLinkIDsByArticleIDs maps article ids belonging to a user to their feed_link_id.
+	BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error)
 	// AddFavoriteFeed stars the feed at a URL for one user.
 	//
 	// Unlike the two read-status writes above, this keeps its SELECT: the
@@ -1362,6 +1382,12 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("ListScrapingDomains")),
 			connect.WithClientOptions(opts...),
 		),
+		listAIMaterialHosts: connect.NewClient[v1.ListAIMaterialHostsRequest, v1.ListAIMaterialHostsResponse](
+			httpClient,
+			baseURL+DataHubServiceListAIMaterialHostsProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("ListAIMaterialHosts")),
+			connect.WithClientOptions(opts...),
+		),
 		updateScrapingDomainPolicy: connect.NewClient[v1.UpdateScrapingDomainPolicyRequest, v1.UpdateScrapingDomainPolicyResponse](
 			httpClient,
 			baseURL+DataHubServiceUpdateScrapingDomainPolicyProcedure,
@@ -1668,6 +1694,24 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("Unsubscribe")),
 			connect.WithClientOptions(opts...),
 		),
+		setSubscriptionDailyCap: connect.NewClient[v1.SetSubscriptionDailyCapRequest, v1.SetSubscriptionDailyCapResponse](
+			httpClient,
+			baseURL+DataHubServiceSetSubscriptionDailyCapProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("SetSubscriptionDailyCap")),
+			connect.WithClientOptions(opts...),
+		),
+		getFeedInflowByUser: connect.NewClient[v1.GetFeedInflowByUserRequest, v1.GetFeedInflowByUserResponse](
+			httpClient,
+			baseURL+DataHubServiceGetFeedInflowByUserProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("GetFeedInflowByUser")),
+			connect.WithClientOptions(opts...),
+		),
+		batchGetFeedLinkIDsByArticleIDs: connect.NewClient[v1.BatchGetFeedLinkIDsByArticleIDsRequest, v1.BatchGetFeedLinkIDsByArticleIDsResponse](
+			httpClient,
+			baseURL+DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("BatchGetFeedLinkIDsByArticleIDs")),
+			connect.WithClientOptions(opts...),
+		),
 		addFavoriteFeed: connect.NewClient[v1.AddFavoriteFeedRequest, v1.AddFavoriteFeedResponse](
 			httpClient,
 			baseURL+DataHubServiceAddFavoriteFeedProcedure,
@@ -1930,6 +1974,7 @@ type dataHubServiceClient struct {
 	getScrapingDomainByID             *connect.Client[v1.GetScrapingDomainByIDRequest, v1.GetScrapingDomainByIDResponse]
 	saveScrapingDomain                *connect.Client[v1.SaveScrapingDomainRequest, v1.SaveScrapingDomainResponse]
 	listScrapingDomains               *connect.Client[v1.ListScrapingDomainsRequest, v1.ListScrapingDomainsResponse]
+	listAIMaterialHosts               *connect.Client[v1.ListAIMaterialHostsRequest, v1.ListAIMaterialHostsResponse]
 	updateScrapingDomainPolicy        *connect.Client[v1.UpdateScrapingDomainPolicyRequest, v1.UpdateScrapingDomainPolicyResponse]
 	saveDeclinedDomain                *connect.Client[v1.SaveDeclinedDomainRequest, v1.SaveDeclinedDomainResponse]
 	isDomainDeclined                  *connect.Client[v1.IsDomainDeclinedRequest, v1.IsDomainDeclinedResponse]
@@ -1981,6 +2026,9 @@ type dataHubServiceClient struct {
 	listSubscriptions                 *connect.Client[v1.ListSubscriptionsRequest, v1.ListSubscriptionsResponse]
 	subscribe                         *connect.Client[v1.SubscribeRequest, v1.SubscribeResponse]
 	unsubscribe                       *connect.Client[v1.UnsubscribeRequest, v1.UnsubscribeResponse]
+	setSubscriptionDailyCap           *connect.Client[v1.SetSubscriptionDailyCapRequest, v1.SetSubscriptionDailyCapResponse]
+	getFeedInflowByUser               *connect.Client[v1.GetFeedInflowByUserRequest, v1.GetFeedInflowByUserResponse]
+	batchGetFeedLinkIDsByArticleIDs   *connect.Client[v1.BatchGetFeedLinkIDsByArticleIDsRequest, v1.BatchGetFeedLinkIDsByArticleIDsResponse]
 	addFavoriteFeed                   *connect.Client[v1.AddFavoriteFeedRequest, v1.AddFavoriteFeedResponse]
 	removeFavoriteFeed                *connect.Client[v1.RemoveFavoriteFeedRequest, v1.RemoveFavoriteFeedResponse]
 	getArticleTags                    *connect.Client[v1.GetArticleTagsRequest, v1.GetArticleTagsResponse]
@@ -2256,6 +2304,11 @@ func (c *dataHubServiceClient) ListScrapingDomains(ctx context.Context, req *con
 	return c.listScrapingDomains.CallUnary(ctx, req)
 }
 
+// ListAIMaterialHosts calls services.datahub.v1.DataHubService.ListAIMaterialHosts.
+func (c *dataHubServiceClient) ListAIMaterialHosts(ctx context.Context, req *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error) {
+	return c.listAIMaterialHosts.CallUnary(ctx, req)
+}
+
 // UpdateScrapingDomainPolicy calls services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy.
 func (c *dataHubServiceClient) UpdateScrapingDomainPolicy(ctx context.Context, req *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error) {
 	return c.updateScrapingDomainPolicy.CallUnary(ctx, req)
@@ -2513,6 +2566,22 @@ func (c *dataHubServiceClient) Subscribe(ctx context.Context, req *connect.Reque
 // Unsubscribe calls services.datahub.v1.DataHubService.Unsubscribe.
 func (c *dataHubServiceClient) Unsubscribe(ctx context.Context, req *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error) {
 	return c.unsubscribe.CallUnary(ctx, req)
+}
+
+// SetSubscriptionDailyCap calls services.datahub.v1.DataHubService.SetSubscriptionDailyCap.
+func (c *dataHubServiceClient) SetSubscriptionDailyCap(ctx context.Context, req *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error) {
+	return c.setSubscriptionDailyCap.CallUnary(ctx, req)
+}
+
+// GetFeedInflowByUser calls services.datahub.v1.DataHubService.GetFeedInflowByUser.
+func (c *dataHubServiceClient) GetFeedInflowByUser(ctx context.Context, req *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error) {
+	return c.getFeedInflowByUser.CallUnary(ctx, req)
+}
+
+// BatchGetFeedLinkIDsByArticleIDs calls
+// services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs.
+func (c *dataHubServiceClient) BatchGetFeedLinkIDsByArticleIDs(ctx context.Context, req *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error) {
+	return c.batchGetFeedLinkIDsByArticleIDs.CallUnary(ctx, req)
 }
 
 // AddFavoriteFeed calls services.datahub.v1.DataHubService.AddFavoriteFeed.
@@ -2872,6 +2941,8 @@ type DataHubServiceHandler interface {
 	SaveScrapingDomain(context.Context, *connect.Request[v1.SaveScrapingDomainRequest]) (*connect.Response[v1.SaveScrapingDomainResponse], error)
 	// ListScrapingDomains pages through the recorded policies.
 	ListScrapingDomains(context.Context, *connect.Request[v1.ListScrapingDomainsRequest]) (*connect.Response[v1.ListScrapingDomainsResponse], error)
+	// ListAIMaterialHosts returns hosts whose text may be used by automatic AI features.
+	ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error)
 	// UpdateScrapingDomainPolicy applies a partial policy update. Unknown id is
 	// NotFound rather than a silent zero-row update.
 	UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error)
@@ -3094,6 +3165,12 @@ type DataHubServiceHandler interface {
 	Subscribe(context.Context, *connect.Request[v1.SubscribeRequest]) (*connect.Response[v1.SubscribeResponse], error)
 	// Unsubscribe stops following a feed link. Idempotent.
 	Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error)
+	// SetSubscriptionDailyCap sets or clears the daily unread cap on a user's subscription.
+	SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error)
+	// GetFeedInflowByUser returns stored feed item counts per subscribed feed in a window.
+	GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error)
+	// BatchGetFeedLinkIDsByArticleIDs maps article ids belonging to a user to their feed_link_id.
+	BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error)
 	// AddFavoriteFeed stars the feed at a URL for one user.
 	//
 	// Unlike the two read-status writes above, this keeps its SELECT: the
@@ -3591,6 +3668,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		connect.WithSchema(dataHubServiceMethods.ByName("ListScrapingDomains")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataHubServiceListAIMaterialHostsHandler := connect.NewUnaryHandler(
+		DataHubServiceListAIMaterialHostsProcedure,
+		svc.ListAIMaterialHosts,
+		connect.WithSchema(dataHubServiceMethods.ByName("ListAIMaterialHosts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataHubServiceUpdateScrapingDomainPolicyHandler := connect.NewUnaryHandler(
 		DataHubServiceUpdateScrapingDomainPolicyProcedure,
 		svc.UpdateScrapingDomainPolicy,
@@ -3895,6 +3978,24 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		DataHubServiceUnsubscribeProcedure,
 		svc.Unsubscribe,
 		connect.WithSchema(dataHubServiceMethods.ByName("Unsubscribe")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceSetSubscriptionDailyCapHandler := connect.NewUnaryHandler(
+		DataHubServiceSetSubscriptionDailyCapProcedure,
+		svc.SetSubscriptionDailyCap,
+		connect.WithSchema(dataHubServiceMethods.ByName("SetSubscriptionDailyCap")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceGetFeedInflowByUserHandler := connect.NewUnaryHandler(
+		DataHubServiceGetFeedInflowByUserProcedure,
+		svc.GetFeedInflowByUser,
+		connect.WithSchema(dataHubServiceMethods.ByName("GetFeedInflowByUser")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceBatchGetFeedLinkIDsByArticleIDsHandler := connect.NewUnaryHandler(
+		DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure,
+		svc.BatchGetFeedLinkIDsByArticleIDs,
+		connect.WithSchema(dataHubServiceMethods.ByName("BatchGetFeedLinkIDsByArticleIDs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	dataHubServiceAddFavoriteFeedHandler := connect.NewUnaryHandler(
@@ -4203,6 +4304,8 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceSaveScrapingDomainHandler.ServeHTTP(w, r)
 		case DataHubServiceListScrapingDomainsProcedure:
 			dataHubServiceListScrapingDomainsHandler.ServeHTTP(w, r)
+		case DataHubServiceListAIMaterialHostsProcedure:
+			dataHubServiceListAIMaterialHostsHandler.ServeHTTP(w, r)
 		case DataHubServiceUpdateScrapingDomainPolicyProcedure:
 			dataHubServiceUpdateScrapingDomainPolicyHandler.ServeHTTP(w, r)
 		case DataHubServiceSaveDeclinedDomainProcedure:
@@ -4305,6 +4408,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceSubscribeHandler.ServeHTTP(w, r)
 		case DataHubServiceUnsubscribeProcedure:
 			dataHubServiceUnsubscribeHandler.ServeHTTP(w, r)
+		case DataHubServiceSetSubscriptionDailyCapProcedure:
+			dataHubServiceSetSubscriptionDailyCapHandler.ServeHTTP(w, r)
+		case DataHubServiceGetFeedInflowByUserProcedure:
+			dataHubServiceGetFeedInflowByUserHandler.ServeHTTP(w, r)
+		case DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure:
+			dataHubServiceBatchGetFeedLinkIDsByArticleIDsHandler.ServeHTTP(w, r)
 		case DataHubServiceAddFavoriteFeedProcedure:
 			dataHubServiceAddFavoriteFeedHandler.ServeHTTP(w, r)
 		case DataHubServiceRemoveFavoriteFeedProcedure:
@@ -4572,6 +4681,10 @@ func (UnimplementedDataHubServiceHandler) ListScrapingDomains(context.Context, *
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListScrapingDomains is not implemented"))
 }
 
+func (UnimplementedDataHubServiceHandler) ListAIMaterialHosts(context.Context, *connect.Request[v1.ListAIMaterialHostsRequest]) (*connect.Response[v1.ListAIMaterialHostsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListAIMaterialHosts is not implemented"))
+}
+
 func (UnimplementedDataHubServiceHandler) UpdateScrapingDomainPolicy(context.Context, *connect.Request[v1.UpdateScrapingDomainPolicyRequest]) (*connect.Response[v1.UpdateScrapingDomainPolicyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy is not implemented"))
 }
@@ -4774,6 +4887,18 @@ func (UnimplementedDataHubServiceHandler) Subscribe(context.Context, *connect.Re
 
 func (UnimplementedDataHubServiceHandler) Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.Unsubscribe is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.SetSubscriptionDailyCap is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.GetFeedInflowByUser is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs is not implemented"))
 }
 
 func (UnimplementedDataHubServiceHandler) AddFavoriteFeed(context.Context, *connect.Request[v1.AddFavoriteFeedRequest]) (*connect.Response[v1.AddFavoriteFeedResponse], error) {

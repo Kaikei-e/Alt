@@ -126,16 +126,19 @@ describe("swipe page server load", () => {
 			expect(initialFeeds).toHaveLength(1);
 
 			text.resolve({
+				url: "https://example.com/ai-trends",
 				content: "<p>Body.</p>",
 				articleId: "article-1",
 				ogImageUrl: RAW_OG_IMAGE,
 				ogImageProxyUrl: FEED_PROXY_URL,
+				summaryUnavailable: true,
 			});
 			expect(await firstText).toEqual({
 				content: "<p>Body.</p>",
 				article_id: "article-1",
 				og_image_url: "",
 				og_image_proxy_url: FEED_PROXY_URL,
+				summary_unavailable: true,
 			});
 		});
 

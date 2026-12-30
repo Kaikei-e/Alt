@@ -189,6 +189,8 @@ type Handler struct {
 	pushSubscriptions datahub_capability_port.PushSubscriptionPort
 	pushDeliveries    *push_delivery_usecase.PushDeliveryUsecase
 
+	sourceUse SourceUseUsecase
+
 	logger *slog.Logger
 }
 

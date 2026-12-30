@@ -3,9 +3,13 @@ package resolve_article_usecase
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	"alt/domain"
 	"alt/orchestrator/port/article_content_extractor_port"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/port/source_use_port"
+	"alt/orchestrator/usecase/fetch_article_usecase"
 )
 
 // ArticleRepository defines the storage interface needed for article resolution.
@@ -18,25 +22,49 @@ type ArticleRepository interface {
 // ResolveArticleUsecase orchestrates article resolution via cache, fallback, or extractor.
 type ResolveArticleUsecase interface {
 	ResolveArticle(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error)
+	ResolveArticleForSummary(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error)
 }
 
 // Usecase implements ResolveArticleUsecase.
 type Usecase struct {
-	repo      ArticleRepository
-	extractor article_content_extractor_port.ArticleContentExtractorPort
+	repo           ArticleRepository
+	extractor      article_content_extractor_port.ArticleContentExtractorPort
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort
+	sourceUse      source_use_port.SourceUsePort
 }
 
 // New creates a new ResolveArticleUsecase instance.
-func New(repo ArticleRepository, extractor article_content_extractor_port.ArticleContentExtractorPort) *Usecase {
+func New(
+	repo ArticleRepository,
+	extractor article_content_extractor_port.ArticleContentExtractorPort,
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort,
+	sourceUse source_use_port.SourceUsePort,
+) *Usecase {
+	if scrapingPolicy == nil {
+		panic("resolve_article_usecase: scraping policy port is required")
+	}
+	if sourceUse == nil {
+		panic("resolve_article_usecase: source use port is required")
+	}
 	return &Usecase{
-		repo:      repo,
-		extractor: extractor,
+		repo:           repo,
+		extractor:      extractor,
+		scrapingPolicy: scrapingPolicy,
+		sourceUse:      sourceUse,
 	}
 }
 
 // ResolveArticle resolves article ID and content using DB cache, request fallback, or URL scraping.
 // A scraped page without an article is not saved and comes back with neither ID nor content.
 func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error) {
+	return u.resolve(ctx, feedURL, articleID, content, title, false)
+}
+
+func (u *Usecase) ResolveArticleForSummary(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error) {
+	return u.resolve(ctx, feedURL, articleID, content, title, true)
+}
+
+func (u *Usecase) resolve(ctx context.Context, feedURL, articleID, content, title string, checkSummary bool) (string, string, string, error) {
 	if articleID != "" {
 		article, err := u.repo.FetchArticleByID(ctx, articleID)
 		if err != nil {
@@ -44,6 +72,11 @@ func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, conten
 		}
 		if article == nil {
 			return "", "", "", domain.ErrArticleNotFound
+		}
+		if checkSummary {
+			if err := u.sourceUse.CheckRequestedSummary(ctx, article.URL); err != nil {
+				return "", "", "", err
+			}
 		}
 		if article.Content != "" {
 			if title == "" {
@@ -69,6 +102,16 @@ func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, conten
 		return "", "", "", fmt.Errorf("failed to fetch article by URL: %w", err)
 	}
 
+	if checkSummary {
+		targetURL := feedURL
+		if existingArticle != nil && existingArticle.URL != "" {
+			targetURL = existingArticle.URL
+		}
+		if err := u.sourceUse.CheckRequestedSummary(ctx, targetURL); err != nil {
+			return "", "", "", err
+		}
+	}
+
 	if existingArticle != nil {
 		resolvedTitle := title
 		if resolvedTitle == "" {
@@ -90,6 +133,14 @@ func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, conten
 			return "", "", "", fmt.Errorf("failed to save article: %w", err)
 		}
 		return newArticleID, title, content, nil
+	}
+
+	parsedURL, err := url.Parse(feedURL)
+	if err != nil {
+		return "", "", "", fmt.Errorf("invalid article URL: %w", err)
+	}
+	if err := fetch_article_usecase.CheckCanFetch(ctx, u.scrapingPolicy, parsedURL); err != nil {
+		return "", "", "", err
 	}
 
 	fetchedContent, fetchedTitle, err := u.extractor.ExtractArticleContent(ctx, feedURL)

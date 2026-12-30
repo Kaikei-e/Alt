@@ -318,6 +318,17 @@ func (h *SummarizeHandler) HandleSummarizeQueue(c *echo.Context) error {
 		)
 	}
 	if !shouldQueue {
+		if origin == domain.SummarizeOriginUser && reason == "in_flight" {
+			// Hand a waiting system job to the reader before answering.
+			if _, err := h.jobRepo.CreateJob(ctx, articleID, origin); err != nil {
+				return apperrors.NewDatabaseContextError(
+					"failed to queue summarization job",
+					"handler", "SummarizeHandler", "HandleSummarizeQueue",
+					err,
+					map[string]interface{}{"article_id": articleID},
+				)
+			}
+		}
 		return c.JSON(http.StatusAccepted, SummarizeQueueResponse{
 			JobID:   "",
 			Status:  "skipped",

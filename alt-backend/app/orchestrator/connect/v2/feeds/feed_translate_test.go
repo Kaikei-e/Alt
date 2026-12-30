@@ -118,7 +118,7 @@ func TestStreamTranslate_StreamsChunksAndFinalTranslation(t *testing.T) {
 	ppClient := preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(upstreamSrv.URL, upstreamSrv.Client())
 	handler := NewHandler(FeedHandlerDeps{
 		ArticleStore:       store,
-		ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}),
+		ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		PreProcessorClient: ppClient,
 	}, &config.Config{}, slog.Default())
 

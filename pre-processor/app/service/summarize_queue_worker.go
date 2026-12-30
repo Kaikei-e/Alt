@@ -322,6 +322,16 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 		return fmt.Errorf("article not found: %s", job.ArticleID)
 	}
 
+	// Empty summary keeps the row out of both HasRecentSuccessfulJob and CountInvalidatedCompletedJobs so a later user job can run.
+	if article.ReadingOnly && job.Origin == domain.SummarizeOriginSystem {
+		w.logger.InfoContext(ctx, "skipping summarization job",
+			"job_id", job.JobID,
+			"article_id", job.ArticleID,
+			"reason", "reading_only")
+		_ = w.endLease(ctx, job, domain.SummarizeJobStatusCompleted, "", "skipped: reading_only")
+		return nil
+	}
+
 	if article.Content == "" {
 		errorMsg := "Article content is empty"
 		w.logger.WarnContext(ctx, "article content is empty", "article_id", job.ArticleID)

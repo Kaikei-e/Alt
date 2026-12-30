@@ -233,11 +233,12 @@ func (r *articleRepository) FindByID(ctx context.Context, articleID string) (*do
 	}
 
 	article := &domain.Article{
-		ID:      resp.Msg.GetArticleId(),
-		Title:   resp.Msg.GetTitle(),
-		Content: resp.Msg.GetContent(),
-		URL:     resp.Msg.GetUrl(),
-		UserID:  resp.Msg.GetUserId(),
+		ID:          resp.Msg.GetArticleId(),
+		Title:       resp.Msg.GetTitle(),
+		Content:     resp.Msg.GetContent(),
+		URL:         resp.Msg.GetUrl(),
+		UserID:      resp.Msg.GetUserId(),
+		ReadingOnly: resp.Msg.GetReadingOnly(),
 	}
 	// AsTime on an unset timestamp is the Unix epoch, not the zero time that means "unknown" here.
 	if resp.Msg.GetPublishedAt() != nil {

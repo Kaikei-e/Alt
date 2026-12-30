@@ -254,3 +254,222 @@ tests:
       - eval_time: 50m
         alertname: AugurCoverageSamplerStalled
         exp_alerts: []
+
+  # Documents exist but none are marked AI material, so multi-article search returns nothing.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '0+0x60'
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="false"}'
+        values: '1000+0x60'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AugurAIMaterialCoverageZero
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AugurAIMaterialCoverageZero
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "No current-version RAG document is marked as AI material"
+              description: |
+                Current-version documents exist, but none have ai_material=true, so
+                multi-article searches return nothing without raising errors.
+                Check: docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep ai_material
+                and: docker exec rag-db psql -U rag_user -d rag_db -c "SELECT ai_material, COUNT(*) FROM rag_documents d JOIN rag_document_versions v ON d.current_version_id = v.id GROUP BY ai_material;"
+
+  # Empty corpus stays silent even though ai_material="true" is zero.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '0+0x60'
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="false"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AugurAIMaterialCoverageZero
+        exp_alerts: []
+
+  # Healthy split stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '600+0x60'
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="false"}'
+        values: '400+0x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AugurAIMaterialCoverageZero
+        exp_alerts: []
+
+  # Timestamp stays at 0 when no non-empty sync has ever succeeded.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds'
+        values: '0+0x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AugurAIMaterialSyncStalled
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AugurAIMaterialSyncStalled
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "AI-material host sync has not succeeded for over 30 minutes"
+              description: |
+                The sync runs every 5 minutes and only updates this timestamp after
+                receiving a non-empty host list and updating rag_documents. A value
+                of 0 means no sync has succeeded since startup.
+                Check: docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep ai_material_hosts_sync
+
+  # Sync succeeded until 10m (600s), then stalled past 30m for more than 10m.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds'
+        values: '0+60x10 600+0x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: AugurAIMaterialSyncStalled
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: AugurAIMaterialSyncStalled
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "AI-material host sync has not succeeded for over 30 minutes"
+              description: |
+                The sync runs every 5 minutes and only updates this timestamp after
+                receiving a non-empty host list and updating rag_documents. A value
+                of 0 means no sync has succeeded since startup.
+                Check: docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep ai_material_hosts_sync
+
+  # Advancing sync timestamp stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds'
+        values: '0+60x60'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: AugurAIMaterialSyncStalled
+        exp_alerts: []
+
+  # AI-material count dropped from 1000 to 400 against 1 day earlier for over 1 hour.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '1000+0x1439 400+0x120'
+    alert_rule_test:
+      - eval_time: 24h30m
+        alertname: AugurAIMaterialCoverageDropped
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: AugurAIMaterialCoverageDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "AI-material RAG document count fell by more than half over 24 hours"
+              description: |
+                The number of current-version documents with ai_material=true is
+                below half its value from one day earlier.
+                Check rag_orchestrator_rag_ai_material_sync_host_count and:
+                docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep ai_material_hosts_sync
+
+  # Exactly half (1000 to 500) does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '1000+0x1439 500+0x120'
+    alert_rule_test:
+      - eval_time: 25h30m
+        alertname: AugurAIMaterialCoverageDropped
+        exp_alerts: []
+
+  # Zero baseline one day earlier does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '0+0x1560'
+    alert_rule_test:
+      - eval_time: 25h30m
+        alertname: AugurAIMaterialCoverageDropped
+        exp_alerts: []
+
+  # All four AI-material series present stays silent.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '600+0x60'
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="false"}'
+        values: '400+0x60'
+      - series: 'rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds'
+        values: '0+60x60'
+      - series: 'rag_orchestrator_rag_ai_material_sync_host_count'
+        values: '200+0x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AugurAIMaterialMetricsAbsent
+        exp_alerts: []
+
+  # All AI-material series absent fires a single page after 30m.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="success"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AugurAIMaterialMetricsAbsent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AugurAIMaterialMetricsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "AI-material coverage or sync metrics are absent"
+              description: |
+                One or more AI-material series are missing from Prometheus:
+                rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"|"false"},
+                rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds, or
+                rag_orchestrator_rag_ai_material_sync_host_count.
+                Check: docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep -E 'rag_document_coverage|ai_material'
+
+  # A single missing series also fires AugurAIMaterialMetricsAbsent.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"}'
+        values: '600+0x60'
+      - series: 'rag_orchestrator_rag_document_ai_material_coverage{ai_material="false"}'
+        values: '400+0x60'
+      - series: 'rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds'
+        values: '0+60x60'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: AugurAIMaterialMetricsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "AI-material coverage or sync metrics are absent"
+              description: |
+                One or more AI-material series are missing from Prometheus:
+                rag_orchestrator_rag_document_ai_material_coverage{ai_material="true"|"false"},
+                rag_orchestrator_rag_ai_material_sync_last_success_timestamp_seconds, or
+                rag_orchestrator_rag_ai_material_sync_host_count.
+                Check: docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep -E 'rag_document_coverage|ai_material'

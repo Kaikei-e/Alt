@@ -63,10 +63,10 @@ func TestArticleListsPG_PublishedAtIsTheSourceDate(t *testing.T) {
 	since := saved.Add(-time.Hour)
 	reads := map[string]func(context.Context) ([]*domain.Article, error){
 		"recent, no count limit": func(ctx context.Context) ([]*domain.Article, error) {
-			return repo.FetchRecentArticles(ctx, since, 0)
+			return repo.FetchRecentArticles(ctx, since, 0, []string{"example.com"})
 		},
 		"recent, count limit": func(ctx context.Context) ([]*domain.Article, error) {
-			return repo.FetchRecentArticles(ctx, since, 100)
+			return repo.FetchRecentArticles(ctx, since, 100, []string{"example.com"})
 		},
 		"by id": func(ctx context.Context) ([]*domain.Article, error) {
 			return repo.FetchArticlesByIDs(ctx, ids)

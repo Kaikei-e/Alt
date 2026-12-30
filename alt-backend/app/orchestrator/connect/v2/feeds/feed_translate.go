@@ -75,6 +75,9 @@ func (h *Handler) StreamTranslate(
 		if errors.Is(err, domain.ErrArticleNotFound) {
 			return connect.NewError(connect.CodeNotFound, errors.New("article not found"))
 		}
+		if mappedErr := mapFetchPolicyConnectError(err); mappedErr != nil {
+			return mappedErr
+		}
 		return errorhandler.HandleUpstreamError(ctx, h.logger, err, "StreamTranslate.ResolveArticle")
 	}
 

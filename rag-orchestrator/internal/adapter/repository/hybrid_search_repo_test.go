@@ -86,11 +86,14 @@ func TestHybridSearch_CandidatePoolFiltersByOwnerWithinCandidateLimit(t *testing
 	candidatesPart := parts[0]
 
 	vectorPart := strings.Split(candidatesPart, "text_matches AS")[0]
+	assert.Contains(t, vectorPart, "d.ai_material")
 	assertVectorArmMaterializesAndResortsCandidates(t, vectorPart, "$1", "$5", "$3")
 
 	textPart := strings.Split(candidatesPart, "text_matches AS")[1]
+	assert.Contains(t, textPart, "d.ai_material")
 	assertCandidateArmUsesOwnerSemiJoinBeforeLimit(t, textPart, "$5", "$3")
 
+	assert.Contains(t, parts[1], "d.ai_material")
 	assertOuterMetadataRejoin(t, parts[1], "$5")
 }
 
@@ -98,6 +101,7 @@ func TestSearchNeighbors_CandidatePoolFiltersByOwnerWithinCandidateLimit(t *test
 	t.Run("vector and text arms", func(t *testing.T) {
 		// vectorArmArg = 4, userArgIdx = 5
 		q := buildSearchNeighborsQuery("english", 60, 4, 5)
+		assert.NotContains(t, q, "d.ai_material")
 
 		parts := strings.Split(q, "rrf AS")
 		require.Len(t, parts, 2, "must contain candidate CTEs and rrf CTE")

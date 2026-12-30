@@ -166,9 +166,10 @@ var defaultPeerProcedures = map[string]map[string]struct{}{
 		"ListRecapArticles":        {},
 	},
 	"rag-orchestrator": {
-		"FetchArticlesByTag": {},
-		"FetchTagCloud":      {},
-		"ListRecentArticles": {},
+		"FetchArticlesByTag":  {},
+		"FetchTagCloud":       {},
+		"ListAIMaterialHosts": {},
+		"ListRecentArticles":  {},
 	},
 	"acolyte-orchestrator": {
 		"EnqueueNotification":   {},

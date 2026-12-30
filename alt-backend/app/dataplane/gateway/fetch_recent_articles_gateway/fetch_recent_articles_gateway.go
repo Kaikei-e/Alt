@@ -23,13 +23,13 @@ func NewFetchRecentArticlesGateway(pool *pgxpool.Pool) *FetchRecentArticlesGatew
 	}
 }
 
-// FetchRecentArticles retrieves articles published since the given time
-func (g *FetchRecentArticlesGateway) FetchRecentArticles(ctx context.Context, since time.Time, limit int) ([]*domain.Article, error) {
+// FetchRecentArticles retrieves articles published since the given time restricted to allowedHosts.
+func (g *FetchRecentArticlesGateway) FetchRecentArticles(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error) {
 	if g.altDB == nil {
 		return nil, errors.New("database connection not available")
 	}
 
-	articles, err := g.altDB.FetchRecentArticles(ctx, since, limit)
+	articles, err := g.altDB.FetchRecentArticles(ctx, since, limit, allowedHosts)
 	if err != nil {
 		logger.SafeErrorContext(ctx, "Error fetching recent articles", "error", err, "since", since)
 		return nil, errors.New("error fetching recent articles")

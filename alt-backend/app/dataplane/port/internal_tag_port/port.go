@@ -41,7 +41,7 @@ type UntaggedArticle struct {
 
 // ListUntaggedArticlesPort returns articles without tags using keyset pagination.
 type ListUntaggedArticlesPort interface {
-	ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) (articles []UntaggedArticle, nextCreatedAt *time.Time, nextID string, totalCount int32, err error)
+	ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) (articles []UntaggedArticle, nextCreatedAt *time.Time, nextID string, totalCount int32, err error)
 }
 
 // ArticleTagEntry represents a single tag with provenance metadata.

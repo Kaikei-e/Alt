@@ -10,6 +10,9 @@ import (
 	"alt/domain"
 	"alt/orchestrator/port/fetch_article_port"
 	"alt/orchestrator/port/preprocessor_summarize_port"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/port/source_use_port"
+	"alt/orchestrator/usecase/fetch_article_usecase"
 	"alt/utils/html_parser"
 	"alt/utils/logger"
 	"context"
@@ -17,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -39,16 +43,36 @@ const summarizeDelay = 100 * time.Millisecond
 
 // Usecase resolves articles by URL and generates/queues their AI summaries.
 type Usecase struct {
-	repo         ArticleRepository
-	preprocessor preprocessor_summarize_port.PreProcessorSummarizePort
-	fetcher      fetch_article_port.FetchArticlePort
+	repo           ArticleRepository
+	preprocessor   preprocessor_summarize_port.PreProcessorSummarizePort
+	fetcher        fetch_article_port.FetchArticlePort
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort
+	sourceUse      source_use_port.SourceUsePort
 }
 
 // NewUsecase creates a Usecase. repo may be nil to simulate a database
 // outage in tests; preprocessor and fetcher are expected to always be wired
 // by the composition root.
-func NewUsecase(repo ArticleRepository, preprocessor preprocessor_summarize_port.PreProcessorSummarizePort, fetcher fetch_article_port.FetchArticlePort) *Usecase {
-	return &Usecase{repo: repo, preprocessor: preprocessor, fetcher: fetcher}
+func NewUsecase(
+	repo ArticleRepository,
+	preprocessor preprocessor_summarize_port.PreProcessorSummarizePort,
+	fetcher fetch_article_port.FetchArticlePort,
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort,
+	sourceUse source_use_port.SourceUsePort,
+) *Usecase {
+	if scrapingPolicy == nil {
+		panic("summarize_article_usecase: scraping policy port is required")
+	}
+	if sourceUse == nil {
+		panic("summarize_article_usecase: source use port is required")
+	}
+	return &Usecase{
+		repo:           repo,
+		preprocessor:   preprocessor,
+		fetcher:        fetcher,
+		scrapingPolicy: scrapingPolicy,
+		sourceUse:      sourceUse,
+	}
 }
 
 // EnsureArticle resolves feedURL to an article ID and title, fetching the
@@ -62,6 +86,13 @@ func (u *Usecase) EnsureArticle(ctx context.Context, feedURL string) (articleID 
 	existing, err := u.repo.FetchArticleByURL(ctx, feedURL)
 	if err != nil {
 		return "", "", false, fmt.Errorf("fetch article by url: %w", err)
+	}
+	targetURL := feedURL
+	if existing != nil && existing.URL != "" {
+		targetURL = existing.URL
+	}
+	if err := u.sourceUse.CheckRequestedSummary(ctx, targetURL); err != nil {
+		return "", "", false, err
 	}
 	if existing != nil {
 		return existing.ID, existing.Title, true, nil
@@ -132,6 +163,9 @@ func (u *Usecase) ResolveStreamArticle(ctx context.Context, articleID, feedURL, 
 			logger.Logger.WarnContext(ctx, "Article ID provided but not found in DB", "article_id", articleID)
 			return "", "", "", domain.ErrArticleNotFound
 		}
+		if err := u.sourceUse.CheckRequestedSummary(ctx, article.URL); err != nil {
+			return "", "", "", err
+		}
 		if content == "" {
 			logger.Logger.InfoContext(ctx, "Fetched article content from DB", "article_id", articleID, "content_length", len(article.Content))
 			content = article.Content
@@ -145,6 +179,13 @@ func (u *Usecase) ResolveStreamArticle(ctx context.Context, articleID, feedURL, 
 	existing, err := u.repo.FetchArticleByURL(ctx, feedURL)
 	if err != nil {
 		return "", "", "", fmt.Errorf("fetch article by url: %w", err)
+	}
+	targetURL := feedURL
+	if existing != nil && existing.URL != "" {
+		targetURL = existing.URL
+	}
+	if err := u.sourceUse.CheckRequestedSummary(ctx, targetURL); err != nil {
+		return "", "", "", err
 	}
 	if existing != nil {
 		if title == "" {
@@ -273,6 +314,13 @@ func (u *Usecase) SummaryStatus(ctx context.Context, jobID string) (*preprocesso
 // fetchAndExtract fetches urlStr via the SSRF-safe article fetch port and
 // extracts its title and readable text, which is empty when the page has no article.
 func (u *Usecase) fetchAndExtract(ctx context.Context, urlStr string) (content string, title string, err error) {
+	parsedURL, err := url.Parse(urlStr)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid article URL: %w", err)
+	}
+	if err := fetch_article_usecase.CheckCanFetch(ctx, u.scrapingPolicy, parsedURL); err != nil {
+		return "", "", err
+	}
 	contentPtr, err := u.fetcher.FetchArticleContents(ctx, urlStr)
 	if err != nil {
 		return "", "", err

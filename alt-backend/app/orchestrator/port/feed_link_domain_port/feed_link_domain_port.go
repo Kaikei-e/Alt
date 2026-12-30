@@ -10,5 +10,5 @@ import (
 // FeedLinkDomainPort defines the interface for extracting unique domains from feed_links
 type FeedLinkDomainPort interface {
 	// ListFeedLinkDomains extracts unique domains from feed_links table
-	ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error)
+	ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error)
 }

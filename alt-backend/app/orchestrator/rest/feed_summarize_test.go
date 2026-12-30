@@ -5,6 +5,8 @@ import (
 	"alt/di"
 	"alt/domain"
 	"alt/orchestrator/port/preprocessor_summarize_port"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/port/source_use_port"
 	summarization "alt/orchestrator/rest/rest_feeds/summarization"
 	"alt/orchestrator/usecase/summarize_article_usecase"
 	"alt/utils/logger"
@@ -23,6 +25,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type stubRESTFetchPolicy struct {
+	allowed bool
+	err     error
+}
+
+func (s stubRESTFetchPolicy) CanFetchArticle(_ context.Context, _ string) (bool, error) {
+	return s.allowed, s.err
+}
+
+type stubRESTSourceUse struct {
+	err error
+}
+
+func (s stubRESTSourceUse) CheckRequestedSummary(_ context.Context, _ string) error { return s.err }
+func (s stubRESTSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
+func allowRESTFetch() stubRESTFetchPolicy { return stubRESTFetchPolicy{allowed: true} }
+func allowRESTSummary() stubRESTSourceUse { return stubRESTSourceUse{} }
 
 func TestHandleSummarizeFeed(t *testing.T) {
 	// Initialize logger for testing
@@ -80,7 +103,7 @@ func TestHandleSummarizeFeed(t *testing.T) {
 			// repository field to nil out any more — cmd/backend carries no
 			// database handle since ADR-000954 Wave 3 batch 6.
 			container := &di.ApplicationComponents{
-				SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(nil, nil, nil),
+				SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(nil, nil, nil, allowRESTFetch(), allowRESTSummary()),
 			}
 
 			// Create request
@@ -194,7 +217,7 @@ func TestHandleSummarizeFeedStream_ArticleIDScope(t *testing.T) {
 		t.Helper()
 		e := echo.New()
 		container := &di.ApplicationComponents{
-			SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil),
+			SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil, allowRESTFetch(), allowRESTSummary()),
 		}
 		jsonBody, err := json.Marshal(body)
 		require.NoError(t, err)
@@ -247,7 +270,7 @@ func TestHandleSummarizeFeedStream_ArticleIDScope(t *testing.T) {
 		repo := &stubStreamArticleRepo{savedID: "33333333-3333-4333-8333-333333333333"}
 		e := echo.New()
 		container := &di.ApplicationComponents{
-			SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil),
+			SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil, allowRESTFetch(), allowRESTSummary()),
 		}
 		e.POST("/v1/feeds/summarize/stream", summarization.RestHandleSummarizeFeedStream(container, cfg))
 
@@ -305,7 +328,7 @@ func TestSummarizeRoutes_FetchedPage(t *testing.T) {
 			model := &stubQuotaPreProcessor{}
 			e := echo.New()
 			e.POST("/summarize", route.handler(&di.ApplicationComponents{
-				SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, model, page),
+				SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, model, page, allowRESTFetch(), allowRESTSummary()),
 			}, cfg))
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/summarize", strings.NewReader(`{"feed_url":"`+feedURL+`"}`))
 			req = req.WithContext(domain.SetUserContext(t.Context(), &domain.UserContext{
@@ -334,5 +357,84 @@ func TestSummarizeRoutes_FetchedPage(t *testing.T) {
 			assert.Equal(t, []string{feedURL}, repo.savedURLs)
 			assert.Equal(t, route.savedSummaries, repo.savedSummaryIDs)
 		})
+	}
+}
+
+func TestSummarizeRoutes_PolicyRefusals(t *testing.T) {
+	logger.InitLogger()
+	cfg := &config.Config{}
+	const feedURL = "https://readonly.example.com/a"
+
+	routes := map[string]func(*di.ApplicationComponents, *config.Config) echo.HandlerFunc{
+		"stream": summarization.RestHandleSummarizeFeedStream,
+		"sync":   summarization.RestHandleSummarizeFeed,
+		"queue":  summarization.RestHandleSummarizeFeedQueue,
+	}
+
+	cases := []struct {
+		name       string
+		fetch      stubRESTFetchPolicy
+		source     stubRESTSourceUse
+		wantStatus int
+		wantCode   string
+		wantRetry  string
+	}{
+		{
+			name:       "reading only returns 403",
+			fetch:      allowRESTFetch(),
+			source:     stubRESTSourceUse{err: source_use_port.ErrReadingOnly},
+			wantStatus: http.StatusForbidden,
+			wantCode:   "READING_ONLY",
+		},
+		{
+			name:       "policy lookup error returns 503",
+			fetch:      allowRESTFetch(),
+			source:     stubRESTSourceUse{err: &source_use_port.PolicyUnavailableError{Host: "readonly.example.com"}},
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "POLICY_UNAVAILABLE",
+		},
+		{
+			name:       "compliance refusal returns 403",
+			fetch:      stubRESTFetchPolicy{allowed: false},
+			source:     allowRESTSummary(),
+			wantStatus: http.StatusForbidden,
+			wantCode:   "COMPLIANCE_ERROR",
+		},
+		{
+			name:       "crawl delay returns 429 with Retry-After",
+			fetch:      stubRESTFetchPolicy{err: &scraping_policy_port.CrawlDelayError{Domain: "readonly.example.com", RetryAfter: 5 * time.Second}},
+			source:     allowRESTSummary(),
+			wantStatus: http.StatusTooManyRequests,
+			wantCode:   "RATE_LIMIT_ERROR",
+			wantRetry:  "5",
+		},
+	}
+
+	for routeName, handlerFn := range routes {
+		for _, tc := range cases {
+			t.Run(routeName+"/"+tc.name, func(t *testing.T) {
+				repo := &stubStreamArticleRepo{savedID: "saved-1"}
+				model := &stubQuotaPreProcessor{}
+				e := echo.New()
+				e.POST("/summarize", handlerFn(&di.ApplicationComponents{
+					SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, model, stubPageFetcher("<html><body><p>"+strings.Repeat("word ", 40)+"</p></body></html>"), tc.fetch, tc.source),
+				}, cfg))
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/summarize", strings.NewReader(`{"feed_url":"`+feedURL+`"}`))
+				req = req.WithContext(domain.SetUserContext(t.Context(), &domain.UserContext{
+					UserID: uuid.New(), Email: "test@example.com", Role: domain.UserRoleUser, TenantID: uuid.New(),
+					SessionID: "test-session", LoginAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
+				}))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, req)
+
+				assert.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
+				assert.Contains(t, rec.Body.String(), tc.wantCode)
+				assert.Zero(t, model.summarizeCalls+model.streamCalls+model.queueCalls)
+				if tc.wantRetry != "" {
+					assert.Equal(t, tc.wantRetry, rec.Header().Get("Retry-After"))
+				}
+			})
+		}
 	}
 }

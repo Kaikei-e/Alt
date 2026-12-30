@@ -11,8 +11,9 @@ import (
 
 // FetchRecentArticlesInput defines the input for fetching recent articles
 type FetchRecentArticlesInput struct {
-	WithinHours int // Time window in hours (default: 24)
-	Limit       int // Maximum number of articles to return (default: 100)
+	WithinHours  int      // Time window in hours (default: 24)
+	Limit        int      // Maximum number of articles to return (default: 100)
+	AllowedHosts []string // Hosts allowed for AI material queries
 }
 
 // FetchRecentArticlesOutput defines the output containing recent articles
@@ -43,7 +44,7 @@ func (u *FetchRecentArticlesUsecase) Execute(ctx context.Context, input FetchRec
 		"limit", limit,
 		"since", since.Format(time.RFC3339))
 
-	articles, err := u.gateway.FetchRecentArticles(ctx, since, limit)
+	articles, err := u.gateway.FetchRecentArticles(ctx, since, limit, input.AllowedHosts)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "failed to fetch recent articles", "error", err)
 		return nil, errors.New("failed to fetch recent articles")

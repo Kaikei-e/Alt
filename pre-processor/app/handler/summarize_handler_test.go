@@ -453,18 +453,45 @@ func TestSummarizeHandler_HandleSummarizeQueue(t *testing.T) {
 				assert.Contains(t, resp["message"], "recent_success")
 			},
 		},
-		"should skip when an in-flight job exists": {
+		"should hand an in-flight waiting job to the reader while keeping skipped response": {
+			setupMock: func(s *mocks.MockSummaryRepository, j *mocks.MockSummarizeJobRepository) {
+				s.EXPECT().Exists(gomock.Any(), testArticleID).Return(false, nil)
+				j.EXPECT().HasRecentSuccessfulJob(gomock.Any(), testArticleID, gomock.Any()).Return(false, nil)
+				j.EXPECT().HasInFlightJob(gomock.Any(), testArticleID, gomock.Any()).Return(true, nil)
+				j.EXPECT().CreateJob(gomock.Any(), testArticleID, domain.SummarizeOriginUser).Return("", nil)
+			},
+			requestBody:  map[string]interface{}{"article_id": testArticleID, "origin": "user"},
+			expectedCode: http.StatusAccepted,
+			validateResp: func(t *testing.T, resp map[string]interface{}) {
+				assert.Empty(t, resp["job_id"])
+				assert.Equal(t, "skipped", resp["status"])
+				assert.Contains(t, resp["message"], "in_flight")
+			},
+		},
+		"should skip without CreateJob when a system request sees an in-flight job": {
 			setupMock: func(s *mocks.MockSummaryRepository, j *mocks.MockSummarizeJobRepository) {
 				s.EXPECT().Exists(gomock.Any(), testArticleID).Return(false, nil)
 				j.EXPECT().HasRecentSuccessfulJob(gomock.Any(), testArticleID, gomock.Any()).Return(false, nil)
 				j.EXPECT().HasInFlightJob(gomock.Any(), testArticleID, gomock.Any()).Return(true, nil)
 			},
-			requestBody:  map[string]interface{}{"article_id": testArticleID, "origin": "user"},
+			requestBody:  map[string]interface{}{"article_id": testArticleID, "origin": "system"},
 			expectedCode: http.StatusAccepted,
 			validateResp: func(t *testing.T, resp map[string]interface{}) {
+				assert.Empty(t, resp["job_id"])
 				assert.Equal(t, "skipped", resp["status"])
 				assert.Contains(t, resp["message"], "in_flight")
 			},
+		},
+		"should return 500 when handing an in-flight job to the reader fails": {
+			setupMock: func(s *mocks.MockSummaryRepository, j *mocks.MockSummarizeJobRepository) {
+				s.EXPECT().Exists(gomock.Any(), testArticleID).Return(false, nil)
+				j.EXPECT().HasRecentSuccessfulJob(gomock.Any(), testArticleID, gomock.Any()).Return(false, nil)
+				j.EXPECT().HasInFlightJob(gomock.Any(), testArticleID, gomock.Any()).Return(true, nil)
+				j.EXPECT().CreateJob(gomock.Any(), testArticleID, domain.SummarizeOriginUser).Return("", assert.AnError)
+			},
+			requestBody:  map[string]interface{}{"article_id": testArticleID, "origin": "user"},
+			expectedCode: http.StatusInternalServerError,
+			wantErr:      true,
 		},
 		"should return 500 when the idempotency guard fails": {
 			setupMock: func(s *mocks.MockSummaryRepository, j *mocks.MockSummarizeJobRepository) {

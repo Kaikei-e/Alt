@@ -493,6 +493,14 @@ func (pactUnscopedTagCloud) ExecuteCountsOnly(context.Context, int) ([]*domain.T
 	return []*domain.TagCloudItem{{TagName: "ai", ArticleCount: 42}}, nil
 }
 
+type pactSourceUse struct {
+	hosts []string
+}
+
+func (p pactSourceUse) AIMaterialHosts(context.Context) ([]string, error) {
+	return p.hosts, nil
+}
+
 type pactSystemUser struct{}
 
 func (pactSystemUser) GetFirstIdentityID(context.Context) (string, error) { return "", nil }

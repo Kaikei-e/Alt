@@ -118,6 +118,18 @@ func (r *summarizeJobRepository) CreateJob(ctx context.Context, articleID string
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			r.logger.InfoContext(ctx, "skipping duplicate job, pending/running job already exists", "article_id", articleID)
+			if origin == domain.SummarizeOriginUser {
+				// A waiting system job may be skipped, which would lose the reader's request.
+				if _, err := tx.Exec(ctx, `
+					UPDATE summarize_job_queue
+					SET origin = 'user'
+					WHERE article_id = $1
+					  AND status = 'pending'
+					  AND origin = 'system'
+				`, articleID); err != nil {
+					return "", fmt.Errorf("failed to hand the waiting job to the reader: %w", err)
+				}
+			}
 			if commitErr := tx.Commit(ctx); commitErr != nil {
 				return "", fmt.Errorf("failed to commit transaction: %w", commitErr)
 			}

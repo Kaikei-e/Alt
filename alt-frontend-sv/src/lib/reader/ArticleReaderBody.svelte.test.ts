@@ -50,6 +50,7 @@ let summarizerOverride: Partial<{
 	summary: string | null;
 	isSummarizing: boolean;
 	summaryError: string | null;
+	summaryUnavailable: boolean;
 	buttonState: "idle" | "loading" | "error" | "success";
 }> = {};
 vi.mock("#lib/hooks/useSummarize.svelte.js", () => ({
@@ -57,6 +58,7 @@ vi.mock("#lib/hooks/useSummarize.svelte.js", () => ({
 		summary: null,
 		isSummarizing: false,
 		summaryError: null,
+		summaryUnavailable: false,
 		buttonState: "idle" as const,
 		summarize: mockSummarize,
 		abort: mockSummarizerAbort,
@@ -366,5 +368,42 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			expect(view.sentinel()?.getClientRects().length).toBe(1),
 		);
 		await view.leave();
+	});
+
+	it("renders a neutral reading-only note without error chrome when a refusal arrives", async () => {
+		summarizerOverride = {
+			summary: "",
+			summaryError: "This source is for reading only.",
+			summaryUnavailable: true,
+			buttonState: "idle",
+		};
+		mockGetFeedContent.mockResolvedValueOnce({
+			content: "<p>Body.</p>",
+			article_id: "art-ro",
+		});
+
+		let reader!: ReturnType<typeof createArticleReader>;
+		const cleanup = $effect.root(() => {
+			reader = createArticleReader({
+				getArticleId: () => "art-ro",
+				getUrl: () => "https://example.com/ro",
+				getTitle: () => "RO Article",
+				getSurface: () => ReadingSurface.ARTICLE_PAGE,
+			});
+		});
+
+		const { unmount } = await render(ArticleReaderBody, {
+			props: { reader },
+		});
+
+		const notice = testPage.getByTestId("summary-reading-only");
+		await expect
+			.element(notice)
+			.toHaveTextContent("This source is for reading only.");
+		expect(testPage.getByText("SUMMARIZE ERROR").query()).toBeNull();
+		expect(testPage.getByRole("alert").query()).toBeNull();
+
+		await unmount();
+		cleanup();
 	});
 });

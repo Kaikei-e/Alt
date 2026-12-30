@@ -7,5 +7,5 @@ import (
 
 // FeedsInWindowPort exposes the persistence boundary for fetching RSS feeds in a time window.
 type FeedsInWindowPort interface {
-	FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error)
+	FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error)
 }

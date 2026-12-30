@@ -16,6 +16,8 @@ import (
 	"alt/shared/port/event_publisher_port"
 	"alt/shared/port/knowledge_event_port"
 	"alt/shared/usecase/create_summary_version_usecase"
+
+	"github.com/google/uuid"
 )
 
 // HandlerOption configures optional ports on the Handler.
@@ -351,7 +353,7 @@ type fetchTagCloudPort interface {
 
 // fetchArticlesByTagPort is the port interface for fetching articles by tag name.
 type fetchArticlesByTagPort interface {
-	ExecuteByTagName(ctx context.Context, tagName string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error)
+	FetchArticlesByTagName(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error)
 }
 
 // WithRAGToolPorts configures ports for RAG tool RPCs (ADR-000617).
@@ -368,7 +370,7 @@ func WithRAGToolPorts(
 // recapArticlesUsecase is the minimal interface for paginated article window
 // fetch. The concrete usecase lives at alt/usecase/recap_articles_usecase.
 type recapArticlesUsecase interface {
-	Execute(ctx context.Context, input recap_articles_usecase.Input) (*domain.RecapArticlesPage, error)
+	Execute(ctx context.Context, input recap_articles_usecase.Input, allowedHosts []string) (*domain.RecapArticlesPage, error)
 }
 
 // WithRecapArticlesUsecase wires the recap-worker's paginated article window
@@ -382,7 +384,7 @@ func WithRecapArticlesUsecase(uc recapArticlesUsecase) HandlerOption {
 // feedsInWindowUsecase is the minimal interface for paginated feed window
 // fetch. The concrete usecase lives at alt/dataplane/usecase/feeds_in_window_usecase.
 type feedsInWindowUsecase interface {
-	Execute(ctx context.Context, input feeds_in_window_usecase.Input) (*domain.FeedsInWindowPage, error)
+	Execute(ctx context.Context, input feeds_in_window_usecase.Input, allowedHosts []string) (*domain.FeedsInWindowPage, error)
 }
 
 // WithFeedsInWindowUsecase wires the recap-worker's paginated feed window
@@ -390,5 +392,18 @@ type feedsInWindowUsecase interface {
 func WithFeedsInWindowUsecase(uc feedsInWindowUsecase) HandlerOption {
 	return func(h *Handler) {
 		h.feedsInWindowUsecase = uc
+	}
+}
+
+type SourceUseUsecase interface {
+	AIMaterialHosts(ctx context.Context) ([]string, error)
+}
+
+func WithSourceUse(uc SourceUseUsecase) HandlerOption {
+	if uc == nil {
+		panic("datahubapi: SourceUseUsecase is required")
+	}
+	return func(h *Handler) {
+		h.sourceUse = uc
 	}
 }

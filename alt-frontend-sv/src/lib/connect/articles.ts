@@ -48,6 +48,7 @@ export interface FetchArticleContentResult {
 	articleId: string;
 	ogImageUrl: string;
 	ogImageProxyUrl: string;
+	summaryUnavailable?: boolean;
 }
 
 /**
@@ -211,6 +212,7 @@ export async function fetchArticleContent(
 		articleId: response.articleId,
 		ogImageUrl: response.ogImageUrl,
 		ogImageProxyUrl: response.ogImageProxyUrl,
+		summaryUnavailable: Boolean(response.summaryUnavailable),
 	};
 }
 

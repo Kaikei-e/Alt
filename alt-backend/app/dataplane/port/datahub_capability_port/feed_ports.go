@@ -33,7 +33,7 @@ type FeedLinkPort interface {
 	ResolveIDByURL(ctx context.Context, feedURL string) (*string, error)
 	// ListDomains is the publisher-host work list the scraping policy job
 	// seeds itself from.
-	ListDomains(ctx context.Context) ([]domain.FeedLinkDomain, error)
+	ListDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error)
 	// ListPollable returns the links that are active or never assessed —
 	// the collector's input.
 	ListPollable(ctx context.Context) ([]domain.FeedLink, error)

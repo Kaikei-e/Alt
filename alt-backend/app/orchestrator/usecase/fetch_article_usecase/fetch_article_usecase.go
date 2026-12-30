@@ -3,14 +3,13 @@ package fetch_article_usecase
 import (
 	"alt/domain"
 	"alt/orchestrator/port/fetch_article_port"
-	"alt/orchestrator/port/robots_txt_port"
 	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/port/source_use_port"
 	"alt/utils/html_parser"
 	"alt/utils/logger"
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 type ArticleUsecase interface {
 	FetchCompliantArticle(ctx context.Context, articleURL *url.URL, userContext domain.UserContext) (content string, articleID string, ogImageURL string, err error)
 	FetchCompliantArticleWithRefresh(ctx context.Context, articleURL *url.URL, userContext domain.UserContext, forceRefresh bool) (content string, articleID string, ogImageURL string, err error)
+	IsSummaryUnavailable(ctx context.Context, articleURL *url.URL) bool
 }
 
 // ArticleRepository defines the data access interface needed by this usecase
@@ -69,25 +69,11 @@ func shouldUseCachedArticle(existingArticle *domain.ArticleContent) bool {
 
 type ArticleUsecaseImpl struct {
 	articleFetcher       fetch_article_port.FetchArticlePort
-	robotsTxt            robots_txt_port.RobotsTxtPolicyPort
 	repo                 ArticleRepository
-	scrapingPolicyPort   scraping_policy_port.ScrapingPolicyPort // optional, nil = fallback to robotsTxt
-	fetchGroup           *singleflight.Group                     // deduplicates concurrent fetches for the same URL
-	externalFetchTimeout time.Duration                           // zero = defaultExternalFetchTimeout
-}
-
-func NewArticleUsecase(
-	articleFetcher fetch_article_port.FetchArticlePort,
-	robotsTxt robots_txt_port.RobotsTxtPolicyPort,
-	repo ArticleRepository,
-) ArticleUsecase {
-	return &ArticleUsecaseImpl{
-		articleFetcher:       articleFetcher,
-		robotsTxt:            robotsTxt,
-		repo:                 repo,
-		fetchGroup:           &singleflight.Group{},
-		externalFetchTimeout: defaultExternalFetchTimeout,
-	}
+	scrapingPolicyPort   scraping_policy_port.ScrapingPolicyPort
+	sourceUse            source_use_port.SourceUsePort
+	fetchGroup           *singleflight.Group // deduplicates concurrent fetches for the same URL
+	externalFetchTimeout time.Duration       // zero = defaultExternalFetchTimeout
 }
 
 // NewArticleUsecaseWithScrapingPolicy creates an ArticleUsecase with ScrapingPolicyPort integration.
@@ -95,16 +81,22 @@ func NewArticleUsecase(
 // providing cached robots.txt checks and crawl-delay enforcement.
 func NewArticleUsecaseWithScrapingPolicy(
 	articleFetcher fetch_article_port.FetchArticlePort,
-	robotsTxt robots_txt_port.RobotsTxtPolicyPort,
 	repo ArticleRepository,
 	scrapingPolicyPort scraping_policy_port.ScrapingPolicyPort,
+	sourceUse source_use_port.SourceUsePort,
 ) ArticleUsecase {
+	if scrapingPolicyPort == nil {
+		panic("fetch_article_usecase: scraping policy port is required")
+	}
+	if sourceUse == nil {
+		panic("fetch_article_usecase: source use port is required")
+	}
 	return &ArticleUsecaseImpl{
 		articleFetcher:       articleFetcher,
-		robotsTxt:            robotsTxt,
 		repo:                 repo,
 		fetchGroup:           &singleflight.Group{},
 		scrapingPolicyPort:   scrapingPolicyPort,
+		sourceUse:            sourceUse,
 		externalFetchTimeout: defaultExternalFetchTimeout,
 	}
 }
@@ -117,12 +109,22 @@ func NewPrefetchArticleUsecase(reader ArticleUsecase, articleFetcher fetch_artic
 	}
 	return &ArticleUsecaseImpl{
 		articleFetcher:       articleFetcher,
-		robotsTxt:            base.robotsTxt,
 		repo:                 base.repo,
 		scrapingPolicyPort:   base.scrapingPolicyPort,
+		sourceUse:            base.sourceUse,
 		fetchGroup:           base.fetchGroup,
 		externalFetchTimeout: base.externalFetchTimeout,
 	}
+}
+
+func (u *ArticleUsecaseImpl) IsSummaryUnavailable(ctx context.Context, articleURL *url.URL) bool {
+	unavailable, err := u.sourceUse.IsSummaryUnavailable(ctx, articleURL.String())
+	if err != nil {
+		logger.Logger.WarnContext(ctx, "source policy lookup failed, leaving summary available",
+			"url", articleURL.String(), "error", err)
+		return false
+	}
+	return unavailable
 }
 
 func (u *ArticleUsecaseImpl) FetchCompliantArticle(ctx context.Context, targetURL *url.URL, userContext domain.UserContext) (content string, articleID string, ogImageURL string, err error) {
@@ -261,46 +263,5 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 
 // checkSiteRules asks robots.txt about this one article. Its answer is not kept: a refusal covers a path and lasts as long as the rule does.
 func (u *ArticleUsecaseImpl) checkSiteRules(ctx context.Context, targetURL *url.URL) error {
-	urlStr := targetURL.String()
-
-	// Use ScrapingPolicyPort (cached) if available, otherwise fall back to direct robots.txt fetch
-	var isAllowed bool
-	if u.scrapingPolicyPort != nil {
-		allowed, policyErr := u.scrapingPolicyPort.CanFetchArticle(ctx, urlStr)
-		switch {
-		case errors.Is(policyErr, scraping_policy_port.ErrCrawlDelayNotElapsed):
-			retryAfter := defaultCrawlDelayRetryAfter
-			var crawlErr *scraping_policy_port.CrawlDelayError
-			if errors.As(policyErr, &crawlErr) && crawlErr.RetryAfter > 0 {
-				retryAfter = crawlErr.RetryAfter
-			}
-			logger.Logger.InfoContext(ctx, "Crawl delay not elapsed, asking the client to retry",
-				"url", urlStr, "domain", targetURL.Hostname(), "retry_after", retryAfter)
-			return &domain.RateLimitedError{
-				Message:    "This site asks us to wait between requests. Please try again shortly.",
-				RetryAfter: retryAfter,
-			}
-		case policyErr != nil:
-			logger.Logger.WarnContext(ctx, "ScrapingPolicy check failed, defaulting to ALLOWED", "error", policyErr, "url", urlStr)
-			isAllowed = true
-		default:
-			isAllowed = allowed
-		}
-	} else {
-		// Fallback: direct robots.txt HTTP fetch (no cache)
-		userAgent := "Alt-RSS-Reader/1.0 (+https://alt.example.com)"
-		allowed, robotsErr := u.robotsTxt.IsPathAllowed(ctx, targetURL, userAgent)
-		if robotsErr != nil {
-			logger.Logger.WarnContext(ctx, "Failed to check robots.txt, defaulting to ALLOWED", "error", robotsErr, "url", urlStr)
-			isAllowed = true
-		} else {
-			isAllowed = allowed
-		}
-	}
-
-	if !isAllowed {
-		logger.Logger.InfoContext(ctx, "Access denied by scraping policy", "url", urlStr)
-		return &domain.ComplianceError{Code: http.StatusForbidden, Message: "The request was declined. Please visit the site."}
-	}
-	return nil
+	return CheckCanFetch(ctx, u.scrapingPolicyPort, targetURL)
 }

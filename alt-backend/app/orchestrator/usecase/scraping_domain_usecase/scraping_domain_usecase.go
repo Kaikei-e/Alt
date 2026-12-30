@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,48 +110,42 @@ func (u *ScrapingDomainUsecase) RefreshRobotsTxt(ctx context.Context, id uuid.UU
 }
 
 // RefreshAllRobotsTxt refreshes robots.txt for all scraping domains
-// It processes domains in batches and continues even if some domains fail
+// It starts with the oldest copy, so a run that is cut short does not skip the same sites every day
 func (u *ScrapingDomainUsecase) RefreshAllRobotsTxt(ctx context.Context) error {
 	if u.robotsTxtPort == nil {
 		return fmt.Errorf("robots.txt port not available")
 	}
 
 	const batchSize = 50
-	offset := 0
-	totalProcessed := 0
-	totalErrors := 0
-
-	for {
-		// Fetch a batch of domains
-		domains, err := u.scrapingDomainPort.List(ctx, offset, batchSize)
+	var domains []*domain.ScrapingDomain
+	for offset := 0; ; offset += batchSize {
+		batch, err := u.scrapingDomainPort.List(ctx, offset, batchSize)
 		if err != nil {
 			return fmt.Errorf("failed to list scraping domains: %w", err)
 		}
-
-		if len(domains) == 0 {
-			break // No more domains to process
-		}
-
-		// Process each domain in the batch
-		for _, domain := range domains {
-			if err := u.RefreshRobotsTxt(ctx, domain.ID); err != nil {
-				if ctx.Err() != nil {
-					return fmt.Errorf("robots.txt refresh stopped after %d domains: %w", totalProcessed, ctx.Err())
-				}
-				totalErrors++
-				// Log error but continue processing other domains
-				logger.Logger.Log(ctx, refreshFailureLevel(err), "Failed to refresh robots.txt for domain", "domain", domain.Domain, "error", err)
-				continue
-			}
-			totalProcessed++
-		}
-
+		domains = append(domains, batch...)
 		// If we got fewer domains than batchSize, we've reached the end
-		if len(domains) < batchSize {
+		if len(batch) < batchSize {
 			break
 		}
+	}
+	slices.SortStableFunc(domains, func(a, b *domain.ScrapingDomain) int {
+		return lastRead(a).Compare(lastRead(b))
+	})
 
-		offset += batchSize
+	totalProcessed := 0
+	totalErrors := 0
+	for _, domain := range domains {
+		if err := u.RefreshRobotsTxt(ctx, domain.ID); err != nil {
+			if ctx.Err() != nil {
+				return fmt.Errorf("robots.txt refresh stopped after %d domains: %w", totalProcessed, ctx.Err())
+			}
+			totalErrors++
+			// Log error but continue processing other domains
+			logger.Logger.Log(ctx, refreshFailureLevel(err), "Failed to refresh robots.txt for domain", "domain", domain.Domain, "error", err)
+			continue
+		}
+		totalProcessed++
 	}
 
 	// Return error only if all domains failed
@@ -159,6 +154,13 @@ func (u *ScrapingDomainUsecase) RefreshAllRobotsTxt(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func lastRead(d *domain.ScrapingDomain) time.Time {
+	if d.RobotsTxtFetchedAt == nil {
+		return time.Time{}
+	}
+	return *d.RobotsTxtFetchedAt
 }
 
 // refreshFailureLevel keeps ERROR for our own faults; a site that does not answer is not one.
@@ -178,7 +180,7 @@ func (u *ScrapingDomainUsecase) EnsureDomainsFromFeedLinks(ctx context.Context) 
 	}
 
 	// Get unique domains from feed_links
-	feedLinkDomains, err := u.feedLinkDomainPort.ListFeedLinkDomains(ctx)
+	feedLinkDomains, err := u.feedLinkDomainPort.ListFeedLinkDomains(ctx, true)
 	if err != nil {
 		return fmt.Errorf("failed to list feed link domains: %w", err)
 	}
@@ -211,6 +213,7 @@ func (u *ScrapingDomainUsecase) EnsureDomainsFromFeedLinks(ctx context.Context) 
 			AllowMLTraining:     true,
 			AllowCacheDays:      7,
 			ForceRespectRobots:  true,
+			AIUse:               domain.AIUseFollowSite,
 			RobotsDisallowPaths: []string{},
 			CreatedAt:           time.Now(),
 			UpdatedAt:           time.Now(),

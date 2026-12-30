@@ -69,6 +69,7 @@ async function fetchFirstText(
 			article_id: article.articleId,
 			og_image_url: "",
 			og_image_proxy_url: article.ogImageProxyUrl,
+			summary_unavailable: Boolean(article.summaryUnavailable),
 		};
 	} catch {
 		return null;

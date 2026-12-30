@@ -1548,7 +1548,9 @@ type GetArticleContentResponse struct {
 	UserId    string                 `protobuf:"bytes,5,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	// When the source published the article, decided by the same rule as
 	// ArticleWithTags.published_at. Unset means the date is unknown.
-	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	PublishedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	// Automatic AI features skip this article.
+	ReadingOnly   bool `protobuf:"varint,7,opt,name=reading_only,json=readingOnly,proto3" json:"reading_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1623,6 +1625,13 @@ func (x *GetArticleContentResponse) GetPublishedAt() *timestamppb.Timestamp {
 		return x.PublishedAt
 	}
 	return nil
+}
+
+func (x *GetArticleContentResponse) GetReadingOnly() bool {
+	if x != nil {
+		return x.ReadingOnly
+	}
+	return false
 }
 
 type GetFeedIDRequest struct {
@@ -6301,8 +6310,10 @@ type ScrapingDomain struct {
 	RobotsDisallowPaths []string               `protobuf:"bytes,13,rep,name=robots_disallow_paths,json=robotsDisallowPaths,proto3" json:"robots_disallow_paths,omitempty"`
 	CreatedAt           *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt           *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// One of follow_site, on_request, off.
+	AiUse         string `protobuf:"bytes,16,opt,name=ai_use,json=aiUse,proto3" json:"ai_use,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ScrapingDomain) Reset() {
@@ -6438,6 +6449,13 @@ func (x *ScrapingDomain) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *ScrapingDomain) GetAiUse() string {
+	if x != nil {
+		return x.AiUse
+	}
+	return ""
 }
 
 type GetScrapingDomainByDomainRequest struct {
@@ -6806,6 +6824,87 @@ func (x *ListScrapingDomainsResponse) GetScrapingDomains() []*ScrapingDomain {
 	return nil
 }
 
+type ListAIMaterialHostsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAIMaterialHostsRequest) Reset() {
+	*x = ListAIMaterialHostsRequest{}
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[113]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAIMaterialHostsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAIMaterialHostsRequest) ProtoMessage() {}
+
+func (x *ListAIMaterialHostsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[113]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAIMaterialHostsRequest.ProtoReflect.Descriptor instead.
+func (*ListAIMaterialHostsRequest) Descriptor() ([]byte, []int) {
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{113}
+}
+
+type ListAIMaterialHostsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Hosts whose text may be used by automatic AI features.
+	Hosts         []string `protobuf:"bytes,1,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAIMaterialHostsResponse) Reset() {
+	*x = ListAIMaterialHostsResponse{}
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[114]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAIMaterialHostsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAIMaterialHostsResponse) ProtoMessage() {}
+
+func (x *ListAIMaterialHostsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[114]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAIMaterialHostsResponse.ProtoReflect.Descriptor instead.
+func (*ListAIMaterialHostsResponse) Descriptor() ([]byte, []int) {
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{114}
+}
+
+func (x *ListAIMaterialHostsResponse) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
+}
+
 // ScrapingPolicyUpdate is a partial update: an absent field leaves the stored
 // value alone (COALESCE), it does not clear it.
 type ScrapingPolicyUpdate struct {
@@ -6814,13 +6913,14 @@ type ScrapingPolicyUpdate struct {
 	AllowMlTraining    *bool                  `protobuf:"varint,2,opt,name=allow_ml_training,json=allowMlTraining,proto3,oneof" json:"allow_ml_training,omitempty"`
 	AllowCacheDays     *int32                 `protobuf:"varint,3,opt,name=allow_cache_days,json=allowCacheDays,proto3,oneof" json:"allow_cache_days,omitempty"`
 	ForceRespectRobots *bool                  `protobuf:"varint,4,opt,name=force_respect_robots,json=forceRespectRobots,proto3,oneof" json:"force_respect_robots,omitempty"`
+	AiUse              *string                `protobuf:"bytes,5,opt,name=ai_use,json=aiUse,proto3,oneof" json:"ai_use,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScrapingPolicyUpdate) Reset() {
 	*x = ScrapingPolicyUpdate{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[113]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6832,7 +6932,7 @@ func (x *ScrapingPolicyUpdate) String() string {
 func (*ScrapingPolicyUpdate) ProtoMessage() {}
 
 func (x *ScrapingPolicyUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[113]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6845,7 +6945,7 @@ func (x *ScrapingPolicyUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScrapingPolicyUpdate.ProtoReflect.Descriptor instead.
 func (*ScrapingPolicyUpdate) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{113}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ScrapingPolicyUpdate) GetAllowFetchBody() bool {
@@ -6876,6 +6976,13 @@ func (x *ScrapingPolicyUpdate) GetForceRespectRobots() bool {
 	return false
 }
 
+func (x *ScrapingPolicyUpdate) GetAiUse() string {
+	if x != nil && x.AiUse != nil {
+		return *x.AiUse
+	}
+	return ""
+}
+
 type UpdateScrapingDomainPolicyRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -6886,7 +6993,7 @@ type UpdateScrapingDomainPolicyRequest struct {
 
 func (x *UpdateScrapingDomainPolicyRequest) Reset() {
 	*x = UpdateScrapingDomainPolicyRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[114]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6898,7 +7005,7 @@ func (x *UpdateScrapingDomainPolicyRequest) String() string {
 func (*UpdateScrapingDomainPolicyRequest) ProtoMessage() {}
 
 func (x *UpdateScrapingDomainPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[114]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6911,7 +7018,7 @@ func (x *UpdateScrapingDomainPolicyRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use UpdateScrapingDomainPolicyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateScrapingDomainPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{114}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *UpdateScrapingDomainPolicyRequest) GetId() string {
@@ -6936,7 +7043,7 @@ type UpdateScrapingDomainPolicyResponse struct {
 
 func (x *UpdateScrapingDomainPolicyResponse) Reset() {
 	*x = UpdateScrapingDomainPolicyResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[115]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6948,7 +7055,7 @@ func (x *UpdateScrapingDomainPolicyResponse) String() string {
 func (*UpdateScrapingDomainPolicyResponse) ProtoMessage() {}
 
 func (x *UpdateScrapingDomainPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[115]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6961,7 +7068,7 @@ func (x *UpdateScrapingDomainPolicyResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use UpdateScrapingDomainPolicyResponse.ProtoReflect.Descriptor instead.
 func (*UpdateScrapingDomainPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{115}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{117}
 }
 
 type SaveDeclinedDomainRequest struct {
@@ -6974,7 +7081,7 @@ type SaveDeclinedDomainRequest struct {
 
 func (x *SaveDeclinedDomainRequest) Reset() {
 	*x = SaveDeclinedDomainRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[116]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6986,7 +7093,7 @@ func (x *SaveDeclinedDomainRequest) String() string {
 func (*SaveDeclinedDomainRequest) ProtoMessage() {}
 
 func (x *SaveDeclinedDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[116]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6999,7 +7106,7 @@ func (x *SaveDeclinedDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDeclinedDomainRequest.ProtoReflect.Descriptor instead.
 func (*SaveDeclinedDomainRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{116}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *SaveDeclinedDomainRequest) GetUserId() string {
@@ -7024,7 +7131,7 @@ type SaveDeclinedDomainResponse struct {
 
 func (x *SaveDeclinedDomainResponse) Reset() {
 	*x = SaveDeclinedDomainResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[117]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7036,7 +7143,7 @@ func (x *SaveDeclinedDomainResponse) String() string {
 func (*SaveDeclinedDomainResponse) ProtoMessage() {}
 
 func (x *SaveDeclinedDomainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[117]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7049,7 +7156,7 @@ func (x *SaveDeclinedDomainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDeclinedDomainResponse.ProtoReflect.Descriptor instead.
 func (*SaveDeclinedDomainResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{117}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{119}
 }
 
 type IsDomainDeclinedRequest struct {
@@ -7062,7 +7169,7 @@ type IsDomainDeclinedRequest struct {
 
 func (x *IsDomainDeclinedRequest) Reset() {
 	*x = IsDomainDeclinedRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[118]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7074,7 +7181,7 @@ func (x *IsDomainDeclinedRequest) String() string {
 func (*IsDomainDeclinedRequest) ProtoMessage() {}
 
 func (x *IsDomainDeclinedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[118]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7087,7 +7194,7 @@ func (x *IsDomainDeclinedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsDomainDeclinedRequest.ProtoReflect.Descriptor instead.
 func (*IsDomainDeclinedRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{118}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *IsDomainDeclinedRequest) GetUserId() string {
@@ -7113,7 +7220,7 @@ type IsDomainDeclinedResponse struct {
 
 func (x *IsDomainDeclinedResponse) Reset() {
 	*x = IsDomainDeclinedResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[119]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7125,7 +7232,7 @@ func (x *IsDomainDeclinedResponse) String() string {
 func (*IsDomainDeclinedResponse) ProtoMessage() {}
 
 func (x *IsDomainDeclinedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[119]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7138,7 +7245,7 @@ func (x *IsDomainDeclinedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IsDomainDeclinedResponse.ProtoReflect.Descriptor instead.
 func (*IsDomainDeclinedResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{119}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *IsDomainDeclinedResponse) GetDeclined() bool {
@@ -7157,7 +7264,7 @@ type ListSubscribedUserIDsByFeedLinkIDRequest struct {
 
 func (x *ListSubscribedUserIDsByFeedLinkIDRequest) Reset() {
 	*x = ListSubscribedUserIDsByFeedLinkIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[120]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7169,7 +7276,7 @@ func (x *ListSubscribedUserIDsByFeedLinkIDRequest) String() string {
 func (*ListSubscribedUserIDsByFeedLinkIDRequest) ProtoMessage() {}
 
 func (x *ListSubscribedUserIDsByFeedLinkIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[120]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7182,7 +7289,7 @@ func (x *ListSubscribedUserIDsByFeedLinkIDRequest) ProtoReflect() protoreflect.M
 
 // Deprecated: Use ListSubscribedUserIDsByFeedLinkIDRequest.ProtoReflect.Descriptor instead.
 func (*ListSubscribedUserIDsByFeedLinkIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{120}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ListSubscribedUserIDsByFeedLinkIDRequest) GetFeedLinkId() string {
@@ -7201,7 +7308,7 @@ type ListSubscribedUserIDsByFeedLinkIDResponse struct {
 
 func (x *ListSubscribedUserIDsByFeedLinkIDResponse) Reset() {
 	*x = ListSubscribedUserIDsByFeedLinkIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[121]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7213,7 +7320,7 @@ func (x *ListSubscribedUserIDsByFeedLinkIDResponse) String() string {
 func (*ListSubscribedUserIDsByFeedLinkIDResponse) ProtoMessage() {}
 
 func (x *ListSubscribedUserIDsByFeedLinkIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[121]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7226,7 +7333,7 @@ func (x *ListSubscribedUserIDsByFeedLinkIDResponse) ProtoReflect() protoreflect.
 
 // Deprecated: Use ListSubscribedUserIDsByFeedLinkIDResponse.ProtoReflect.Descriptor instead.
 func (*ListSubscribedUserIDsByFeedLinkIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{121}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ListSubscribedUserIDsByFeedLinkIDResponse) GetUserIds() []string {
@@ -7246,7 +7353,7 @@ type CheckArticleExistsByURLForUserRequest struct {
 
 func (x *CheckArticleExistsByURLForUserRequest) Reset() {
 	*x = CheckArticleExistsByURLForUserRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[122]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7258,7 +7365,7 @@ func (x *CheckArticleExistsByURLForUserRequest) String() string {
 func (*CheckArticleExistsByURLForUserRequest) ProtoMessage() {}
 
 func (x *CheckArticleExistsByURLForUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[122]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7271,7 +7378,7 @@ func (x *CheckArticleExistsByURLForUserRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use CheckArticleExistsByURLForUserRequest.ProtoReflect.Descriptor instead.
 func (*CheckArticleExistsByURLForUserRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{122}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *CheckArticleExistsByURLForUserRequest) GetUrl() string {
@@ -7298,7 +7405,7 @@ type CheckArticleExistsByURLForUserResponse struct {
 
 func (x *CheckArticleExistsByURLForUserResponse) Reset() {
 	*x = CheckArticleExistsByURLForUserResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[123]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7310,7 +7417,7 @@ func (x *CheckArticleExistsByURLForUserResponse) String() string {
 func (*CheckArticleExistsByURLForUserResponse) ProtoMessage() {}
 
 func (x *CheckArticleExistsByURLForUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[123]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7323,7 +7430,7 @@ func (x *CheckArticleExistsByURLForUserResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use CheckArticleExistsByURLForUserResponse.ProtoReflect.Descriptor instead.
 func (*CheckArticleExistsByURLForUserResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{123}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *CheckArticleExistsByURLForUserResponse) GetExists() bool {
@@ -7355,7 +7462,7 @@ type ArchiveArticleRequest struct {
 
 func (x *ArchiveArticleRequest) Reset() {
 	*x = ArchiveArticleRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[124]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7367,7 +7474,7 @@ func (x *ArchiveArticleRequest) String() string {
 func (*ArchiveArticleRequest) ProtoMessage() {}
 
 func (x *ArchiveArticleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[124]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7380,7 +7487,7 @@ func (x *ArchiveArticleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveArticleRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveArticleRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{124}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *ArchiveArticleRequest) GetUrl() string {
@@ -7424,7 +7531,7 @@ type ArchiveArticleResponse struct {
 
 func (x *ArchiveArticleResponse) Reset() {
 	*x = ArchiveArticleResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[125]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7436,7 +7543,7 @@ func (x *ArchiveArticleResponse) String() string {
 func (*ArchiveArticleResponse) ProtoMessage() {}
 
 func (x *ArchiveArticleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[125]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7449,7 +7556,7 @@ func (x *ArchiveArticleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveArticleResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveArticleResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{125}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ArchiveArticleResponse) GetArticleId() string {
@@ -7480,7 +7587,7 @@ type SaveArticleHeadRequest struct {
 
 func (x *SaveArticleHeadRequest) Reset() {
 	*x = SaveArticleHeadRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[126]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7492,7 +7599,7 @@ func (x *SaveArticleHeadRequest) String() string {
 func (*SaveArticleHeadRequest) ProtoMessage() {}
 
 func (x *SaveArticleHeadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[126]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7505,7 +7612,7 @@ func (x *SaveArticleHeadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveArticleHeadRequest.ProtoReflect.Descriptor instead.
 func (*SaveArticleHeadRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{126}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *SaveArticleHeadRequest) GetArticleId() string {
@@ -7537,7 +7644,7 @@ type SaveArticleHeadResponse struct {
 
 func (x *SaveArticleHeadResponse) Reset() {
 	*x = SaveArticleHeadResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[127]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7549,7 +7656,7 @@ func (x *SaveArticleHeadResponse) String() string {
 func (*SaveArticleHeadResponse) ProtoMessage() {}
 
 func (x *SaveArticleHeadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[127]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7562,7 +7669,7 @@ func (x *SaveArticleHeadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveArticleHeadResponse.ProtoReflect.Descriptor instead.
 func (*SaveArticleHeadResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{127}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{129}
 }
 
 // ArticleContent is the narrow projection: one article's body and identity,
@@ -7586,7 +7693,7 @@ type ArticleContent struct {
 
 func (x *ArticleContent) Reset() {
 	*x = ArticleContent{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[128]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7598,7 +7705,7 @@ func (x *ArticleContent) String() string {
 func (*ArticleContent) ProtoMessage() {}
 
 func (x *ArticleContent) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[128]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7611,7 +7718,7 @@ func (x *ArticleContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArticleContent.ProtoReflect.Descriptor instead.
 func (*ArticleContent) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{128}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ArticleContent) GetId() string {
@@ -7667,7 +7774,7 @@ type UserArticle struct {
 
 func (x *UserArticle) Reset() {
 	*x = UserArticle{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[129]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7679,7 +7786,7 @@ func (x *UserArticle) String() string {
 func (*UserArticle) ProtoMessage() {}
 
 func (x *UserArticle) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[129]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7692,7 +7799,7 @@ func (x *UserArticle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserArticle.ProtoReflect.Descriptor instead.
 func (*UserArticle) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{129}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *UserArticle) GetId() string {
@@ -7764,7 +7871,7 @@ type GetArticleByURLRequest struct {
 
 func (x *GetArticleByURLRequest) Reset() {
 	*x = GetArticleByURLRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[130]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7776,7 +7883,7 @@ func (x *GetArticleByURLRequest) String() string {
 func (*GetArticleByURLRequest) ProtoMessage() {}
 
 func (x *GetArticleByURLRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[130]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7789,7 +7896,7 @@ func (x *GetArticleByURLRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleByURLRequest.ProtoReflect.Descriptor instead.
 func (*GetArticleByURLRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{130}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *GetArticleByURLRequest) GetUrl() string {
@@ -7817,7 +7924,7 @@ type GetArticleByURLResponse struct {
 
 func (x *GetArticleByURLResponse) Reset() {
 	*x = GetArticleByURLResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[131]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7829,7 +7936,7 @@ func (x *GetArticleByURLResponse) String() string {
 func (*GetArticleByURLResponse) ProtoMessage() {}
 
 func (x *GetArticleByURLResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[131]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7842,7 +7949,7 @@ func (x *GetArticleByURLResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleByURLResponse.ProtoReflect.Descriptor instead.
 func (*GetArticleByURLResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{131}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *GetArticleByURLResponse) GetArticle() *ArticleContent {
@@ -7862,7 +7969,7 @@ type BatchGetArticlesByURLsRequest struct {
 
 func (x *BatchGetArticlesByURLsRequest) Reset() {
 	*x = BatchGetArticlesByURLsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[132]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7874,7 +7981,7 @@ func (x *BatchGetArticlesByURLsRequest) String() string {
 func (*BatchGetArticlesByURLsRequest) ProtoMessage() {}
 
 func (x *BatchGetArticlesByURLsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[132]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7887,7 +7994,7 @@ func (x *BatchGetArticlesByURLsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetArticlesByURLsRequest.ProtoReflect.Descriptor instead.
 func (*BatchGetArticlesByURLsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{132}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *BatchGetArticlesByURLsRequest) GetUrls() []string {
@@ -7915,7 +8022,7 @@ type BatchGetArticlesByURLsResponse struct {
 
 func (x *BatchGetArticlesByURLsResponse) Reset() {
 	*x = BatchGetArticlesByURLsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[133]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7927,7 +8034,7 @@ func (x *BatchGetArticlesByURLsResponse) String() string {
 func (*BatchGetArticlesByURLsResponse) ProtoMessage() {}
 
 func (x *BatchGetArticlesByURLsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[133]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7940,7 +8047,7 @@ func (x *BatchGetArticlesByURLsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetArticlesByURLsResponse.ProtoReflect.Descriptor instead.
 func (*BatchGetArticlesByURLsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{133}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *BatchGetArticlesByURLsResponse) GetArticles() map[string]*ArticleContent {
@@ -7961,7 +8068,7 @@ type GetArticleContentByIDRequest struct {
 
 func (x *GetArticleContentByIDRequest) Reset() {
 	*x = GetArticleContentByIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[134]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7973,7 +8080,7 @@ func (x *GetArticleContentByIDRequest) String() string {
 func (*GetArticleContentByIDRequest) ProtoMessage() {}
 
 func (x *GetArticleContentByIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[134]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7986,7 +8093,7 @@ func (x *GetArticleContentByIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleContentByIDRequest.ProtoReflect.Descriptor instead.
 func (*GetArticleContentByIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{134}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *GetArticleContentByIDRequest) GetArticleId() string {
@@ -8012,7 +8119,7 @@ type GetArticleContentByIDResponse struct {
 
 func (x *GetArticleContentByIDResponse) Reset() {
 	*x = GetArticleContentByIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[135]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8024,7 +8131,7 @@ func (x *GetArticleContentByIDResponse) String() string {
 func (*GetArticleContentByIDResponse) ProtoMessage() {}
 
 func (x *GetArticleContentByIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[135]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8037,7 +8144,7 @@ func (x *GetArticleContentByIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleContentByIDResponse.ProtoReflect.Descriptor instead.
 func (*GetArticleContentByIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{135}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *GetArticleContentByIDResponse) GetArticle() *ArticleContent {
@@ -8061,7 +8168,7 @@ type ListArticlesCursorRequest struct {
 
 func (x *ListArticlesCursorRequest) Reset() {
 	*x = ListArticlesCursorRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[136]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8073,7 +8180,7 @@ func (x *ListArticlesCursorRequest) String() string {
 func (*ListArticlesCursorRequest) ProtoMessage() {}
 
 func (x *ListArticlesCursorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[136]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8086,7 +8193,7 @@ func (x *ListArticlesCursorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesCursorRequest.ProtoReflect.Descriptor instead.
 func (*ListArticlesCursorRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{136}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *ListArticlesCursorRequest) GetUserId() string {
@@ -8119,7 +8226,7 @@ type ListArticlesCursorResponse struct {
 
 func (x *ListArticlesCursorResponse) Reset() {
 	*x = ListArticlesCursorResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[137]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8131,7 +8238,7 @@ func (x *ListArticlesCursorResponse) String() string {
 func (*ListArticlesCursorResponse) ProtoMessage() {}
 
 func (x *ListArticlesCursorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[137]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8144,7 +8251,7 @@ func (x *ListArticlesCursorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesCursorResponse.ProtoReflect.Descriptor instead.
 func (*ListArticlesCursorResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{137}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ListArticlesCursorResponse) GetArticles() []*UserArticle {
@@ -8165,7 +8272,7 @@ type ListArticleIDsCursorRequest struct {
 
 func (x *ListArticleIDsCursorRequest) Reset() {
 	*x = ListArticleIDsCursorRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[138]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8177,7 +8284,7 @@ func (x *ListArticleIDsCursorRequest) String() string {
 func (*ListArticleIDsCursorRequest) ProtoMessage() {}
 
 func (x *ListArticleIDsCursorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[138]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8190,7 +8297,7 @@ func (x *ListArticleIDsCursorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticleIDsCursorRequest.ProtoReflect.Descriptor instead.
 func (*ListArticleIDsCursorRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{138}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ListArticleIDsCursorRequest) GetUserId() string {
@@ -8223,7 +8330,7 @@ type ListArticleIDsCursorResponse struct {
 
 func (x *ListArticleIDsCursorResponse) Reset() {
 	*x = ListArticleIDsCursorResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[139]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8235,7 +8342,7 @@ func (x *ListArticleIDsCursorResponse) String() string {
 func (*ListArticleIDsCursorResponse) ProtoMessage() {}
 
 func (x *ListArticleIDsCursorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[139]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8248,7 +8355,7 @@ func (x *ListArticleIDsCursorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticleIDsCursorResponse.ProtoReflect.Descriptor instead.
 func (*ListArticleIDsCursorResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{139}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *ListArticleIDsCursorResponse) GetArticleIds() []string {
@@ -8267,7 +8374,7 @@ type BatchGetArticlesByIDsRequest struct {
 
 func (x *BatchGetArticlesByIDsRequest) Reset() {
 	*x = BatchGetArticlesByIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[140]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8279,7 +8386,7 @@ func (x *BatchGetArticlesByIDsRequest) String() string {
 func (*BatchGetArticlesByIDsRequest) ProtoMessage() {}
 
 func (x *BatchGetArticlesByIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[140]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8292,7 +8399,7 @@ func (x *BatchGetArticlesByIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetArticlesByIDsRequest.ProtoReflect.Descriptor instead.
 func (*BatchGetArticlesByIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{140}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *BatchGetArticlesByIDsRequest) GetArticleIds() []string {
@@ -8313,7 +8420,7 @@ type BatchGetArticlesByIDsResponse struct {
 
 func (x *BatchGetArticlesByIDsResponse) Reset() {
 	*x = BatchGetArticlesByIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[141]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8325,7 +8432,7 @@ func (x *BatchGetArticlesByIDsResponse) String() string {
 func (*BatchGetArticlesByIDsResponse) ProtoMessage() {}
 
 func (x *BatchGetArticlesByIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[141]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8338,7 +8445,7 @@ func (x *BatchGetArticlesByIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetArticlesByIDsResponse.ProtoReflect.Descriptor instead.
 func (*BatchGetArticlesByIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{141}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *BatchGetArticlesByIDsResponse) GetArticles() []*UserArticle {
@@ -8357,7 +8464,7 @@ type GetLatestArticleByFeedIDRequest struct {
 
 func (x *GetLatestArticleByFeedIDRequest) Reset() {
 	*x = GetLatestArticleByFeedIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[142]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8369,7 +8476,7 @@ func (x *GetLatestArticleByFeedIDRequest) String() string {
 func (*GetLatestArticleByFeedIDRequest) ProtoMessage() {}
 
 func (x *GetLatestArticleByFeedIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[142]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8382,7 +8489,7 @@ func (x *GetLatestArticleByFeedIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLatestArticleByFeedIDRequest.ProtoReflect.Descriptor instead.
 func (*GetLatestArticleByFeedIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{142}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *GetLatestArticleByFeedIDRequest) GetFeedId() string {
@@ -8403,7 +8510,7 @@ type GetLatestArticleByFeedIDResponse struct {
 
 func (x *GetLatestArticleByFeedIDResponse) Reset() {
 	*x = GetLatestArticleByFeedIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[143]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8415,7 +8522,7 @@ func (x *GetLatestArticleByFeedIDResponse) String() string {
 func (*GetLatestArticleByFeedIDResponse) ProtoMessage() {}
 
 func (x *GetLatestArticleByFeedIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[143]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8428,7 +8535,7 @@ func (x *GetLatestArticleByFeedIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLatestArticleByFeedIDResponse.ProtoReflect.Descriptor instead.
 func (*GetLatestArticleByFeedIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{143}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *GetLatestArticleByFeedIDResponse) GetArticle() *ArticleContent {
@@ -8450,7 +8557,7 @@ type LookupArticleURLRequest struct {
 
 func (x *LookupArticleURLRequest) Reset() {
 	*x = LookupArticleURLRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[144]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8462,7 +8569,7 @@ func (x *LookupArticleURLRequest) String() string {
 func (*LookupArticleURLRequest) ProtoMessage() {}
 
 func (x *LookupArticleURLRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[144]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8475,7 +8582,7 @@ func (x *LookupArticleURLRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupArticleURLRequest.ProtoReflect.Descriptor instead.
 func (*LookupArticleURLRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{144}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *LookupArticleURLRequest) GetArticleId() string {
@@ -8507,7 +8614,7 @@ type LookupArticleURLResponse struct {
 
 func (x *LookupArticleURLResponse) Reset() {
 	*x = LookupArticleURLResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[145]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8519,7 +8626,7 @@ func (x *LookupArticleURLResponse) String() string {
 func (*LookupArticleURLResponse) ProtoMessage() {}
 
 func (x *LookupArticleURLResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[145]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8532,7 +8639,7 @@ func (x *LookupArticleURLResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupArticleURLResponse.ProtoReflect.Descriptor instead.
 func (*LookupArticleURLResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{145}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *LookupArticleURLResponse) GetUrl() string {
@@ -8565,7 +8672,7 @@ type BackfillArticle struct {
 
 func (x *BackfillArticle) Reset() {
 	*x = BackfillArticle{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[146]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8577,7 +8684,7 @@ func (x *BackfillArticle) String() string {
 func (*BackfillArticle) ProtoMessage() {}
 
 func (x *BackfillArticle) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[146]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8590,7 +8697,7 @@ func (x *BackfillArticle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackfillArticle.ProtoReflect.Descriptor instead.
 func (*BackfillArticle) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{146}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *BackfillArticle) GetArticleId() string {
@@ -8643,7 +8750,7 @@ type CountBackfillArticlesRequest struct {
 
 func (x *CountBackfillArticlesRequest) Reset() {
 	*x = CountBackfillArticlesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[147]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8655,7 +8762,7 @@ func (x *CountBackfillArticlesRequest) String() string {
 func (*CountBackfillArticlesRequest) ProtoMessage() {}
 
 func (x *CountBackfillArticlesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[147]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8668,7 +8775,7 @@ func (x *CountBackfillArticlesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountBackfillArticlesRequest.ProtoReflect.Descriptor instead.
 func (*CountBackfillArticlesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{147}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{149}
 }
 
 type CountBackfillArticlesResponse struct {
@@ -8680,7 +8787,7 @@ type CountBackfillArticlesResponse struct {
 
 func (x *CountBackfillArticlesResponse) Reset() {
 	*x = CountBackfillArticlesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[148]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8692,7 +8799,7 @@ func (x *CountBackfillArticlesResponse) String() string {
 func (*CountBackfillArticlesResponse) ProtoMessage() {}
 
 func (x *CountBackfillArticlesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[148]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8705,7 +8812,7 @@ func (x *CountBackfillArticlesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountBackfillArticlesResponse.ProtoReflect.Descriptor instead.
 func (*CountBackfillArticlesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{148}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *CountBackfillArticlesResponse) GetCount() int32 {
@@ -8730,7 +8837,7 @@ type ListBackfillArticlesRequest struct {
 
 func (x *ListBackfillArticlesRequest) Reset() {
 	*x = ListBackfillArticlesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[149]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8742,7 +8849,7 @@ func (x *ListBackfillArticlesRequest) String() string {
 func (*ListBackfillArticlesRequest) ProtoMessage() {}
 
 func (x *ListBackfillArticlesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[149]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8755,7 +8862,7 @@ func (x *ListBackfillArticlesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBackfillArticlesRequest.ProtoReflect.Descriptor instead.
 func (*ListBackfillArticlesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{149}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *ListBackfillArticlesRequest) GetLastCreatedAt() *timestamppb.Timestamp {
@@ -8788,7 +8895,7 @@ type ListBackfillArticlesResponse struct {
 
 func (x *ListBackfillArticlesResponse) Reset() {
 	*x = ListBackfillArticlesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[150]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8800,7 +8907,7 @@ func (x *ListBackfillArticlesResponse) String() string {
 func (*ListBackfillArticlesResponse) ProtoMessage() {}
 
 func (x *ListBackfillArticlesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[150]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8813,7 +8920,7 @@ func (x *ListBackfillArticlesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBackfillArticlesResponse.ProtoReflect.Descriptor instead.
 func (*ListBackfillArticlesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{150}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *ListBackfillArticlesResponse) GetArticles() []*BackfillArticle {
@@ -8840,7 +8947,7 @@ type BackfillSummaryTitle struct {
 
 func (x *BackfillSummaryTitle) Reset() {
 	*x = BackfillSummaryTitle{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[151]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8852,7 +8959,7 @@ func (x *BackfillSummaryTitle) String() string {
 func (*BackfillSummaryTitle) ProtoMessage() {}
 
 func (x *BackfillSummaryTitle) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[151]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8865,7 +8972,7 @@ func (x *BackfillSummaryTitle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackfillSummaryTitle.ProtoReflect.Descriptor instead.
 func (*BackfillSummaryTitle) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{151}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *BackfillSummaryTitle) GetSummaryVersionId() string {
@@ -8918,7 +9025,7 @@ type CountBackfillSummaryTitlesRequest struct {
 
 func (x *CountBackfillSummaryTitlesRequest) Reset() {
 	*x = CountBackfillSummaryTitlesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[152]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8930,7 +9037,7 @@ func (x *CountBackfillSummaryTitlesRequest) String() string {
 func (*CountBackfillSummaryTitlesRequest) ProtoMessage() {}
 
 func (x *CountBackfillSummaryTitlesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[152]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8943,7 +9050,7 @@ func (x *CountBackfillSummaryTitlesRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CountBackfillSummaryTitlesRequest.ProtoReflect.Descriptor instead.
 func (*CountBackfillSummaryTitlesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{152}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{154}
 }
 
 type CountBackfillSummaryTitlesResponse struct {
@@ -8955,7 +9062,7 @@ type CountBackfillSummaryTitlesResponse struct {
 
 func (x *CountBackfillSummaryTitlesResponse) Reset() {
 	*x = CountBackfillSummaryTitlesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[153]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8967,7 +9074,7 @@ func (x *CountBackfillSummaryTitlesResponse) String() string {
 func (*CountBackfillSummaryTitlesResponse) ProtoMessage() {}
 
 func (x *CountBackfillSummaryTitlesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[153]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8980,7 +9087,7 @@ func (x *CountBackfillSummaryTitlesResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use CountBackfillSummaryTitlesResponse.ProtoReflect.Descriptor instead.
 func (*CountBackfillSummaryTitlesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{153}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *CountBackfillSummaryTitlesResponse) GetCount() int32 {
@@ -9003,7 +9110,7 @@ type ListBackfillSummaryTitlesRequest struct {
 
 func (x *ListBackfillSummaryTitlesRequest) Reset() {
 	*x = ListBackfillSummaryTitlesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[154]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9015,7 +9122,7 @@ func (x *ListBackfillSummaryTitlesRequest) String() string {
 func (*ListBackfillSummaryTitlesRequest) ProtoMessage() {}
 
 func (x *ListBackfillSummaryTitlesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[154]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9028,7 +9135,7 @@ func (x *ListBackfillSummaryTitlesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBackfillSummaryTitlesRequest.ProtoReflect.Descriptor instead.
 func (*ListBackfillSummaryTitlesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{154}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *ListBackfillSummaryTitlesRequest) GetLastGeneratedAt() *timestamppb.Timestamp {
@@ -9061,7 +9168,7 @@ type ListBackfillSummaryTitlesResponse struct {
 
 func (x *ListBackfillSummaryTitlesResponse) Reset() {
 	*x = ListBackfillSummaryTitlesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[155]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9073,7 +9180,7 @@ func (x *ListBackfillSummaryTitlesResponse) String() string {
 func (*ListBackfillSummaryTitlesResponse) ProtoMessage() {}
 
 func (x *ListBackfillSummaryTitlesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[155]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9086,7 +9193,7 @@ func (x *ListBackfillSummaryTitlesResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListBackfillSummaryTitlesResponse.ProtoReflect.Descriptor instead.
 func (*ListBackfillSummaryTitlesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{155}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *ListBackfillSummaryTitlesResponse) GetEntries() []*BackfillSummaryTitle {
@@ -9112,7 +9219,7 @@ type FeedLink struct {
 
 func (x *FeedLink) Reset() {
 	*x = FeedLink{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[156]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9124,7 +9231,7 @@ func (x *FeedLink) String() string {
 func (*FeedLink) ProtoMessage() {}
 
 func (x *FeedLink) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[156]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9137,7 +9244,7 @@ func (x *FeedLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedLink.ProtoReflect.Descriptor instead.
 func (*FeedLink) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{156}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *FeedLink) GetId() string {
@@ -9173,7 +9280,7 @@ type FeedLinkAvailability struct {
 
 func (x *FeedLinkAvailability) Reset() {
 	*x = FeedLinkAvailability{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[157]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9185,7 +9292,7 @@ func (x *FeedLinkAvailability) String() string {
 func (*FeedLinkAvailability) ProtoMessage() {}
 
 func (x *FeedLinkAvailability) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[157]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9198,7 +9305,7 @@ func (x *FeedLinkAvailability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedLinkAvailability.ProtoReflect.Descriptor instead.
 func (*FeedLinkAvailability) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{157}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *FeedLinkAvailability) GetFeedLinkId() string {
@@ -9251,7 +9358,7 @@ type FeedLinkWithHealth struct {
 
 func (x *FeedLinkWithHealth) Reset() {
 	*x = FeedLinkWithHealth{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[158]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9263,7 +9370,7 @@ func (x *FeedLinkWithHealth) String() string {
 func (*FeedLinkWithHealth) ProtoMessage() {}
 
 func (x *FeedLinkWithHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[158]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9276,7 +9383,7 @@ func (x *FeedLinkWithHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedLinkWithHealth.ProtoReflect.Descriptor instead.
 func (*FeedLinkWithHealth) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{158}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *FeedLinkWithHealth) GetFeedLink() *FeedLink {
@@ -9305,7 +9412,7 @@ type FeedLinkDomain struct {
 
 func (x *FeedLinkDomain) Reset() {
 	*x = FeedLinkDomain{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[159]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9317,7 +9424,7 @@ func (x *FeedLinkDomain) String() string {
 func (*FeedLinkDomain) ProtoMessage() {}
 
 func (x *FeedLinkDomain) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[159]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9330,7 +9437,7 @@ func (x *FeedLinkDomain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedLinkDomain.ProtoReflect.Descriptor instead.
 func (*FeedLinkDomain) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{159}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *FeedLinkDomain) GetDomain() string {
@@ -9362,7 +9469,7 @@ type FeedLinkExportEntry struct {
 
 func (x *FeedLinkExportEntry) Reset() {
 	*x = FeedLinkExportEntry{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[160]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9374,7 +9481,7 @@ func (x *FeedLinkExportEntry) String() string {
 func (*FeedLinkExportEntry) ProtoMessage() {}
 
 func (x *FeedLinkExportEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[160]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9387,7 +9494,7 @@ func (x *FeedLinkExportEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedLinkExportEntry.ProtoReflect.Descriptor instead.
 func (*FeedLinkExportEntry) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{160}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *FeedLinkExportEntry) GetUrl() string {
@@ -9443,7 +9550,7 @@ type Feed struct {
 
 func (x *Feed) Reset() {
 	*x = Feed{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[161]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9455,7 +9562,7 @@ func (x *Feed) String() string {
 func (*Feed) ProtoMessage() {}
 
 func (x *Feed) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[161]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9468,7 +9575,7 @@ func (x *Feed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Feed.ProtoReflect.Descriptor instead.
 func (*Feed) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{161}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *Feed) GetId() string {
@@ -9584,7 +9691,7 @@ type FeedRegistration struct {
 
 func (x *FeedRegistration) Reset() {
 	*x = FeedRegistration{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[162]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9596,7 +9703,7 @@ func (x *FeedRegistration) String() string {
 func (*FeedRegistration) ProtoMessage() {}
 
 func (x *FeedRegistration) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[162]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9609,7 +9716,7 @@ func (x *FeedRegistration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedRegistration.ProtoReflect.Descriptor instead.
 func (*FeedRegistration) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{162}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *FeedRegistration) GetTitle() string {
@@ -9683,7 +9790,7 @@ type FeedRegistrationResult struct {
 
 func (x *FeedRegistrationResult) Reset() {
 	*x = FeedRegistrationResult{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[163]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9695,7 +9802,7 @@ func (x *FeedRegistrationResult) String() string {
 func (*FeedRegistrationResult) ProtoMessage() {}
 
 func (x *FeedRegistrationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[163]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9708,7 +9815,7 @@ func (x *FeedRegistrationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedRegistrationResult.ProtoReflect.Descriptor instead.
 func (*FeedRegistrationResult) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{163}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *FeedRegistrationResult) GetFeedId() string {
@@ -9735,7 +9842,7 @@ type FeedSummary struct {
 
 func (x *FeedSummary) Reset() {
 	*x = FeedSummary{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[164]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9747,7 +9854,7 @@ func (x *FeedSummary) String() string {
 func (*FeedSummary) ProtoMessage() {}
 
 func (x *FeedSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[164]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9760,7 +9867,7 @@ func (x *FeedSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedSummary.ProtoReflect.Descriptor instead.
 func (*FeedSummary) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{164}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *FeedSummary) GetSummary() string {
@@ -9786,7 +9893,7 @@ type FeedAndArticle struct {
 
 func (x *FeedAndArticle) Reset() {
 	*x = FeedAndArticle{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[165]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9798,7 +9905,7 @@ func (x *FeedAndArticle) String() string {
 func (*FeedAndArticle) ProtoMessage() {}
 
 func (x *FeedAndArticle) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[165]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9811,7 +9918,7 @@ func (x *FeedAndArticle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedAndArticle.ProtoReflect.Descriptor instead.
 func (*FeedAndArticle) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{165}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *FeedAndArticle) GetFeedId() string {
@@ -9866,7 +9973,7 @@ type InoreaderSummary struct {
 
 func (x *InoreaderSummary) Reset() {
 	*x = InoreaderSummary{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[166]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9878,7 +9985,7 @@ func (x *InoreaderSummary) String() string {
 func (*InoreaderSummary) ProtoMessage() {}
 
 func (x *InoreaderSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[166]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9891,7 +9998,7 @@ func (x *InoreaderSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InoreaderSummary.ProtoReflect.Descriptor instead.
 func (*InoreaderSummary) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{166}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *InoreaderSummary) GetArticleUrl() string {
@@ -9959,7 +10066,7 @@ type RegisterFeedLinkRequest struct {
 
 func (x *RegisterFeedLinkRequest) Reset() {
 	*x = RegisterFeedLinkRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[167]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9971,7 +10078,7 @@ func (x *RegisterFeedLinkRequest) String() string {
 func (*RegisterFeedLinkRequest) ProtoMessage() {}
 
 func (x *RegisterFeedLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[167]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9984,7 +10091,7 @@ func (x *RegisterFeedLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterFeedLinkRequest.ProtoReflect.Descriptor instead.
 func (*RegisterFeedLinkRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{167}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *RegisterFeedLinkRequest) GetUrl() string {
@@ -10007,7 +10114,7 @@ type RegisterFeedLinkResponse struct {
 
 func (x *RegisterFeedLinkResponse) Reset() {
 	*x = RegisterFeedLinkResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[168]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10019,7 +10126,7 @@ func (x *RegisterFeedLinkResponse) String() string {
 func (*RegisterFeedLinkResponse) ProtoMessage() {}
 
 func (x *RegisterFeedLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[168]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10032,7 +10139,7 @@ func (x *RegisterFeedLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterFeedLinkResponse.ProtoReflect.Descriptor instead.
 func (*RegisterFeedLinkResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{168}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *RegisterFeedLinkResponse) GetAlreadyExisted() bool {
@@ -10053,7 +10160,7 @@ type BulkRegisterFeedLinksRequest struct {
 
 func (x *BulkRegisterFeedLinksRequest) Reset() {
 	*x = BulkRegisterFeedLinksRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[169]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10065,7 +10172,7 @@ func (x *BulkRegisterFeedLinksRequest) String() string {
 func (*BulkRegisterFeedLinksRequest) ProtoMessage() {}
 
 func (x *BulkRegisterFeedLinksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[169]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10078,7 +10185,7 @@ func (x *BulkRegisterFeedLinksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BulkRegisterFeedLinksRequest.ProtoReflect.Descriptor instead.
 func (*BulkRegisterFeedLinksRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{169}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *BulkRegisterFeedLinksRequest) GetUrls() []string {
@@ -10103,7 +10210,7 @@ type BulkRegisterFeedLinksResponse struct {
 
 func (x *BulkRegisterFeedLinksResponse) Reset() {
 	*x = BulkRegisterFeedLinksResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[170]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10115,7 +10222,7 @@ func (x *BulkRegisterFeedLinksResponse) String() string {
 func (*BulkRegisterFeedLinksResponse) ProtoMessage() {}
 
 func (x *BulkRegisterFeedLinksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[170]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10128,7 +10235,7 @@ func (x *BulkRegisterFeedLinksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BulkRegisterFeedLinksResponse.ProtoReflect.Descriptor instead.
 func (*BulkRegisterFeedLinksResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{170}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *BulkRegisterFeedLinksResponse) GetRegistered() int32 {
@@ -10160,7 +10267,7 @@ type ListFeedLinksRequest struct {
 
 func (x *ListFeedLinksRequest) Reset() {
 	*x = ListFeedLinksRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[171]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10172,7 +10279,7 @@ func (x *ListFeedLinksRequest) String() string {
 func (*ListFeedLinksRequest) ProtoMessage() {}
 
 func (x *ListFeedLinksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[171]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10185,7 +10292,7 @@ func (x *ListFeedLinksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{171}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{173}
 }
 
 type ListFeedLinksResponse struct {
@@ -10197,7 +10304,7 @@ type ListFeedLinksResponse struct {
 
 func (x *ListFeedLinksResponse) Reset() {
 	*x = ListFeedLinksResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[172]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10209,7 +10316,7 @@ func (x *ListFeedLinksResponse) String() string {
 func (*ListFeedLinksResponse) ProtoMessage() {}
 
 func (x *ListFeedLinksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[172]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10222,7 +10329,7 @@ func (x *ListFeedLinksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{172}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *ListFeedLinksResponse) GetFeedLinks() []*FeedLink {
@@ -10240,7 +10347,7 @@ type ListFeedLinksWithHealthRequest struct {
 
 func (x *ListFeedLinksWithHealthRequest) Reset() {
 	*x = ListFeedLinksWithHealthRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[173]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10252,7 +10359,7 @@ func (x *ListFeedLinksWithHealthRequest) String() string {
 func (*ListFeedLinksWithHealthRequest) ProtoMessage() {}
 
 func (x *ListFeedLinksWithHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[173]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10265,7 +10372,7 @@ func (x *ListFeedLinksWithHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksWithHealthRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksWithHealthRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{173}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{175}
 }
 
 type ListFeedLinksWithHealthResponse struct {
@@ -10277,7 +10384,7 @@ type ListFeedLinksWithHealthResponse struct {
 
 func (x *ListFeedLinksWithHealthResponse) Reset() {
 	*x = ListFeedLinksWithHealthResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[174]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10289,7 +10396,7 @@ func (x *ListFeedLinksWithHealthResponse) String() string {
 func (*ListFeedLinksWithHealthResponse) ProtoMessage() {}
 
 func (x *ListFeedLinksWithHealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[174]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10302,7 +10409,7 @@ func (x *ListFeedLinksWithHealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksWithHealthResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksWithHealthResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{174}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ListFeedLinksWithHealthResponse) GetFeedLinks() []*FeedLinkWithHealth {
@@ -10321,7 +10428,7 @@ type DeleteFeedLinkRequest struct {
 
 func (x *DeleteFeedLinkRequest) Reset() {
 	*x = DeleteFeedLinkRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[175]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10333,7 +10440,7 @@ func (x *DeleteFeedLinkRequest) String() string {
 func (*DeleteFeedLinkRequest) ProtoMessage() {}
 
 func (x *DeleteFeedLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[175]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10346,7 +10453,7 @@ func (x *DeleteFeedLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteFeedLinkRequest.ProtoReflect.Descriptor instead.
 func (*DeleteFeedLinkRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{175}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *DeleteFeedLinkRequest) GetId() string {
@@ -10364,7 +10471,7 @@ type DeleteFeedLinkResponse struct {
 
 func (x *DeleteFeedLinkResponse) Reset() {
 	*x = DeleteFeedLinkResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[176]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10376,7 +10483,7 @@ func (x *DeleteFeedLinkResponse) String() string {
 func (*DeleteFeedLinkResponse) ProtoMessage() {}
 
 func (x *DeleteFeedLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[176]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10389,7 +10496,7 @@ func (x *DeleteFeedLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteFeedLinkResponse.ProtoReflect.Descriptor instead.
 func (*DeleteFeedLinkResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{176}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{178}
 }
 
 type ResolveFeedLinkIDByURLRequest struct {
@@ -10401,7 +10508,7 @@ type ResolveFeedLinkIDByURLRequest struct {
 
 func (x *ResolveFeedLinkIDByURLRequest) Reset() {
 	*x = ResolveFeedLinkIDByURLRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[177]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10413,7 +10520,7 @@ func (x *ResolveFeedLinkIDByURLRequest) String() string {
 func (*ResolveFeedLinkIDByURLRequest) ProtoMessage() {}
 
 func (x *ResolveFeedLinkIDByURLRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[177]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10426,7 +10533,7 @@ func (x *ResolveFeedLinkIDByURLRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveFeedLinkIDByURLRequest.ProtoReflect.Descriptor instead.
 func (*ResolveFeedLinkIDByURLRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{177}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ResolveFeedLinkIDByURLRequest) GetFeedUrl() string {
@@ -10448,7 +10555,7 @@ type ResolveFeedLinkIDByURLResponse struct {
 
 func (x *ResolveFeedLinkIDByURLResponse) Reset() {
 	*x = ResolveFeedLinkIDByURLResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[178]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10460,7 +10567,7 @@ func (x *ResolveFeedLinkIDByURLResponse) String() string {
 func (*ResolveFeedLinkIDByURLResponse) ProtoMessage() {}
 
 func (x *ResolveFeedLinkIDByURLResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[178]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10473,7 +10580,7 @@ func (x *ResolveFeedLinkIDByURLResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveFeedLinkIDByURLResponse.ProtoReflect.Descriptor instead.
 func (*ResolveFeedLinkIDByURLResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{178}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ResolveFeedLinkIDByURLResponse) GetFeedLinkId() string {
@@ -10484,14 +10591,16 @@ func (x *ResolveFeedLinkIDByURLResponse) GetFeedLinkId() string {
 }
 
 type ListFeedLinkDomainsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Also return the hosts of all saved articles and of feed items from the last 30 days.
+	IncludeRecentContent bool `protobuf:"varint,1,opt,name=include_recent_content,json=includeRecentContent,proto3" json:"include_recent_content,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ListFeedLinkDomainsRequest) Reset() {
 	*x = ListFeedLinkDomainsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[179]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10503,7 +10612,7 @@ func (x *ListFeedLinkDomainsRequest) String() string {
 func (*ListFeedLinkDomainsRequest) ProtoMessage() {}
 
 func (x *ListFeedLinkDomainsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[179]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10516,7 +10625,14 @@ func (x *ListFeedLinkDomainsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinkDomainsRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedLinkDomainsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{179}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{181}
+}
+
+func (x *ListFeedLinkDomainsRequest) GetIncludeRecentContent() bool {
+	if x != nil {
+		return x.IncludeRecentContent
+	}
+	return false
 }
 
 type ListFeedLinkDomainsResponse struct {
@@ -10528,7 +10644,7 @@ type ListFeedLinkDomainsResponse struct {
 
 func (x *ListFeedLinkDomainsResponse) Reset() {
 	*x = ListFeedLinkDomainsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[180]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10540,7 +10656,7 @@ func (x *ListFeedLinkDomainsResponse) String() string {
 func (*ListFeedLinkDomainsResponse) ProtoMessage() {}
 
 func (x *ListFeedLinkDomainsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[180]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10553,7 +10669,7 @@ func (x *ListFeedLinkDomainsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinkDomainsResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedLinkDomainsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{180}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ListFeedLinkDomainsResponse) GetDomains() []*FeedLinkDomain {
@@ -10571,7 +10687,7 @@ type ListRSSFeedURLsRequest struct {
 
 func (x *ListRSSFeedURLsRequest) Reset() {
 	*x = ListRSSFeedURLsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[181]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10583,7 +10699,7 @@ func (x *ListRSSFeedURLsRequest) String() string {
 func (*ListRSSFeedURLsRequest) ProtoMessage() {}
 
 func (x *ListRSSFeedURLsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[181]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10596,7 +10712,7 @@ func (x *ListRSSFeedURLsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRSSFeedURLsRequest.ProtoReflect.Descriptor instead.
 func (*ListRSSFeedURLsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{181}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{183}
 }
 
 type ListRSSFeedURLsResponse struct {
@@ -10611,7 +10727,7 @@ type ListRSSFeedURLsResponse struct {
 
 func (x *ListRSSFeedURLsResponse) Reset() {
 	*x = ListRSSFeedURLsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[182]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10623,7 +10739,7 @@ func (x *ListRSSFeedURLsResponse) String() string {
 func (*ListRSSFeedURLsResponse) ProtoMessage() {}
 
 func (x *ListRSSFeedURLsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[182]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10636,7 +10752,7 @@ func (x *ListRSSFeedURLsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRSSFeedURLsResponse.ProtoReflect.Descriptor instead.
 func (*ListRSSFeedURLsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{182}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *ListRSSFeedURLsResponse) GetFeedLinks() []*FeedLink {
@@ -10654,7 +10770,7 @@ type ListFeedLinksForExportRequest struct {
 
 func (x *ListFeedLinksForExportRequest) Reset() {
 	*x = ListFeedLinksForExportRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[183]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10666,7 +10782,7 @@ func (x *ListFeedLinksForExportRequest) String() string {
 func (*ListFeedLinksForExportRequest) ProtoMessage() {}
 
 func (x *ListFeedLinksForExportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[183]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10679,7 +10795,7 @@ func (x *ListFeedLinksForExportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksForExportRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksForExportRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{183}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{185}
 }
 
 type ListFeedLinksForExportResponse struct {
@@ -10691,7 +10807,7 @@ type ListFeedLinksForExportResponse struct {
 
 func (x *ListFeedLinksForExportResponse) Reset() {
 	*x = ListFeedLinksForExportResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[184]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10703,7 +10819,7 @@ func (x *ListFeedLinksForExportResponse) String() string {
 func (*ListFeedLinksForExportResponse) ProtoMessage() {}
 
 func (x *ListFeedLinksForExportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[184]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10716,7 +10832,7 @@ func (x *ListFeedLinksForExportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedLinksForExportResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedLinksForExportResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{184}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *ListFeedLinksForExportResponse) GetEntries() []*FeedLinkExportEntry {
@@ -10741,7 +10857,7 @@ type RecordFeedLinkFailureRequest struct {
 
 func (x *RecordFeedLinkFailureRequest) Reset() {
 	*x = RecordFeedLinkFailureRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[185]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10753,7 +10869,7 @@ func (x *RecordFeedLinkFailureRequest) String() string {
 func (*RecordFeedLinkFailureRequest) ProtoMessage() {}
 
 func (x *RecordFeedLinkFailureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[185]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10766,7 +10882,7 @@ func (x *RecordFeedLinkFailureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordFeedLinkFailureRequest.ProtoReflect.Descriptor instead.
 func (*RecordFeedLinkFailureRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{185}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *RecordFeedLinkFailureRequest) GetFeedUrl() string {
@@ -10806,7 +10922,7 @@ type RecordFeedLinkFailureResponse struct {
 
 func (x *RecordFeedLinkFailureResponse) Reset() {
 	*x = RecordFeedLinkFailureResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[186]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10818,7 +10934,7 @@ func (x *RecordFeedLinkFailureResponse) String() string {
 func (*RecordFeedLinkFailureResponse) ProtoMessage() {}
 
 func (x *RecordFeedLinkFailureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[186]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10831,7 +10947,7 @@ func (x *RecordFeedLinkFailureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordFeedLinkFailureResponse.ProtoReflect.Descriptor instead.
 func (*RecordFeedLinkFailureResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{186}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *RecordFeedLinkFailureResponse) GetAvailability() *FeedLinkAvailability {
@@ -10857,7 +10973,7 @@ type ResetFeedLinkFailuresRequest struct {
 
 func (x *ResetFeedLinkFailuresRequest) Reset() {
 	*x = ResetFeedLinkFailuresRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[187]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10869,7 +10985,7 @@ func (x *ResetFeedLinkFailuresRequest) String() string {
 func (*ResetFeedLinkFailuresRequest) ProtoMessage() {}
 
 func (x *ResetFeedLinkFailuresRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[187]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10882,7 +10998,7 @@ func (x *ResetFeedLinkFailuresRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetFeedLinkFailuresRequest.ProtoReflect.Descriptor instead.
 func (*ResetFeedLinkFailuresRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{187}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ResetFeedLinkFailuresRequest) GetFeedUrl() string {
@@ -10900,7 +11016,7 @@ type ResetFeedLinkFailuresResponse struct {
 
 func (x *ResetFeedLinkFailuresResponse) Reset() {
 	*x = ResetFeedLinkFailuresResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[188]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10912,7 +11028,7 @@ func (x *ResetFeedLinkFailuresResponse) String() string {
 func (*ResetFeedLinkFailuresResponse) ProtoMessage() {}
 
 func (x *ResetFeedLinkFailuresResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[188]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10925,7 +11041,7 @@ func (x *ResetFeedLinkFailuresResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetFeedLinkFailuresResponse.ProtoReflect.Descriptor instead.
 func (*ResetFeedLinkFailuresResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{188}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{190}
 }
 
 type RegisterFeedsRequest struct {
@@ -10937,7 +11053,7 @@ type RegisterFeedsRequest struct {
 
 func (x *RegisterFeedsRequest) Reset() {
 	*x = RegisterFeedsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[189]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10949,7 +11065,7 @@ func (x *RegisterFeedsRequest) String() string {
 func (*RegisterFeedsRequest) ProtoMessage() {}
 
 func (x *RegisterFeedsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[189]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10962,7 +11078,7 @@ func (x *RegisterFeedsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterFeedsRequest.ProtoReflect.Descriptor instead.
 func (*RegisterFeedsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{189}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *RegisterFeedsRequest) GetFeeds() []*FeedRegistration {
@@ -10982,7 +11098,7 @@ type RegisterFeedsResponse struct {
 
 func (x *RegisterFeedsResponse) Reset() {
 	*x = RegisterFeedsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[190]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10994,7 +11110,7 @@ func (x *RegisterFeedsResponse) String() string {
 func (*RegisterFeedsResponse) ProtoMessage() {}
 
 func (x *RegisterFeedsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[190]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11007,7 +11123,7 @@ func (x *RegisterFeedsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterFeedsResponse.ProtoReflect.Descriptor instead.
 func (*RegisterFeedsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{190}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *RegisterFeedsResponse) GetResults() []*FeedRegistrationResult {
@@ -11036,7 +11152,7 @@ type ListFeedsCursorRequest struct {
 
 func (x *ListFeedsCursorRequest) Reset() {
 	*x = ListFeedsCursorRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[191]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11048,7 +11164,7 @@ func (x *ListFeedsCursorRequest) String() string {
 func (*ListFeedsCursorRequest) ProtoMessage() {}
 
 func (x *ListFeedsCursorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[191]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11061,7 +11177,7 @@ func (x *ListFeedsCursorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsCursorRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedsCursorRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{191}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *ListFeedsCursorRequest) GetScope() FeedScope {
@@ -11115,7 +11231,7 @@ type ListFeedsCursorResponse struct {
 
 func (x *ListFeedsCursorResponse) Reset() {
 	*x = ListFeedsCursorResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[192]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11127,7 +11243,7 @@ func (x *ListFeedsCursorResponse) String() string {
 func (*ListFeedsCursorResponse) ProtoMessage() {}
 
 func (x *ListFeedsCursorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[192]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11140,7 +11256,7 @@ func (x *ListFeedsCursorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsCursorResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedsCursorResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{192}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *ListFeedsCursorResponse) GetFeeds() []*Feed {
@@ -11164,7 +11280,7 @@ type ListFeedsPageRequest struct {
 
 func (x *ListFeedsPageRequest) Reset() {
 	*x = ListFeedsPageRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[193]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11176,7 +11292,7 @@ func (x *ListFeedsPageRequest) String() string {
 func (*ListFeedsPageRequest) ProtoMessage() {}
 
 func (x *ListFeedsPageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[193]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11189,7 +11305,7 @@ func (x *ListFeedsPageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsPageRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedsPageRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{193}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *ListFeedsPageRequest) GetPage() int32 {
@@ -11222,7 +11338,7 @@ type ListFeedsPageResponse struct {
 
 func (x *ListFeedsPageResponse) Reset() {
 	*x = ListFeedsPageResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[194]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11234,7 +11350,7 @@ func (x *ListFeedsPageResponse) String() string {
 func (*ListFeedsPageResponse) ProtoMessage() {}
 
 func (x *ListFeedsPageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[194]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11247,7 +11363,7 @@ func (x *ListFeedsPageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsPageResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedsPageResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{194}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *ListFeedsPageResponse) GetFeeds() []*Feed {
@@ -11268,7 +11384,7 @@ type ListFeedsLimitRequest struct {
 
 func (x *ListFeedsLimitRequest) Reset() {
 	*x = ListFeedsLimitRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[195]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11280,7 +11396,7 @@ func (x *ListFeedsLimitRequest) String() string {
 func (*ListFeedsLimitRequest) ProtoMessage() {}
 
 func (x *ListFeedsLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[195]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11293,7 +11409,7 @@ func (x *ListFeedsLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsLimitRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedsLimitRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{195}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *ListFeedsLimitRequest) GetLimit() int32 {
@@ -11312,7 +11428,7 @@ type ListFeedsLimitResponse struct {
 
 func (x *ListFeedsLimitResponse) Reset() {
 	*x = ListFeedsLimitResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[196]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11324,7 +11440,7 @@ func (x *ListFeedsLimitResponse) String() string {
 func (*ListFeedsLimitResponse) ProtoMessage() {}
 
 func (x *ListFeedsLimitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[196]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11337,7 +11453,7 @@ func (x *ListFeedsLimitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsLimitResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedsLimitResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{196}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *ListFeedsLimitResponse) GetFeeds() []*Feed {
@@ -11355,7 +11471,7 @@ type GetSingleFeedRequest struct {
 
 func (x *GetSingleFeedRequest) Reset() {
 	*x = GetSingleFeedRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[197]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11367,7 +11483,7 @@ func (x *GetSingleFeedRequest) String() string {
 func (*GetSingleFeedRequest) ProtoMessage() {}
 
 func (x *GetSingleFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[197]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11380,7 +11496,7 @@ func (x *GetSingleFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSingleFeedRequest.ProtoReflect.Descriptor instead.
 func (*GetSingleFeedRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{197}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{199}
 }
 
 type GetSingleFeedResponse struct {
@@ -11393,7 +11509,7 @@ type GetSingleFeedResponse struct {
 
 func (x *GetSingleFeedResponse) Reset() {
 	*x = GetSingleFeedResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[198]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11405,7 +11521,7 @@ func (x *GetSingleFeedResponse) String() string {
 func (*GetSingleFeedResponse) ProtoMessage() {}
 
 func (x *GetSingleFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[198]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11418,7 +11534,7 @@ func (x *GetSingleFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSingleFeedResponse.ProtoReflect.Descriptor instead.
 func (*GetSingleFeedResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{198}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *GetSingleFeedResponse) GetFeed() *Feed {
@@ -11437,7 +11553,7 @@ type ListFeedsByFeedLinkIDRequest struct {
 
 func (x *ListFeedsByFeedLinkIDRequest) Reset() {
 	*x = ListFeedsByFeedLinkIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[199]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11449,7 +11565,7 @@ func (x *ListFeedsByFeedLinkIDRequest) String() string {
 func (*ListFeedsByFeedLinkIDRequest) ProtoMessage() {}
 
 func (x *ListFeedsByFeedLinkIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[199]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11462,7 +11578,7 @@ func (x *ListFeedsByFeedLinkIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsByFeedLinkIDRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedsByFeedLinkIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{199}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *ListFeedsByFeedLinkIDRequest) GetFeedLinkId() string {
@@ -11481,7 +11597,7 @@ type ListFeedsByFeedLinkIDResponse struct {
 
 func (x *ListFeedsByFeedLinkIDResponse) Reset() {
 	*x = ListFeedsByFeedLinkIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[200]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11493,7 +11609,7 @@ func (x *ListFeedsByFeedLinkIDResponse) String() string {
 func (*ListFeedsByFeedLinkIDResponse) ProtoMessage() {}
 
 func (x *ListFeedsByFeedLinkIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[200]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11506,7 +11622,7 @@ func (x *ListFeedsByFeedLinkIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsByFeedLinkIDResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedsByFeedLinkIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{200}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *ListFeedsByFeedLinkIDResponse) GetFeeds() []*Feed {
@@ -11528,7 +11644,7 @@ type GetFeedSummaryRequest struct {
 
 func (x *GetFeedSummaryRequest) Reset() {
 	*x = GetFeedSummaryRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[201]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11540,7 +11656,7 @@ func (x *GetFeedSummaryRequest) String() string {
 func (*GetFeedSummaryRequest) ProtoMessage() {}
 
 func (x *GetFeedSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[201]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11553,7 +11669,7 @@ func (x *GetFeedSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{201}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *GetFeedSummaryRequest) GetFeedUrl() string {
@@ -11580,7 +11696,7 @@ type GetFeedSummaryResponse struct {
 
 func (x *GetFeedSummaryResponse) Reset() {
 	*x = GetFeedSummaryResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[202]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11592,7 +11708,7 @@ func (x *GetFeedSummaryResponse) String() string {
 func (*GetFeedSummaryResponse) ProtoMessage() {}
 
 func (x *GetFeedSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[202]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11605,7 +11721,7 @@ func (x *GetFeedSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{202}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *GetFeedSummaryResponse) GetSummary() *FeedSummary {
@@ -11625,7 +11741,7 @@ type GetArticleSummaryByArticleIDRequest struct {
 
 func (x *GetArticleSummaryByArticleIDRequest) Reset() {
 	*x = GetArticleSummaryByArticleIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[203]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11637,7 +11753,7 @@ func (x *GetArticleSummaryByArticleIDRequest) String() string {
 func (*GetArticleSummaryByArticleIDRequest) ProtoMessage() {}
 
 func (x *GetArticleSummaryByArticleIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[203]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11650,7 +11766,7 @@ func (x *GetArticleSummaryByArticleIDRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetArticleSummaryByArticleIDRequest.ProtoReflect.Descriptor instead.
 func (*GetArticleSummaryByArticleIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{203}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *GetArticleSummaryByArticleIDRequest) GetArticleId() string {
@@ -11676,7 +11792,7 @@ type GetArticleSummaryByArticleIDResponse struct {
 
 func (x *GetArticleSummaryByArticleIDResponse) Reset() {
 	*x = GetArticleSummaryByArticleIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[204]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11688,7 +11804,7 @@ func (x *GetArticleSummaryByArticleIDResponse) String() string {
 func (*GetArticleSummaryByArticleIDResponse) ProtoMessage() {}
 
 func (x *GetArticleSummaryByArticleIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[204]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11701,7 +11817,7 @@ func (x *GetArticleSummaryByArticleIDResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GetArticleSummaryByArticleIDResponse.ProtoReflect.Descriptor instead.
 func (*GetArticleSummaryByArticleIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{204}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *GetArticleSummaryByArticleIDResponse) GetSummary() *FeedSummary {
@@ -11721,7 +11837,7 @@ type SearchFeedsByTitleRequest struct {
 
 func (x *SearchFeedsByTitleRequest) Reset() {
 	*x = SearchFeedsByTitleRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[205]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11733,7 +11849,7 @@ func (x *SearchFeedsByTitleRequest) String() string {
 func (*SearchFeedsByTitleRequest) ProtoMessage() {}
 
 func (x *SearchFeedsByTitleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[205]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11746,7 +11862,7 @@ func (x *SearchFeedsByTitleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFeedsByTitleRequest.ProtoReflect.Descriptor instead.
 func (*SearchFeedsByTitleRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{205}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *SearchFeedsByTitleRequest) GetQuery() string {
@@ -11772,7 +11888,7 @@ type SearchFeedsByTitleResponse struct {
 
 func (x *SearchFeedsByTitleResponse) Reset() {
 	*x = SearchFeedsByTitleResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[206]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11784,7 +11900,7 @@ func (x *SearchFeedsByTitleResponse) String() string {
 func (*SearchFeedsByTitleResponse) ProtoMessage() {}
 
 func (x *SearchFeedsByTitleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[206]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11797,7 +11913,7 @@ func (x *SearchFeedsByTitleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchFeedsByTitleResponse.ProtoReflect.Descriptor instead.
 func (*SearchFeedsByTitleResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{206}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *SearchFeedsByTitleResponse) GetFeeds() []*Feed {
@@ -11815,7 +11931,7 @@ type GetRandomFeedRequest struct {
 
 func (x *GetRandomFeedRequest) Reset() {
 	*x = GetRandomFeedRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[207]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11827,7 +11943,7 @@ func (x *GetRandomFeedRequest) String() string {
 func (*GetRandomFeedRequest) ProtoMessage() {}
 
 func (x *GetRandomFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[207]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11840,7 +11956,7 @@ func (x *GetRandomFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRandomFeedRequest.ProtoReflect.Descriptor instead.
 func (*GetRandomFeedRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{207}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{209}
 }
 
 type GetRandomFeedResponse struct {
@@ -11854,7 +11970,7 @@ type GetRandomFeedResponse struct {
 
 func (x *GetRandomFeedResponse) Reset() {
 	*x = GetRandomFeedResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[208]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11866,7 +11982,7 @@ func (x *GetRandomFeedResponse) String() string {
 func (*GetRandomFeedResponse) ProtoMessage() {}
 
 func (x *GetRandomFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[208]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11879,7 +11995,7 @@ func (x *GetRandomFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRandomFeedResponse.ProtoReflect.Descriptor instead.
 func (*GetRandomFeedResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{208}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *GetRandomFeedResponse) GetFeed() *Feed {
@@ -11898,7 +12014,7 @@ type GetFeedURLsByArticleIDsRequest struct {
 
 func (x *GetFeedURLsByArticleIDsRequest) Reset() {
 	*x = GetFeedURLsByArticleIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[209]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11910,7 +12026,7 @@ func (x *GetFeedURLsByArticleIDsRequest) String() string {
 func (*GetFeedURLsByArticleIDsRequest) ProtoMessage() {}
 
 func (x *GetFeedURLsByArticleIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[209]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11923,7 +12039,7 @@ func (x *GetFeedURLsByArticleIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedURLsByArticleIDsRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedURLsByArticleIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{209}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *GetFeedURLsByArticleIDsRequest) GetArticleIds() []string {
@@ -11942,7 +12058,7 @@ type GetFeedURLsByArticleIDsResponse struct {
 
 func (x *GetFeedURLsByArticleIDsResponse) Reset() {
 	*x = GetFeedURLsByArticleIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[210]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11954,7 +12070,7 @@ func (x *GetFeedURLsByArticleIDsResponse) String() string {
 func (*GetFeedURLsByArticleIDsResponse) ProtoMessage() {}
 
 func (x *GetFeedURLsByArticleIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[210]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11967,7 +12083,7 @@ func (x *GetFeedURLsByArticleIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedURLsByArticleIDsResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedURLsByArticleIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{210}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *GetFeedURLsByArticleIDsResponse) GetPairs() []*FeedAndArticle {
@@ -11986,7 +12102,7 @@ type BatchGetFeedTitlesByIDsRequest struct {
 
 func (x *BatchGetFeedTitlesByIDsRequest) Reset() {
 	*x = BatchGetFeedTitlesByIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[211]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11998,7 +12114,7 @@ func (x *BatchGetFeedTitlesByIDsRequest) String() string {
 func (*BatchGetFeedTitlesByIDsRequest) ProtoMessage() {}
 
 func (x *BatchGetFeedTitlesByIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[211]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12011,7 +12127,7 @@ func (x *BatchGetFeedTitlesByIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetFeedTitlesByIDsRequest.ProtoReflect.Descriptor instead.
 func (*BatchGetFeedTitlesByIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{211}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *BatchGetFeedTitlesByIDsRequest) GetFeedIds() []string {
@@ -12033,7 +12149,7 @@ type BatchGetFeedTitlesByIDsResponse struct {
 
 func (x *BatchGetFeedTitlesByIDsResponse) Reset() {
 	*x = BatchGetFeedTitlesByIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[212]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12045,7 +12161,7 @@ func (x *BatchGetFeedTitlesByIDsResponse) String() string {
 func (*BatchGetFeedTitlesByIDsResponse) ProtoMessage() {}
 
 func (x *BatchGetFeedTitlesByIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[212]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12058,7 +12174,7 @@ func (x *BatchGetFeedTitlesByIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchGetFeedTitlesByIDsResponse.ProtoReflect.Descriptor instead.
 func (*BatchGetFeedTitlesByIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{212}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *BatchGetFeedTitlesByIDsResponse) GetTitles() map[string]string {
@@ -12077,7 +12193,7 @@ type GetInoreaderSummariesByURLsRequest struct {
 
 func (x *GetInoreaderSummariesByURLsRequest) Reset() {
 	*x = GetInoreaderSummariesByURLsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[213]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12089,7 +12205,7 @@ func (x *GetInoreaderSummariesByURLsRequest) String() string {
 func (*GetInoreaderSummariesByURLsRequest) ProtoMessage() {}
 
 func (x *GetInoreaderSummariesByURLsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[213]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12102,7 +12218,7 @@ func (x *GetInoreaderSummariesByURLsRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetInoreaderSummariesByURLsRequest.ProtoReflect.Descriptor instead.
 func (*GetInoreaderSummariesByURLsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{213}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *GetInoreaderSummariesByURLsRequest) GetUrls() []string {
@@ -12121,7 +12237,7 @@ type GetInoreaderSummariesByURLsResponse struct {
 
 func (x *GetInoreaderSummariesByURLsResponse) Reset() {
 	*x = GetInoreaderSummariesByURLsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[214]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12133,7 +12249,7 @@ func (x *GetInoreaderSummariesByURLsResponse) String() string {
 func (*GetInoreaderSummariesByURLsResponse) ProtoMessage() {}
 
 func (x *GetInoreaderSummariesByURLsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[214]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12146,7 +12262,7 @@ func (x *GetInoreaderSummariesByURLsResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetInoreaderSummariesByURLsResponse.ProtoReflect.Descriptor instead.
 func (*GetInoreaderSummariesByURLsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{214}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *GetInoreaderSummariesByURLsResponse) GetSummaries() []*InoreaderSummary {
@@ -12175,7 +12291,7 @@ type FeedSubscription struct {
 
 func (x *FeedSubscription) Reset() {
 	*x = FeedSubscription{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[215]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12187,7 +12303,7 @@ func (x *FeedSubscription) String() string {
 func (*FeedSubscription) ProtoMessage() {}
 
 func (x *FeedSubscription) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[215]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12200,7 +12316,7 @@ func (x *FeedSubscription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedSubscription.ProtoReflect.Descriptor instead.
 func (*FeedSubscription) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{215}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *FeedSubscription) GetFeedLinkId() string {
@@ -12251,7 +12367,7 @@ type MarkFeedReadRequest struct {
 
 func (x *MarkFeedReadRequest) Reset() {
 	*x = MarkFeedReadRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[216]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12263,7 +12379,7 @@ func (x *MarkFeedReadRequest) String() string {
 func (*MarkFeedReadRequest) ProtoMessage() {}
 
 func (x *MarkFeedReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[216]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12276,7 +12392,7 @@ func (x *MarkFeedReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkFeedReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkFeedReadRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{216}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *MarkFeedReadRequest) GetFeedUrl() string {
@@ -12301,7 +12417,7 @@ type MarkFeedReadResponse struct {
 
 func (x *MarkFeedReadResponse) Reset() {
 	*x = MarkFeedReadResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[217]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12313,7 +12429,7 @@ func (x *MarkFeedReadResponse) String() string {
 func (*MarkFeedReadResponse) ProtoMessage() {}
 
 func (x *MarkFeedReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[217]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12326,7 +12442,7 @@ func (x *MarkFeedReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkFeedReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkFeedReadResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{217}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{219}
 }
 
 type MarkArticleReadRequest struct {
@@ -12339,7 +12455,7 @@ type MarkArticleReadRequest struct {
 
 func (x *MarkArticleReadRequest) Reset() {
 	*x = MarkArticleReadRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[218]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12351,7 +12467,7 @@ func (x *MarkArticleReadRequest) String() string {
 func (*MarkArticleReadRequest) ProtoMessage() {}
 
 func (x *MarkArticleReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[218]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12364,7 +12480,7 @@ func (x *MarkArticleReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkArticleReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkArticleReadRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{218}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *MarkArticleReadRequest) GetArticleUrl() string {
@@ -12389,7 +12505,7 @@ type MarkArticleReadResponse struct {
 
 func (x *MarkArticleReadResponse) Reset() {
 	*x = MarkArticleReadResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[219]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12401,7 +12517,7 @@ func (x *MarkArticleReadResponse) String() string {
 func (*MarkArticleReadResponse) ProtoMessage() {}
 
 func (x *MarkArticleReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[219]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12414,7 +12530,7 @@ func (x *MarkArticleReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkArticleReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkArticleReadResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{219}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{221}
 }
 
 type GetReadFeedIDsRequest struct {
@@ -12427,7 +12543,7 @@ type GetReadFeedIDsRequest struct {
 
 func (x *GetReadFeedIDsRequest) Reset() {
 	*x = GetReadFeedIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[220]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12439,7 +12555,7 @@ func (x *GetReadFeedIDsRequest) String() string {
 func (*GetReadFeedIDsRequest) ProtoMessage() {}
 
 func (x *GetReadFeedIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[220]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12452,7 +12568,7 @@ func (x *GetReadFeedIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReadFeedIDsRequest.ProtoReflect.Descriptor instead.
 func (*GetReadFeedIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{220}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *GetReadFeedIDsRequest) GetUserId() string {
@@ -12480,7 +12596,7 @@ type GetReadFeedIDsResponse struct {
 
 func (x *GetReadFeedIDsResponse) Reset() {
 	*x = GetReadFeedIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[221]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12492,7 +12608,7 @@ func (x *GetReadFeedIDsResponse) String() string {
 func (*GetReadFeedIDsResponse) ProtoMessage() {}
 
 func (x *GetReadFeedIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[221]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12505,7 +12621,7 @@ func (x *GetReadFeedIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReadFeedIDsResponse.ProtoReflect.Descriptor instead.
 func (*GetReadFeedIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{221}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *GetReadFeedIDsResponse) GetReadFeedIds() []string {
@@ -12526,7 +12642,7 @@ type GetAllReadFeedIDsRequest struct {
 
 func (x *GetAllReadFeedIDsRequest) Reset() {
 	*x = GetAllReadFeedIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[222]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12538,7 +12654,7 @@ func (x *GetAllReadFeedIDsRequest) String() string {
 func (*GetAllReadFeedIDsRequest) ProtoMessage() {}
 
 func (x *GetAllReadFeedIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[222]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12551,7 +12667,7 @@ func (x *GetAllReadFeedIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAllReadFeedIDsRequest.ProtoReflect.Descriptor instead.
 func (*GetAllReadFeedIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{222}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *GetAllReadFeedIDsRequest) GetUserId() string {
@@ -12577,7 +12693,7 @@ type GetAllReadFeedIDsResponse struct {
 
 func (x *GetAllReadFeedIDsResponse) Reset() {
 	*x = GetAllReadFeedIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[223]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12589,7 +12705,7 @@ func (x *GetAllReadFeedIDsResponse) String() string {
 func (*GetAllReadFeedIDsResponse) ProtoMessage() {}
 
 func (x *GetAllReadFeedIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[223]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12602,7 +12718,7 @@ func (x *GetAllReadFeedIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAllReadFeedIDsResponse.ProtoReflect.Descriptor instead.
 func (*GetAllReadFeedIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{223}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *GetAllReadFeedIDsResponse) GetReadFeedIds() []string {
@@ -12621,7 +12737,7 @@ type GetUserSubscribedFeedLinkIDsRequest struct {
 
 func (x *GetUserSubscribedFeedLinkIDsRequest) Reset() {
 	*x = GetUserSubscribedFeedLinkIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[224]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12633,7 +12749,7 @@ func (x *GetUserSubscribedFeedLinkIDsRequest) String() string {
 func (*GetUserSubscribedFeedLinkIDsRequest) ProtoMessage() {}
 
 func (x *GetUserSubscribedFeedLinkIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[224]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12646,7 +12762,7 @@ func (x *GetUserSubscribedFeedLinkIDsRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetUserSubscribedFeedLinkIDsRequest.ProtoReflect.Descriptor instead.
 func (*GetUserSubscribedFeedLinkIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{224}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *GetUserSubscribedFeedLinkIDsRequest) GetUserId() string {
@@ -12670,7 +12786,7 @@ type GetUserSubscribedFeedLinkIDsResponse struct {
 
 func (x *GetUserSubscribedFeedLinkIDsResponse) Reset() {
 	*x = GetUserSubscribedFeedLinkIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[225]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12682,7 +12798,7 @@ func (x *GetUserSubscribedFeedLinkIDsResponse) String() string {
 func (*GetUserSubscribedFeedLinkIDsResponse) ProtoMessage() {}
 
 func (x *GetUserSubscribedFeedLinkIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[225]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12695,7 +12811,7 @@ func (x *GetUserSubscribedFeedLinkIDsResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GetUserSubscribedFeedLinkIDsResponse.ProtoReflect.Descriptor instead.
 func (*GetUserSubscribedFeedLinkIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{225}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *GetUserSubscribedFeedLinkIDsResponse) GetFeedLinkIds() []string {
@@ -12714,7 +12830,7 @@ type ListSubscriptionsRequest struct {
 
 func (x *ListSubscriptionsRequest) Reset() {
 	*x = ListSubscriptionsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[226]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12726,7 +12842,7 @@ func (x *ListSubscriptionsRequest) String() string {
 func (*ListSubscriptionsRequest) ProtoMessage() {}
 
 func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[226]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12739,7 +12855,7 @@ func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{226}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *ListSubscriptionsRequest) GetUserId() string {
@@ -12758,7 +12874,7 @@ type ListSubscriptionsResponse struct {
 
 func (x *ListSubscriptionsResponse) Reset() {
 	*x = ListSubscriptionsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[227]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12770,7 +12886,7 @@ func (x *ListSubscriptionsResponse) String() string {
 func (*ListSubscriptionsResponse) ProtoMessage() {}
 
 func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[227]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12783,7 +12899,7 @@ func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{227}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *ListSubscriptionsResponse) GetSubscriptions() []*FeedSubscription {
@@ -12803,7 +12919,7 @@ type SubscribeRequest struct {
 
 func (x *SubscribeRequest) Reset() {
 	*x = SubscribeRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[228]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12815,7 +12931,7 @@ func (x *SubscribeRequest) String() string {
 func (*SubscribeRequest) ProtoMessage() {}
 
 func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[228]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12828,7 +12944,7 @@ func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{228}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *SubscribeRequest) GetUserId() string {
@@ -12854,7 +12970,7 @@ type SubscribeResponse struct {
 
 func (x *SubscribeResponse) Reset() {
 	*x = SubscribeResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[229]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12866,7 +12982,7 @@ func (x *SubscribeResponse) String() string {
 func (*SubscribeResponse) ProtoMessage() {}
 
 func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[229]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12879,7 +12995,7 @@ func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{229}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{231}
 }
 
 type UnsubscribeRequest struct {
@@ -12892,7 +13008,7 @@ type UnsubscribeRequest struct {
 
 func (x *UnsubscribeRequest) Reset() {
 	*x = UnsubscribeRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[230]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12904,7 +13020,7 @@ func (x *UnsubscribeRequest) String() string {
 func (*UnsubscribeRequest) ProtoMessage() {}
 
 func (x *UnsubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[230]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12917,7 +13033,7 @@ func (x *UnsubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnsubscribeRequest.ProtoReflect.Descriptor instead.
 func (*UnsubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{230}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *UnsubscribeRequest) GetUserId() string {
@@ -12944,7 +13060,7 @@ type UnsubscribeResponse struct {
 
 func (x *UnsubscribeResponse) Reset() {
 	*x = UnsubscribeResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[231]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12956,7 +13072,7 @@ func (x *UnsubscribeResponse) String() string {
 func (*UnsubscribeResponse) ProtoMessage() {}
 
 func (x *UnsubscribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[231]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12969,7 +13085,7 @@ func (x *UnsubscribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnsubscribeResponse.ProtoReflect.Descriptor instead.
 func (*UnsubscribeResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{231}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{233}
 }
 
 type SetSubscriptionDailyCapRequest struct {
@@ -12984,7 +13100,7 @@ type SetSubscriptionDailyCapRequest struct {
 
 func (x *SetSubscriptionDailyCapRequest) Reset() {
 	*x = SetSubscriptionDailyCapRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[232]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12996,7 +13112,7 @@ func (x *SetSubscriptionDailyCapRequest) String() string {
 func (*SetSubscriptionDailyCapRequest) ProtoMessage() {}
 
 func (x *SetSubscriptionDailyCapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[232]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13009,7 +13125,7 @@ func (x *SetSubscriptionDailyCapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSubscriptionDailyCapRequest.ProtoReflect.Descriptor instead.
 func (*SetSubscriptionDailyCapRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{232}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *SetSubscriptionDailyCapRequest) GetUserId() string {
@@ -13041,7 +13157,7 @@ type SetSubscriptionDailyCapResponse struct {
 
 func (x *SetSubscriptionDailyCapResponse) Reset() {
 	*x = SetSubscriptionDailyCapResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[233]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13053,7 +13169,7 @@ func (x *SetSubscriptionDailyCapResponse) String() string {
 func (*SetSubscriptionDailyCapResponse) ProtoMessage() {}
 
 func (x *SetSubscriptionDailyCapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[233]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13066,7 +13182,7 @@ func (x *SetSubscriptionDailyCapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSubscriptionDailyCapResponse.ProtoReflect.Descriptor instead.
 func (*SetSubscriptionDailyCapResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{233}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{235}
 }
 
 type FeedInflowCount struct {
@@ -13081,7 +13197,7 @@ type FeedInflowCount struct {
 
 func (x *FeedInflowCount) Reset() {
 	*x = FeedInflowCount{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[234]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13093,7 +13209,7 @@ func (x *FeedInflowCount) String() string {
 func (*FeedInflowCount) ProtoMessage() {}
 
 func (x *FeedInflowCount) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[234]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13106,7 +13222,7 @@ func (x *FeedInflowCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedInflowCount.ProtoReflect.Descriptor instead.
 func (*FeedInflowCount) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{234}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *FeedInflowCount) GetFeedLinkId() string {
@@ -13148,7 +13264,7 @@ type GetFeedInflowByUserRequest struct {
 
 func (x *GetFeedInflowByUserRequest) Reset() {
 	*x = GetFeedInflowByUserRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[235]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13160,7 +13276,7 @@ func (x *GetFeedInflowByUserRequest) String() string {
 func (*GetFeedInflowByUserRequest) ProtoMessage() {}
 
 func (x *GetFeedInflowByUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[235]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13173,7 +13289,7 @@ func (x *GetFeedInflowByUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedInflowByUserRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedInflowByUserRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{235}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *GetFeedInflowByUserRequest) GetUserId() string {
@@ -13206,7 +13322,7 @@ type GetFeedInflowByUserResponse struct {
 
 func (x *GetFeedInflowByUserResponse) Reset() {
 	*x = GetFeedInflowByUserResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[236]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13218,7 +13334,7 @@ func (x *GetFeedInflowByUserResponse) String() string {
 func (*GetFeedInflowByUserResponse) ProtoMessage() {}
 
 func (x *GetFeedInflowByUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[236]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13231,7 +13347,7 @@ func (x *GetFeedInflowByUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedInflowByUserResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedInflowByUserResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{236}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *GetFeedInflowByUserResponse) GetFeeds() []*FeedInflowCount {
@@ -13251,7 +13367,7 @@ type BatchGetFeedLinkIDsByArticleIDsRequest struct {
 
 func (x *BatchGetFeedLinkIDsByArticleIDsRequest) Reset() {
 	*x = BatchGetFeedLinkIDsByArticleIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[237]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13263,7 +13379,7 @@ func (x *BatchGetFeedLinkIDsByArticleIDsRequest) String() string {
 func (*BatchGetFeedLinkIDsByArticleIDsRequest) ProtoMessage() {}
 
 func (x *BatchGetFeedLinkIDsByArticleIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[237]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13276,7 +13392,7 @@ func (x *BatchGetFeedLinkIDsByArticleIDsRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use BatchGetFeedLinkIDsByArticleIDsRequest.ProtoReflect.Descriptor instead.
 func (*BatchGetFeedLinkIDsByArticleIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{237}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *BatchGetFeedLinkIDsByArticleIDsRequest) GetUserId() string {
@@ -13303,7 +13419,7 @@ type BatchGetFeedLinkIDsByArticleIDsResponse struct {
 
 func (x *BatchGetFeedLinkIDsByArticleIDsResponse) Reset() {
 	*x = BatchGetFeedLinkIDsByArticleIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[238]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13315,7 +13431,7 @@ func (x *BatchGetFeedLinkIDsByArticleIDsResponse) String() string {
 func (*BatchGetFeedLinkIDsByArticleIDsResponse) ProtoMessage() {}
 
 func (x *BatchGetFeedLinkIDsByArticleIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[238]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13328,7 +13444,7 @@ func (x *BatchGetFeedLinkIDsByArticleIDsResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use BatchGetFeedLinkIDsByArticleIDsResponse.ProtoReflect.Descriptor instead.
 func (*BatchGetFeedLinkIDsByArticleIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{238}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *BatchGetFeedLinkIDsByArticleIDsResponse) GetFeedLinkIds() map[string]string {
@@ -13348,7 +13464,7 @@ type AddFavoriteFeedRequest struct {
 
 func (x *AddFavoriteFeedRequest) Reset() {
 	*x = AddFavoriteFeedRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[239]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13360,7 +13476,7 @@ func (x *AddFavoriteFeedRequest) String() string {
 func (*AddFavoriteFeedRequest) ProtoMessage() {}
 
 func (x *AddFavoriteFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[239]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13373,7 +13489,7 @@ func (x *AddFavoriteFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddFavoriteFeedRequest.ProtoReflect.Descriptor instead.
 func (*AddFavoriteFeedRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{239}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *AddFavoriteFeedRequest) GetFeedUrl() string {
@@ -13398,7 +13514,7 @@ type AddFavoriteFeedResponse struct {
 
 func (x *AddFavoriteFeedResponse) Reset() {
 	*x = AddFavoriteFeedResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[240]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13410,7 +13526,7 @@ func (x *AddFavoriteFeedResponse) String() string {
 func (*AddFavoriteFeedResponse) ProtoMessage() {}
 
 func (x *AddFavoriteFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[240]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13423,7 +13539,7 @@ func (x *AddFavoriteFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddFavoriteFeedResponse.ProtoReflect.Descriptor instead.
 func (*AddFavoriteFeedResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{240}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{242}
 }
 
 type RemoveFavoriteFeedRequest struct {
@@ -13436,7 +13552,7 @@ type RemoveFavoriteFeedRequest struct {
 
 func (x *RemoveFavoriteFeedRequest) Reset() {
 	*x = RemoveFavoriteFeedRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[241]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13448,7 +13564,7 @@ func (x *RemoveFavoriteFeedRequest) String() string {
 func (*RemoveFavoriteFeedRequest) ProtoMessage() {}
 
 func (x *RemoveFavoriteFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[241]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13461,7 +13577,7 @@ func (x *RemoveFavoriteFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFavoriteFeedRequest.ProtoReflect.Descriptor instead.
 func (*RemoveFavoriteFeedRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{241}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *RemoveFavoriteFeedRequest) GetFeedUrl() string {
@@ -13486,7 +13602,7 @@ type RemoveFavoriteFeedResponse struct {
 
 func (x *RemoveFavoriteFeedResponse) Reset() {
 	*x = RemoveFavoriteFeedResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[242]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13498,7 +13614,7 @@ func (x *RemoveFavoriteFeedResponse) String() string {
 func (*RemoveFavoriteFeedResponse) ProtoMessage() {}
 
 func (x *RemoveFavoriteFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[242]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13511,7 +13627,7 @@ func (x *RemoveFavoriteFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFavoriteFeedResponse.ProtoReflect.Descriptor instead.
 func (*RemoveFavoriteFeedResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{242}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{244}
 }
 
 // FeedTag is a row of feed_tags as the reads return it.
@@ -13535,7 +13651,7 @@ type FeedTag struct {
 
 func (x *FeedTag) Reset() {
 	*x = FeedTag{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[243]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13547,7 +13663,7 @@ func (x *FeedTag) String() string {
 func (*FeedTag) ProtoMessage() {}
 
 func (x *FeedTag) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[243]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13560,7 +13676,7 @@ func (x *FeedTag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedTag.ProtoReflect.Descriptor instead.
 func (*FeedTag) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{243}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *FeedTag) GetId() string {
@@ -13622,7 +13738,7 @@ type GetArticleTagsRequest struct {
 
 func (x *GetArticleTagsRequest) Reset() {
 	*x = GetArticleTagsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[244]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13634,7 +13750,7 @@ func (x *GetArticleTagsRequest) String() string {
 func (*GetArticleTagsRequest) ProtoMessage() {}
 
 func (x *GetArticleTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[244]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13647,7 +13763,7 @@ func (x *GetArticleTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleTagsRequest.ProtoReflect.Descriptor instead.
 func (*GetArticleTagsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{244}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *GetArticleTagsRequest) GetArticleId() string {
@@ -13676,7 +13792,7 @@ type GetArticleTagsResponse struct {
 
 func (x *GetArticleTagsResponse) Reset() {
 	*x = GetArticleTagsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[245]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13688,7 +13804,7 @@ func (x *GetArticleTagsResponse) String() string {
 func (*GetArticleTagsResponse) ProtoMessage() {}
 
 func (x *GetArticleTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[245]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13701,7 +13817,7 @@ func (x *GetArticleTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleTagsResponse.ProtoReflect.Descriptor instead.
 func (*GetArticleTagsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{245}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *GetArticleTagsResponse) GetTags() []*FeedTag {
@@ -13724,7 +13840,7 @@ type GetFeedTagsRequest struct {
 
 func (x *GetFeedTagsRequest) Reset() {
 	*x = GetFeedTagsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[246]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13736,7 +13852,7 @@ func (x *GetFeedTagsRequest) String() string {
 func (*GetFeedTagsRequest) ProtoMessage() {}
 
 func (x *GetFeedTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[246]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13749,7 +13865,7 @@ func (x *GetFeedTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedTagsRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedTagsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{246}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *GetFeedTagsRequest) GetFeedId() string {
@@ -13782,7 +13898,7 @@ type GetFeedTagsResponse struct {
 
 func (x *GetFeedTagsResponse) Reset() {
 	*x = GetFeedTagsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[247]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13794,7 +13910,7 @@ func (x *GetFeedTagsResponse) String() string {
 func (*GetFeedTagsResponse) ProtoMessage() {}
 
 func (x *GetFeedTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[247]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13807,7 +13923,7 @@ func (x *GetFeedTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedTagsResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedTagsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{247}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *GetFeedTagsResponse) GetTags() []*FeedTag {
@@ -13829,7 +13945,7 @@ type TagCooccurrence struct {
 
 func (x *TagCooccurrence) Reset() {
 	*x = TagCooccurrence{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[248]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13841,7 +13957,7 @@ func (x *TagCooccurrence) String() string {
 func (*TagCooccurrence) ProtoMessage() {}
 
 func (x *TagCooccurrence) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[248]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13854,7 +13970,7 @@ func (x *TagCooccurrence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagCooccurrence.ProtoReflect.Descriptor instead.
 func (*TagCooccurrence) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{248}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *TagCooccurrence) GetTagNameA() string {
@@ -13887,7 +14003,7 @@ type GetTagCooccurrencesRequest struct {
 
 func (x *GetTagCooccurrencesRequest) Reset() {
 	*x = GetTagCooccurrencesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[249]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13899,7 +14015,7 @@ func (x *GetTagCooccurrencesRequest) String() string {
 func (*GetTagCooccurrencesRequest) ProtoMessage() {}
 
 func (x *GetTagCooccurrencesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[249]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13912,7 +14028,7 @@ func (x *GetTagCooccurrencesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagCooccurrencesRequest.ProtoReflect.Descriptor instead.
 func (*GetTagCooccurrencesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{249}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *GetTagCooccurrencesRequest) GetTagNames() []string {
@@ -13931,7 +14047,7 @@ type GetTagCooccurrencesResponse struct {
 
 func (x *GetTagCooccurrencesResponse) Reset() {
 	*x = GetTagCooccurrencesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[250]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13943,7 +14059,7 @@ func (x *GetTagCooccurrencesResponse) String() string {
 func (*GetTagCooccurrencesResponse) ProtoMessage() {}
 
 func (x *GetTagCooccurrencesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[250]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13956,7 +14072,7 @@ func (x *GetTagCooccurrencesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagCooccurrencesResponse.ProtoReflect.Descriptor instead.
 func (*GetTagCooccurrencesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{250}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *GetTagCooccurrencesResponse) GetCooccurrences() []*TagCooccurrence {
@@ -13978,7 +14094,7 @@ type TagPrefixHit struct {
 
 func (x *TagPrefixHit) Reset() {
 	*x = TagPrefixHit{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[251]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13990,7 +14106,7 @@ func (x *TagPrefixHit) String() string {
 func (*TagPrefixHit) ProtoMessage() {}
 
 func (x *TagPrefixHit) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[251]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14003,7 +14119,7 @@ func (x *TagPrefixHit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagPrefixHit.ProtoReflect.Descriptor instead.
 func (*TagPrefixHit) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{251}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *TagPrefixHit) GetTagName() string {
@@ -14032,7 +14148,7 @@ type SearchTagsByPrefixRequest struct {
 
 func (x *SearchTagsByPrefixRequest) Reset() {
 	*x = SearchTagsByPrefixRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[252]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14044,7 +14160,7 @@ func (x *SearchTagsByPrefixRequest) String() string {
 func (*SearchTagsByPrefixRequest) ProtoMessage() {}
 
 func (x *SearchTagsByPrefixRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[252]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14057,7 +14173,7 @@ func (x *SearchTagsByPrefixRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchTagsByPrefixRequest.ProtoReflect.Descriptor instead.
 func (*SearchTagsByPrefixRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{252}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *SearchTagsByPrefixRequest) GetPrefix() string {
@@ -14090,7 +14206,7 @@ type SearchTagsByPrefixResponse struct {
 
 func (x *SearchTagsByPrefixResponse) Reset() {
 	*x = SearchTagsByPrefixResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[253]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14102,7 +14218,7 @@ func (x *SearchTagsByPrefixResponse) String() string {
 func (*SearchTagsByPrefixResponse) ProtoMessage() {}
 
 func (x *SearchTagsByPrefixResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[253]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14115,7 +14231,7 @@ func (x *SearchTagsByPrefixResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchTagsByPrefixResponse.ProtoReflect.Descriptor instead.
 func (*SearchTagsByPrefixResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{253}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *SearchTagsByPrefixResponse) GetHits() []*TagPrefixHit {
@@ -14137,7 +14253,7 @@ type TagArticleCount struct {
 
 func (x *TagArticleCount) Reset() {
 	*x = TagArticleCount{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[254]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14149,7 +14265,7 @@ func (x *TagArticleCount) String() string {
 func (*TagArticleCount) ProtoMessage() {}
 
 func (x *TagArticleCount) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[254]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14162,7 +14278,7 @@ func (x *TagArticleCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagArticleCount.ProtoReflect.Descriptor instead.
 func (*TagArticleCount) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{254}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *TagArticleCount) GetTagName() string {
@@ -14192,7 +14308,7 @@ type GetTagArticleCountsRequest struct {
 
 func (x *GetTagArticleCountsRequest) Reset() {
 	*x = GetTagArticleCountsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[255]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14204,7 +14320,7 @@ func (x *GetTagArticleCountsRequest) String() string {
 func (*GetTagArticleCountsRequest) ProtoMessage() {}
 
 func (x *GetTagArticleCountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[255]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14217,7 +14333,7 @@ func (x *GetTagArticleCountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagArticleCountsRequest.ProtoReflect.Descriptor instead.
 func (*GetTagArticleCountsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{255}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *GetTagArticleCountsRequest) GetUserId() string {
@@ -14243,7 +14359,7 @@ type GetTagArticleCountsResponse struct {
 
 func (x *GetTagArticleCountsResponse) Reset() {
 	*x = GetTagArticleCountsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[256]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14255,7 +14371,7 @@ func (x *GetTagArticleCountsResponse) String() string {
 func (*GetTagArticleCountsResponse) ProtoMessage() {}
 
 func (x *GetTagArticleCountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[256]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14268,7 +14384,7 @@ func (x *GetTagArticleCountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagArticleCountsResponse.ProtoReflect.Descriptor instead.
 func (*GetTagArticleCountsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{256}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *GetTagArticleCountsResponse) GetCounts() []*TagArticleCount {
@@ -14307,7 +14423,7 @@ type TagTrailArticle struct {
 
 func (x *TagTrailArticle) Reset() {
 	*x = TagTrailArticle{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[257]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14319,7 +14435,7 @@ func (x *TagTrailArticle) String() string {
 func (*TagTrailArticle) ProtoMessage() {}
 
 func (x *TagTrailArticle) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[257]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14332,7 +14448,7 @@ func (x *TagTrailArticle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagTrailArticle.ProtoReflect.Descriptor instead.
 func (*TagTrailArticle) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{257}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *TagTrailArticle) GetId() string {
@@ -14393,7 +14509,7 @@ type ListArticlesByTagIDRequest struct {
 
 func (x *ListArticlesByTagIDRequest) Reset() {
 	*x = ListArticlesByTagIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[258]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14405,7 +14521,7 @@ func (x *ListArticlesByTagIDRequest) String() string {
 func (*ListArticlesByTagIDRequest) ProtoMessage() {}
 
 func (x *ListArticlesByTagIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[258]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14418,7 +14534,7 @@ func (x *ListArticlesByTagIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesByTagIDRequest.ProtoReflect.Descriptor instead.
 func (*ListArticlesByTagIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{258}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *ListArticlesByTagIDRequest) GetTagId() string {
@@ -14458,7 +14574,7 @@ type ListArticlesByTagIDResponse struct {
 
 func (x *ListArticlesByTagIDResponse) Reset() {
 	*x = ListArticlesByTagIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[259]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14470,7 +14586,7 @@ func (x *ListArticlesByTagIDResponse) String() string {
 func (*ListArticlesByTagIDResponse) ProtoMessage() {}
 
 func (x *ListArticlesByTagIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[259]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14483,7 +14599,7 @@ func (x *ListArticlesByTagIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesByTagIDResponse.ProtoReflect.Descriptor instead.
 func (*ListArticlesByTagIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{259}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *ListArticlesByTagIDResponse) GetArticles() []*TagTrailArticle {
@@ -14508,7 +14624,7 @@ type ListArticlesByTagNameRequest struct {
 
 func (x *ListArticlesByTagNameRequest) Reset() {
 	*x = ListArticlesByTagNameRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[260]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14520,7 +14636,7 @@ func (x *ListArticlesByTagNameRequest) String() string {
 func (*ListArticlesByTagNameRequest) ProtoMessage() {}
 
 func (x *ListArticlesByTagNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[260]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14533,7 +14649,7 @@ func (x *ListArticlesByTagNameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesByTagNameRequest.ProtoReflect.Descriptor instead.
 func (*ListArticlesByTagNameRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{260}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *ListArticlesByTagNameRequest) GetTagName() string {
@@ -14573,7 +14689,7 @@ type ListArticlesByTagNameResponse struct {
 
 func (x *ListArticlesByTagNameResponse) Reset() {
 	*x = ListArticlesByTagNameResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[261]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14585,7 +14701,7 @@ func (x *ListArticlesByTagNameResponse) String() string {
 func (*ListArticlesByTagNameResponse) ProtoMessage() {}
 
 func (x *ListArticlesByTagNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[261]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14598,7 +14714,7 @@ func (x *ListArticlesByTagNameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArticlesByTagNameResponse.ProtoReflect.Descriptor instead.
 func (*ListArticlesByTagNameResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{261}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *ListArticlesByTagNameResponse) GetArticles() []*TagTrailArticle {
@@ -14617,7 +14733,7 @@ type GetArticleTitleAndLinkRequest struct {
 
 func (x *GetArticleTitleAndLinkRequest) Reset() {
 	*x = GetArticleTitleAndLinkRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[262]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14629,7 +14745,7 @@ func (x *GetArticleTitleAndLinkRequest) String() string {
 func (*GetArticleTitleAndLinkRequest) ProtoMessage() {}
 
 func (x *GetArticleTitleAndLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[262]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14642,7 +14758,7 @@ func (x *GetArticleTitleAndLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleTitleAndLinkRequest.ProtoReflect.Descriptor instead.
 func (*GetArticleTitleAndLinkRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{262}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *GetArticleTitleAndLinkRequest) GetArticleId() string {
@@ -14671,7 +14787,7 @@ type GetArticleTitleAndLinkResponse struct {
 
 func (x *GetArticleTitleAndLinkResponse) Reset() {
 	*x = GetArticleTitleAndLinkResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[263]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14683,7 +14799,7 @@ func (x *GetArticleTitleAndLinkResponse) String() string {
 func (*GetArticleTitleAndLinkResponse) ProtoMessage() {}
 
 func (x *GetArticleTitleAndLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[263]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14696,7 +14812,7 @@ func (x *GetArticleTitleAndLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArticleTitleAndLinkResponse.ProtoReflect.Descriptor instead.
 func (*GetArticleTitleAndLinkResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{263}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *GetArticleTitleAndLinkResponse) GetFound() bool {
@@ -14763,7 +14879,7 @@ type SummaryVersion struct {
 
 func (x *SummaryVersion) Reset() {
 	*x = SummaryVersion{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[264]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14775,7 +14891,7 @@ func (x *SummaryVersion) String() string {
 func (*SummaryVersion) ProtoMessage() {}
 
 func (x *SummaryVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[264]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14788,7 +14904,7 @@ func (x *SummaryVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SummaryVersion.ProtoReflect.Descriptor instead.
 func (*SummaryVersion) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{264}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *SummaryVersion) GetSummaryVersionId() string {
@@ -14870,7 +14986,7 @@ type CreateSummaryVersionRequest struct {
 
 func (x *CreateSummaryVersionRequest) Reset() {
 	*x = CreateSummaryVersionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[265]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14882,7 +14998,7 @@ func (x *CreateSummaryVersionRequest) String() string {
 func (*CreateSummaryVersionRequest) ProtoMessage() {}
 
 func (x *CreateSummaryVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[265]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14895,7 +15011,7 @@ func (x *CreateSummaryVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSummaryVersionRequest.ProtoReflect.Descriptor instead.
 func (*CreateSummaryVersionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{265}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *CreateSummaryVersionRequest) GetVersion() *SummaryVersion {
@@ -14913,7 +15029,7 @@ type CreateSummaryVersionResponse struct {
 
 func (x *CreateSummaryVersionResponse) Reset() {
 	*x = CreateSummaryVersionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[266]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14925,7 +15041,7 @@ func (x *CreateSummaryVersionResponse) String() string {
 func (*CreateSummaryVersionResponse) ProtoMessage() {}
 
 func (x *CreateSummaryVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[266]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14938,7 +15054,7 @@ func (x *CreateSummaryVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSummaryVersionResponse.ProtoReflect.Descriptor instead.
 func (*CreateSummaryVersionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{266}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{268}
 }
 
 type MarkSummaryVersionSupersededRequest struct {
@@ -14952,7 +15068,7 @@ type MarkSummaryVersionSupersededRequest struct {
 
 func (x *MarkSummaryVersionSupersededRequest) Reset() {
 	*x = MarkSummaryVersionSupersededRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[267]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14964,7 +15080,7 @@ func (x *MarkSummaryVersionSupersededRequest) String() string {
 func (*MarkSummaryVersionSupersededRequest) ProtoMessage() {}
 
 func (x *MarkSummaryVersionSupersededRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[267]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14977,7 +15093,7 @@ func (x *MarkSummaryVersionSupersededRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use MarkSummaryVersionSupersededRequest.ProtoReflect.Descriptor instead.
 func (*MarkSummaryVersionSupersededRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{267}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *MarkSummaryVersionSupersededRequest) GetArticleId() string {
@@ -15014,7 +15130,7 @@ type MarkSummaryVersionSupersededResponse struct {
 
 func (x *MarkSummaryVersionSupersededResponse) Reset() {
 	*x = MarkSummaryVersionSupersededResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[268]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15026,7 +15142,7 @@ func (x *MarkSummaryVersionSupersededResponse) String() string {
 func (*MarkSummaryVersionSupersededResponse) ProtoMessage() {}
 
 func (x *MarkSummaryVersionSupersededResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[268]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15039,7 +15155,7 @@ func (x *MarkSummaryVersionSupersededResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use MarkSummaryVersionSupersededResponse.ProtoReflect.Descriptor instead.
 func (*MarkSummaryVersionSupersededResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{268}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *MarkSummaryVersionSupersededResponse) GetPreviousVersion() *SummaryVersion {
@@ -15059,7 +15175,7 @@ type GetSummaryVersionByIDRequest struct {
 
 func (x *GetSummaryVersionByIDRequest) Reset() {
 	*x = GetSummaryVersionByIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[269]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15071,7 +15187,7 @@ func (x *GetSummaryVersionByIDRequest) String() string {
 func (*GetSummaryVersionByIDRequest) ProtoMessage() {}
 
 func (x *GetSummaryVersionByIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[269]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15084,7 +15200,7 @@ func (x *GetSummaryVersionByIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummaryVersionByIDRequest.ProtoReflect.Descriptor instead.
 func (*GetSummaryVersionByIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{269}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *GetSummaryVersionByIDRequest) GetSummaryVersionId() string {
@@ -15110,7 +15226,7 @@ type GetSummaryVersionByIDResponse struct {
 
 func (x *GetSummaryVersionByIDResponse) Reset() {
 	*x = GetSummaryVersionByIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[270]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15122,7 +15238,7 @@ func (x *GetSummaryVersionByIDResponse) String() string {
 func (*GetSummaryVersionByIDResponse) ProtoMessage() {}
 
 func (x *GetSummaryVersionByIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[270]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15135,7 +15251,7 @@ func (x *GetSummaryVersionByIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummaryVersionByIDResponse.ProtoReflect.Descriptor instead.
 func (*GetSummaryVersionByIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{270}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *GetSummaryVersionByIDResponse) GetVersion() *SummaryVersion {
@@ -15155,7 +15271,7 @@ type GetLatestSummaryVersionRequest struct {
 
 func (x *GetLatestSummaryVersionRequest) Reset() {
 	*x = GetLatestSummaryVersionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[271]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15167,7 +15283,7 @@ func (x *GetLatestSummaryVersionRequest) String() string {
 func (*GetLatestSummaryVersionRequest) ProtoMessage() {}
 
 func (x *GetLatestSummaryVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[271]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15180,7 +15296,7 @@ func (x *GetLatestSummaryVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLatestSummaryVersionRequest.ProtoReflect.Descriptor instead.
 func (*GetLatestSummaryVersionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{271}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *GetLatestSummaryVersionRequest) GetArticleId() string {
@@ -15206,7 +15322,7 @@ type GetLatestSummaryVersionResponse struct {
 
 func (x *GetLatestSummaryVersionResponse) Reset() {
 	*x = GetLatestSummaryVersionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[272]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15218,7 +15334,7 @@ func (x *GetLatestSummaryVersionResponse) String() string {
 func (*GetLatestSummaryVersionResponse) ProtoMessage() {}
 
 func (x *GetLatestSummaryVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[272]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15231,7 +15347,7 @@ func (x *GetLatestSummaryVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLatestSummaryVersionResponse.ProtoReflect.Descriptor instead.
 func (*GetLatestSummaryVersionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{272}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *GetLatestSummaryVersionResponse) GetVersion() *SummaryVersion {
@@ -15264,7 +15380,7 @@ type TagSetVersion struct {
 
 func (x *TagSetVersion) Reset() {
 	*x = TagSetVersion{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[273]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15276,7 +15392,7 @@ func (x *TagSetVersion) String() string {
 func (*TagSetVersion) ProtoMessage() {}
 
 func (x *TagSetVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[273]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15289,7 +15405,7 @@ func (x *TagSetVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TagSetVersion.ProtoReflect.Descriptor instead.
 func (*TagSetVersion) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{273}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *TagSetVersion) GetTagSetVersionId() string {
@@ -15357,7 +15473,7 @@ type CreateTagSetVersionRequest struct {
 
 func (x *CreateTagSetVersionRequest) Reset() {
 	*x = CreateTagSetVersionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[274]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15369,7 +15485,7 @@ func (x *CreateTagSetVersionRequest) String() string {
 func (*CreateTagSetVersionRequest) ProtoMessage() {}
 
 func (x *CreateTagSetVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[274]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15382,7 +15498,7 @@ func (x *CreateTagSetVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTagSetVersionRequest.ProtoReflect.Descriptor instead.
 func (*CreateTagSetVersionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{274}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *CreateTagSetVersionRequest) GetVersion() *TagSetVersion {
@@ -15400,7 +15516,7 @@ type CreateTagSetVersionResponse struct {
 
 func (x *CreateTagSetVersionResponse) Reset() {
 	*x = CreateTagSetVersionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[275]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15412,7 +15528,7 @@ func (x *CreateTagSetVersionResponse) String() string {
 func (*CreateTagSetVersionResponse) ProtoMessage() {}
 
 func (x *CreateTagSetVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[275]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15425,7 +15541,7 @@ func (x *CreateTagSetVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTagSetVersionResponse.ProtoReflect.Descriptor instead.
 func (*CreateTagSetVersionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{275}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{277}
 }
 
 type MarkTagSetVersionSupersededRequest struct {
@@ -15438,7 +15554,7 @@ type MarkTagSetVersionSupersededRequest struct {
 
 func (x *MarkTagSetVersionSupersededRequest) Reset() {
 	*x = MarkTagSetVersionSupersededRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[276]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15450,7 +15566,7 @@ func (x *MarkTagSetVersionSupersededRequest) String() string {
 func (*MarkTagSetVersionSupersededRequest) ProtoMessage() {}
 
 func (x *MarkTagSetVersionSupersededRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[276]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15463,7 +15579,7 @@ func (x *MarkTagSetVersionSupersededRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use MarkTagSetVersionSupersededRequest.ProtoReflect.Descriptor instead.
 func (*MarkTagSetVersionSupersededRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{276}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *MarkTagSetVersionSupersededRequest) GetArticleId() string {
@@ -15489,7 +15605,7 @@ type MarkTagSetVersionSupersededResponse struct {
 
 func (x *MarkTagSetVersionSupersededResponse) Reset() {
 	*x = MarkTagSetVersionSupersededResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[277]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15501,7 +15617,7 @@ func (x *MarkTagSetVersionSupersededResponse) String() string {
 func (*MarkTagSetVersionSupersededResponse) ProtoMessage() {}
 
 func (x *MarkTagSetVersionSupersededResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[277]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15514,7 +15630,7 @@ func (x *MarkTagSetVersionSupersededResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use MarkTagSetVersionSupersededResponse.ProtoReflect.Descriptor instead.
 func (*MarkTagSetVersionSupersededResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{277}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *MarkTagSetVersionSupersededResponse) GetPreviousVersion() *TagSetVersion {
@@ -15533,7 +15649,7 @@ type GetTagSetVersionByIDRequest struct {
 
 func (x *GetTagSetVersionByIDRequest) Reset() {
 	*x = GetTagSetVersionByIDRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[278]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15545,7 +15661,7 @@ func (x *GetTagSetVersionByIDRequest) String() string {
 func (*GetTagSetVersionByIDRequest) ProtoMessage() {}
 
 func (x *GetTagSetVersionByIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[278]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15558,7 +15674,7 @@ func (x *GetTagSetVersionByIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagSetVersionByIDRequest.ProtoReflect.Descriptor instead.
 func (*GetTagSetVersionByIDRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{278}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *GetTagSetVersionByIDRequest) GetTagSetVersionId() string {
@@ -15577,7 +15693,7 @@ type GetTagSetVersionByIDResponse struct {
 
 func (x *GetTagSetVersionByIDResponse) Reset() {
 	*x = GetTagSetVersionByIDResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[279]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15589,7 +15705,7 @@ func (x *GetTagSetVersionByIDResponse) String() string {
 func (*GetTagSetVersionByIDResponse) ProtoMessage() {}
 
 func (x *GetTagSetVersionByIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[279]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15602,7 +15718,7 @@ func (x *GetTagSetVersionByIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTagSetVersionByIDResponse.ProtoReflect.Descriptor instead.
 func (*GetTagSetVersionByIDResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{279}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *GetTagSetVersionByIDResponse) GetVersion() *TagSetVersion {
@@ -15620,7 +15736,7 @@ type GetFeedAmountRequest struct {
 
 func (x *GetFeedAmountRequest) Reset() {
 	*x = GetFeedAmountRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[280]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15632,7 +15748,7 @@ func (x *GetFeedAmountRequest) String() string {
 func (*GetFeedAmountRequest) ProtoMessage() {}
 
 func (x *GetFeedAmountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[280]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15645,7 +15761,7 @@ func (x *GetFeedAmountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedAmountRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedAmountRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{280}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{282}
 }
 
 type GetFeedAmountResponse struct {
@@ -15657,7 +15773,7 @@ type GetFeedAmountResponse struct {
 
 func (x *GetFeedAmountResponse) Reset() {
 	*x = GetFeedAmountResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[281]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15669,7 +15785,7 @@ func (x *GetFeedAmountResponse) String() string {
 func (*GetFeedAmountResponse) ProtoMessage() {}
 
 func (x *GetFeedAmountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[281]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15682,7 +15798,7 @@ func (x *GetFeedAmountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedAmountResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedAmountResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{281}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *GetFeedAmountResponse) GetCount() int32 {
@@ -15701,7 +15817,7 @@ type GetTotalArticlesCountRequest struct {
 
 func (x *GetTotalArticlesCountRequest) Reset() {
 	*x = GetTotalArticlesCountRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[282]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15713,7 +15829,7 @@ func (x *GetTotalArticlesCountRequest) String() string {
 func (*GetTotalArticlesCountRequest) ProtoMessage() {}
 
 func (x *GetTotalArticlesCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[282]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15726,7 +15842,7 @@ func (x *GetTotalArticlesCountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTotalArticlesCountRequest.ProtoReflect.Descriptor instead.
 func (*GetTotalArticlesCountRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{282}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *GetTotalArticlesCountRequest) GetUserId() string {
@@ -15745,7 +15861,7 @@ type GetTotalArticlesCountResponse struct {
 
 func (x *GetTotalArticlesCountResponse) Reset() {
 	*x = GetTotalArticlesCountResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[283]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15757,7 +15873,7 @@ func (x *GetTotalArticlesCountResponse) String() string {
 func (*GetTotalArticlesCountResponse) ProtoMessage() {}
 
 func (x *GetTotalArticlesCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[283]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15770,7 +15886,7 @@ func (x *GetTotalArticlesCountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTotalArticlesCountResponse.ProtoReflect.Descriptor instead.
 func (*GetTotalArticlesCountResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{283}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *GetTotalArticlesCountResponse) GetCount() int32 {
@@ -15789,7 +15905,7 @@ type GetSummarizedArticlesCountRequest struct {
 
 func (x *GetSummarizedArticlesCountRequest) Reset() {
 	*x = GetSummarizedArticlesCountRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[284]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15801,7 +15917,7 @@ func (x *GetSummarizedArticlesCountRequest) String() string {
 func (*GetSummarizedArticlesCountRequest) ProtoMessage() {}
 
 func (x *GetSummarizedArticlesCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[284]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15814,7 +15930,7 @@ func (x *GetSummarizedArticlesCountRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetSummarizedArticlesCountRequest.ProtoReflect.Descriptor instead.
 func (*GetSummarizedArticlesCountRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{284}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *GetSummarizedArticlesCountRequest) GetUserId() string {
@@ -15833,7 +15949,7 @@ type GetSummarizedArticlesCountResponse struct {
 
 func (x *GetSummarizedArticlesCountResponse) Reset() {
 	*x = GetSummarizedArticlesCountResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[285]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15845,7 +15961,7 @@ func (x *GetSummarizedArticlesCountResponse) String() string {
 func (*GetSummarizedArticlesCountResponse) ProtoMessage() {}
 
 func (x *GetSummarizedArticlesCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[285]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15858,7 +15974,7 @@ func (x *GetSummarizedArticlesCountResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetSummarizedArticlesCountResponse.ProtoReflect.Descriptor instead.
 func (*GetSummarizedArticlesCountResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{285}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *GetSummarizedArticlesCountResponse) GetCount() int32 {
@@ -15877,7 +15993,7 @@ type GetUnsummarizedArticlesCountRequest struct {
 
 func (x *GetUnsummarizedArticlesCountRequest) Reset() {
 	*x = GetUnsummarizedArticlesCountRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[286]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15889,7 +16005,7 @@ func (x *GetUnsummarizedArticlesCountRequest) String() string {
 func (*GetUnsummarizedArticlesCountRequest) ProtoMessage() {}
 
 func (x *GetUnsummarizedArticlesCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[286]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15902,7 +16018,7 @@ func (x *GetUnsummarizedArticlesCountRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetUnsummarizedArticlesCountRequest.ProtoReflect.Descriptor instead.
 func (*GetUnsummarizedArticlesCountRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{286}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *GetUnsummarizedArticlesCountRequest) GetUserId() string {
@@ -15921,7 +16037,7 @@ type GetUnsummarizedArticlesCountResponse struct {
 
 func (x *GetUnsummarizedArticlesCountResponse) Reset() {
 	*x = GetUnsummarizedArticlesCountResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[287]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15933,7 +16049,7 @@ func (x *GetUnsummarizedArticlesCountResponse) String() string {
 func (*GetUnsummarizedArticlesCountResponse) ProtoMessage() {}
 
 func (x *GetUnsummarizedArticlesCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[287]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15946,7 +16062,7 @@ func (x *GetUnsummarizedArticlesCountResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GetUnsummarizedArticlesCountResponse.ProtoReflect.Descriptor instead.
 func (*GetUnsummarizedArticlesCountResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{287}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *GetUnsummarizedArticlesCountResponse) GetCount() int32 {
@@ -15967,7 +16083,7 @@ type GetTodayUnreadArticlesCountRequest struct {
 
 func (x *GetTodayUnreadArticlesCountRequest) Reset() {
 	*x = GetTodayUnreadArticlesCountRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[288]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15979,7 +16095,7 @@ func (x *GetTodayUnreadArticlesCountRequest) String() string {
 func (*GetTodayUnreadArticlesCountRequest) ProtoMessage() {}
 
 func (x *GetTodayUnreadArticlesCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[288]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15992,7 +16108,7 @@ func (x *GetTodayUnreadArticlesCountRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetTodayUnreadArticlesCountRequest.ProtoReflect.Descriptor instead.
 func (*GetTodayUnreadArticlesCountRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{288}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *GetTodayUnreadArticlesCountRequest) GetUserId() string {
@@ -16018,7 +16134,7 @@ type GetTodayUnreadArticlesCountResponse struct {
 
 func (x *GetTodayUnreadArticlesCountResponse) Reset() {
 	*x = GetTodayUnreadArticlesCountResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[289]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16030,7 +16146,7 @@ func (x *GetTodayUnreadArticlesCountResponse) String() string {
 func (*GetTodayUnreadArticlesCountResponse) ProtoMessage() {}
 
 func (x *GetTodayUnreadArticlesCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[289]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16043,7 +16159,7 @@ func (x *GetTodayUnreadArticlesCountResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetTodayUnreadArticlesCountResponse.ProtoReflect.Descriptor instead.
 func (*GetTodayUnreadArticlesCountResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{289}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *GetTodayUnreadArticlesCountResponse) GetCount() int32 {
@@ -16066,7 +16182,7 @@ type TrendDataPoint struct {
 
 func (x *TrendDataPoint) Reset() {
 	*x = TrendDataPoint{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[290]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16078,7 +16194,7 @@ func (x *TrendDataPoint) String() string {
 func (*TrendDataPoint) ProtoMessage() {}
 
 func (x *TrendDataPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[290]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16091,7 +16207,7 @@ func (x *TrendDataPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrendDataPoint.ProtoReflect.Descriptor instead.
 func (*TrendDataPoint) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{290}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *TrendDataPoint) GetBucket() *timestamppb.Timestamp {
@@ -16132,7 +16248,7 @@ type GetTrendStatsRequest struct {
 
 func (x *GetTrendStatsRequest) Reset() {
 	*x = GetTrendStatsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[291]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16144,7 +16260,7 @@ func (x *GetTrendStatsRequest) String() string {
 func (*GetTrendStatsRequest) ProtoMessage() {}
 
 func (x *GetTrendStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[291]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16157,7 +16273,7 @@ func (x *GetTrendStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrendStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetTrendStatsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{291}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *GetTrendStatsRequest) GetUserId() string {
@@ -16187,7 +16303,7 @@ type GetTrendStatsResponse struct {
 
 func (x *GetTrendStatsResponse) Reset() {
 	*x = GetTrendStatsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[292]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16199,7 +16315,7 @@ func (x *GetTrendStatsResponse) String() string {
 func (*GetTrendStatsResponse) ProtoMessage() {}
 
 func (x *GetTrendStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[292]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16212,7 +16328,7 @@ func (x *GetTrendStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrendStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetTrendStatsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{292}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *GetTrendStatsResponse) GetPoints() []*TrendDataPoint {
@@ -16238,7 +16354,7 @@ type ListUserFeedIDsRequest struct {
 
 func (x *ListUserFeedIDsRequest) Reset() {
 	*x = ListUserFeedIDsRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[293]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16250,7 +16366,7 @@ func (x *ListUserFeedIDsRequest) String() string {
 func (*ListUserFeedIDsRequest) ProtoMessage() {}
 
 func (x *ListUserFeedIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[293]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16263,7 +16379,7 @@ func (x *ListUserFeedIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserFeedIDsRequest.ProtoReflect.Descriptor instead.
 func (*ListUserFeedIDsRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{293}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *ListUserFeedIDsRequest) GetUserId() string {
@@ -16282,7 +16398,7 @@ type ListUserFeedIDsResponse struct {
 
 func (x *ListUserFeedIDsResponse) Reset() {
 	*x = ListUserFeedIDsResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[294]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16294,7 +16410,7 @@ func (x *ListUserFeedIDsResponse) String() string {
 func (*ListUserFeedIDsResponse) ProtoMessage() {}
 
 func (x *ListUserFeedIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[294]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16307,7 +16423,7 @@ func (x *ListUserFeedIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserFeedIDsResponse.ProtoReflect.Descriptor instead.
 func (*ListUserFeedIDsResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{294}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *ListUserFeedIDsResponse) GetFeedIds() []string {
@@ -16330,7 +16446,7 @@ type NotificationPreferences struct {
 
 func (x *NotificationPreferences) Reset() {
 	*x = NotificationPreferences{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[295]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16342,7 +16458,7 @@ func (x *NotificationPreferences) String() string {
 func (*NotificationPreferences) ProtoMessage() {}
 
 func (x *NotificationPreferences) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[295]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16355,7 +16471,7 @@ func (x *NotificationPreferences) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationPreferences.ProtoReflect.Descriptor instead.
 func (*NotificationPreferences) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{295}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{297}
 }
 
 func (x *NotificationPreferences) GetSummaryReady() bool {
@@ -16412,7 +16528,7 @@ type PushSubscription struct {
 
 func (x *PushSubscription) Reset() {
 	*x = PushSubscription{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[296]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16424,7 +16540,7 @@ func (x *PushSubscription) String() string {
 func (*PushSubscription) ProtoMessage() {}
 
 func (x *PushSubscription) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[296]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16437,7 +16553,7 @@ func (x *PushSubscription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushSubscription.ProtoReflect.Descriptor instead.
 func (*PushSubscription) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{296}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{298}
 }
 
 func (x *PushSubscription) GetUserId() string {
@@ -16521,7 +16637,7 @@ type UpsertPushSubscriptionRequest struct {
 
 func (x *UpsertPushSubscriptionRequest) Reset() {
 	*x = UpsertPushSubscriptionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[297]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[299]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16533,7 +16649,7 @@ func (x *UpsertPushSubscriptionRequest) String() string {
 func (*UpsertPushSubscriptionRequest) ProtoMessage() {}
 
 func (x *UpsertPushSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[297]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[299]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16546,7 +16662,7 @@ func (x *UpsertPushSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPushSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*UpsertPushSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{297}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{299}
 }
 
 func (x *UpsertPushSubscriptionRequest) GetSubscription() *PushSubscription {
@@ -16567,7 +16683,7 @@ type UpsertPushSubscriptionResponse struct {
 
 func (x *UpsertPushSubscriptionResponse) Reset() {
 	*x = UpsertPushSubscriptionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[298]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[300]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16579,7 +16695,7 @@ func (x *UpsertPushSubscriptionResponse) String() string {
 func (*UpsertPushSubscriptionResponse) ProtoMessage() {}
 
 func (x *UpsertPushSubscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[298]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[300]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16592,7 +16708,7 @@ func (x *UpsertPushSubscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertPushSubscriptionResponse.ProtoReflect.Descriptor instead.
 func (*UpsertPushSubscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{298}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{300}
 }
 
 func (x *UpsertPushSubscriptionResponse) GetCreated() bool {
@@ -16615,7 +16731,7 @@ type GetPushSubscriptionRequest struct {
 
 func (x *GetPushSubscriptionRequest) Reset() {
 	*x = GetPushSubscriptionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[299]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[301]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16627,7 +16743,7 @@ func (x *GetPushSubscriptionRequest) String() string {
 func (*GetPushSubscriptionRequest) ProtoMessage() {}
 
 func (x *GetPushSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[299]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[301]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16640,7 +16756,7 @@ func (x *GetPushSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPushSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*GetPushSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{299}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{301}
 }
 
 func (x *GetPushSubscriptionRequest) GetUserId() string {
@@ -16668,7 +16784,7 @@ type GetPushSubscriptionResponse struct {
 
 func (x *GetPushSubscriptionResponse) Reset() {
 	*x = GetPushSubscriptionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[300]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[302]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16680,7 +16796,7 @@ func (x *GetPushSubscriptionResponse) String() string {
 func (*GetPushSubscriptionResponse) ProtoMessage() {}
 
 func (x *GetPushSubscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[300]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[302]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16693,7 +16809,7 @@ func (x *GetPushSubscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPushSubscriptionResponse.ProtoReflect.Descriptor instead.
 func (*GetPushSubscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{300}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{302}
 }
 
 func (x *GetPushSubscriptionResponse) GetSubscription() *PushSubscription {
@@ -16714,7 +16830,7 @@ type UpdatePushSubscriptionPreferencesRequest struct {
 
 func (x *UpdatePushSubscriptionPreferencesRequest) Reset() {
 	*x = UpdatePushSubscriptionPreferencesRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[301]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[303]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16726,7 +16842,7 @@ func (x *UpdatePushSubscriptionPreferencesRequest) String() string {
 func (*UpdatePushSubscriptionPreferencesRequest) ProtoMessage() {}
 
 func (x *UpdatePushSubscriptionPreferencesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[301]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[303]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16739,7 +16855,7 @@ func (x *UpdatePushSubscriptionPreferencesRequest) ProtoReflect() protoreflect.M
 
 // Deprecated: Use UpdatePushSubscriptionPreferencesRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePushSubscriptionPreferencesRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{301}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{303}
 }
 
 func (x *UpdatePushSubscriptionPreferencesRequest) GetUserId() string {
@@ -16775,7 +16891,7 @@ type UpdatePushSubscriptionPreferencesResponse struct {
 
 func (x *UpdatePushSubscriptionPreferencesResponse) Reset() {
 	*x = UpdatePushSubscriptionPreferencesResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[302]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[304]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16787,7 +16903,7 @@ func (x *UpdatePushSubscriptionPreferencesResponse) String() string {
 func (*UpdatePushSubscriptionPreferencesResponse) ProtoMessage() {}
 
 func (x *UpdatePushSubscriptionPreferencesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[302]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[304]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16800,7 +16916,7 @@ func (x *UpdatePushSubscriptionPreferencesResponse) ProtoReflect() protoreflect.
 
 // Deprecated: Use UpdatePushSubscriptionPreferencesResponse.ProtoReflect.Descriptor instead.
 func (*UpdatePushSubscriptionPreferencesResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{302}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{304}
 }
 
 func (x *UpdatePushSubscriptionPreferencesResponse) GetUpdated() bool {
@@ -16820,7 +16936,7 @@ type DeletePushSubscriptionRequest struct {
 
 func (x *DeletePushSubscriptionRequest) Reset() {
 	*x = DeletePushSubscriptionRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[303]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[305]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16832,7 +16948,7 @@ func (x *DeletePushSubscriptionRequest) String() string {
 func (*DeletePushSubscriptionRequest) ProtoMessage() {}
 
 func (x *DeletePushSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[303]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[305]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16845,7 +16961,7 @@ func (x *DeletePushSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePushSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*DeletePushSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{303}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{305}
 }
 
 func (x *DeletePushSubscriptionRequest) GetUserId() string {
@@ -16873,7 +16989,7 @@ type DeletePushSubscriptionResponse struct {
 
 func (x *DeletePushSubscriptionResponse) Reset() {
 	*x = DeletePushSubscriptionResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[304]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[306]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16885,7 +17001,7 @@ func (x *DeletePushSubscriptionResponse) String() string {
 func (*DeletePushSubscriptionResponse) ProtoMessage() {}
 
 func (x *DeletePushSubscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[304]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[306]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16898,7 +17014,7 @@ func (x *DeletePushSubscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePushSubscriptionResponse.ProtoReflect.Descriptor instead.
 func (*DeletePushSubscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{304}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{306}
 }
 
 func (x *DeletePushSubscriptionResponse) GetDeleted() bool {
@@ -16917,7 +17033,7 @@ type ListPushSubscriptionsForUserRequest struct {
 
 func (x *ListPushSubscriptionsForUserRequest) Reset() {
 	*x = ListPushSubscriptionsForUserRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[305]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[307]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16929,7 +17045,7 @@ func (x *ListPushSubscriptionsForUserRequest) String() string {
 func (*ListPushSubscriptionsForUserRequest) ProtoMessage() {}
 
 func (x *ListPushSubscriptionsForUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[305]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[307]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16942,7 +17058,7 @@ func (x *ListPushSubscriptionsForUserRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListPushSubscriptionsForUserRequest.ProtoReflect.Descriptor instead.
 func (*ListPushSubscriptionsForUserRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{305}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{307}
 }
 
 func (x *ListPushSubscriptionsForUserRequest) GetUserId() string {
@@ -16962,7 +17078,7 @@ type ListPushSubscriptionsForUserResponse struct {
 
 func (x *ListPushSubscriptionsForUserResponse) Reset() {
 	*x = ListPushSubscriptionsForUserResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[306]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[308]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16974,7 +17090,7 @@ func (x *ListPushSubscriptionsForUserResponse) String() string {
 func (*ListPushSubscriptionsForUserResponse) ProtoMessage() {}
 
 func (x *ListPushSubscriptionsForUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[306]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[308]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16987,7 +17103,7 @@ func (x *ListPushSubscriptionsForUserResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListPushSubscriptionsForUserResponse.ProtoReflect.Descriptor instead.
 func (*ListPushSubscriptionsForUserResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{306}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{308}
 }
 
 func (x *ListPushSubscriptionsForUserResponse) GetSubscriptions() []*PushSubscription {
@@ -17034,7 +17150,7 @@ type PushDelivery struct {
 
 func (x *PushDelivery) Reset() {
 	*x = PushDelivery{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[307]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[309]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17046,7 +17162,7 @@ func (x *PushDelivery) String() string {
 func (*PushDelivery) ProtoMessage() {}
 
 func (x *PushDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[307]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[309]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17059,7 +17175,7 @@ func (x *PushDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushDelivery.ProtoReflect.Descriptor instead.
 func (*PushDelivery) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{307}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{309}
 }
 
 func (x *PushDelivery) GetId() string {
@@ -17184,7 +17300,7 @@ type EnqueueNotificationRequest struct {
 
 func (x *EnqueueNotificationRequest) Reset() {
 	*x = EnqueueNotificationRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[308]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[310]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17196,7 +17312,7 @@ func (x *EnqueueNotificationRequest) String() string {
 func (*EnqueueNotificationRequest) ProtoMessage() {}
 
 func (x *EnqueueNotificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[308]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[310]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17209,7 +17325,7 @@ func (x *EnqueueNotificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueNotificationRequest.ProtoReflect.Descriptor instead.
 func (*EnqueueNotificationRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{308}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{310}
 }
 
 func (x *EnqueueNotificationRequest) GetDedupeKey() string {
@@ -17270,7 +17386,7 @@ type EnqueueNotificationResponse struct {
 
 func (x *EnqueueNotificationResponse) Reset() {
 	*x = EnqueueNotificationResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[309]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[311]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17282,7 +17398,7 @@ func (x *EnqueueNotificationResponse) String() string {
 func (*EnqueueNotificationResponse) ProtoMessage() {}
 
 func (x *EnqueueNotificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[309]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[311]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17295,7 +17411,7 @@ func (x *EnqueueNotificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueNotificationResponse.ProtoReflect.Descriptor instead.
 func (*EnqueueNotificationResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{309}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{311}
 }
 
 func (x *EnqueueNotificationResponse) GetDeliveryCount() int32 {
@@ -17331,7 +17447,7 @@ type ClaimNotificationBatchRequest struct {
 
 func (x *ClaimNotificationBatchRequest) Reset() {
 	*x = ClaimNotificationBatchRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[310]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17343,7 +17459,7 @@ func (x *ClaimNotificationBatchRequest) String() string {
 func (*ClaimNotificationBatchRequest) ProtoMessage() {}
 
 func (x *ClaimNotificationBatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[310]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17356,7 +17472,7 @@ func (x *ClaimNotificationBatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimNotificationBatchRequest.ProtoReflect.Descriptor instead.
 func (*ClaimNotificationBatchRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{310}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{312}
 }
 
 func (x *ClaimNotificationBatchRequest) GetLockedBy() string {
@@ -17390,7 +17506,7 @@ type ClaimNotificationBatchResponse struct {
 
 func (x *ClaimNotificationBatchResponse) Reset() {
 	*x = ClaimNotificationBatchResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[311]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17402,7 +17518,7 @@ func (x *ClaimNotificationBatchResponse) String() string {
 func (*ClaimNotificationBatchResponse) ProtoMessage() {}
 
 func (x *ClaimNotificationBatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[311]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17415,7 +17531,7 @@ func (x *ClaimNotificationBatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimNotificationBatchResponse.ProtoReflect.Descriptor instead.
 func (*ClaimNotificationBatchResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{311}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *ClaimNotificationBatchResponse) GetDeliveries() []*PushDelivery {
@@ -17442,7 +17558,7 @@ type MarkNotificationSentRequest struct {
 
 func (x *MarkNotificationSentRequest) Reset() {
 	*x = MarkNotificationSentRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[312]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17454,7 +17570,7 @@ func (x *MarkNotificationSentRequest) String() string {
 func (*MarkNotificationSentRequest) ProtoMessage() {}
 
 func (x *MarkNotificationSentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[312]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17467,7 +17583,7 @@ func (x *MarkNotificationSentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationSentRequest.ProtoReflect.Descriptor instead.
 func (*MarkNotificationSentRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{312}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *MarkNotificationSentRequest) GetId() string {
@@ -17499,7 +17615,7 @@ type MarkNotificationSentResponse struct {
 
 func (x *MarkNotificationSentResponse) Reset() {
 	*x = MarkNotificationSentResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[313]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17511,7 +17627,7 @@ func (x *MarkNotificationSentResponse) String() string {
 func (*MarkNotificationSentResponse) ProtoMessage() {}
 
 func (x *MarkNotificationSentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[313]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17524,7 +17640,7 @@ func (x *MarkNotificationSentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationSentResponse.ProtoReflect.Descriptor instead.
 func (*MarkNotificationSentResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{313}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{315}
 }
 
 type ReleaseNotificationRequest struct {
@@ -17548,7 +17664,7 @@ type ReleaseNotificationRequest struct {
 
 func (x *ReleaseNotificationRequest) Reset() {
 	*x = ReleaseNotificationRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[314]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17560,7 +17676,7 @@ func (x *ReleaseNotificationRequest) String() string {
 func (*ReleaseNotificationRequest) ProtoMessage() {}
 
 func (x *ReleaseNotificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[314]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17573,7 +17689,7 @@ func (x *ReleaseNotificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseNotificationRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseNotificationRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{314}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *ReleaseNotificationRequest) GetId() string {
@@ -17612,7 +17728,7 @@ type ReleaseNotificationResponse struct {
 
 func (x *ReleaseNotificationResponse) Reset() {
 	*x = ReleaseNotificationResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[315]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17624,7 +17740,7 @@ func (x *ReleaseNotificationResponse) String() string {
 func (*ReleaseNotificationResponse) ProtoMessage() {}
 
 func (x *ReleaseNotificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[315]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17637,7 +17753,7 @@ func (x *ReleaseNotificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseNotificationResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseNotificationResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{315}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{317}
 }
 
 type MarkNotificationDeadRequest struct {
@@ -17658,7 +17774,7 @@ type MarkNotificationDeadRequest struct {
 
 func (x *MarkNotificationDeadRequest) Reset() {
 	*x = MarkNotificationDeadRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[316]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17670,7 +17786,7 @@ func (x *MarkNotificationDeadRequest) String() string {
 func (*MarkNotificationDeadRequest) ProtoMessage() {}
 
 func (x *MarkNotificationDeadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[316]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17683,7 +17799,7 @@ func (x *MarkNotificationDeadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationDeadRequest.ProtoReflect.Descriptor instead.
 func (*MarkNotificationDeadRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{316}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *MarkNotificationDeadRequest) GetId() string {
@@ -17722,7 +17838,7 @@ type MarkNotificationDeadResponse struct {
 
 func (x *MarkNotificationDeadResponse) Reset() {
 	*x = MarkNotificationDeadResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[317]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17734,7 +17850,7 @@ func (x *MarkNotificationDeadResponse) String() string {
 func (*MarkNotificationDeadResponse) ProtoMessage() {}
 
 func (x *MarkNotificationDeadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[317]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17747,7 +17863,7 @@ func (x *MarkNotificationDeadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkNotificationDeadResponse.ProtoReflect.Descriptor instead.
 func (*MarkNotificationDeadResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{317}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{319}
 }
 
 // GetNotificationBacklogAgeRequest takes no argument: the queue is global to
@@ -17761,7 +17877,7 @@ type GetNotificationBacklogAgeRequest struct {
 
 func (x *GetNotificationBacklogAgeRequest) Reset() {
 	*x = GetNotificationBacklogAgeRequest{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[318]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17773,7 +17889,7 @@ func (x *GetNotificationBacklogAgeRequest) String() string {
 func (*GetNotificationBacklogAgeRequest) ProtoMessage() {}
 
 func (x *GetNotificationBacklogAgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[318]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17786,7 +17902,7 @@ func (x *GetNotificationBacklogAgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNotificationBacklogAgeRequest.ProtoReflect.Descriptor instead.
 func (*GetNotificationBacklogAgeRequest) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{318}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{320}
 }
 
 type GetNotificationBacklogAgeResponse struct {
@@ -17820,7 +17936,7 @@ type GetNotificationBacklogAgeResponse struct {
 
 func (x *GetNotificationBacklogAgeResponse) Reset() {
 	*x = GetNotificationBacklogAgeResponse{}
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[319]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17832,7 +17948,7 @@ func (x *GetNotificationBacklogAgeResponse) String() string {
 func (*GetNotificationBacklogAgeResponse) ProtoMessage() {}
 
 func (x *GetNotificationBacklogAgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_datahub_v1_datahub_proto_msgTypes[319]
+	mi := &file_services_datahub_v1_datahub_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17845,7 +17961,7 @@ func (x *GetNotificationBacklogAgeResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetNotificationBacklogAgeResponse.ProtoReflect.Descriptor instead.
 func (*GetNotificationBacklogAgeResponse) Descriptor() ([]byte, []int) {
-	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{319}
+	return file_services_datahub_v1_datahub_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *GetNotificationBacklogAgeResponse) GetOldestPendingAgeSeconds() float64 {
@@ -17957,7 +18073,7 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\"9\n" +
 	"\x18GetArticleContentRequest\x12\x1d\n" +
 	"\n" +
-	"article_id\x18\x01 \x01(\tR\tarticleId\"\xd4\x01\n" +
+	"article_id\x18\x01 \x01(\tR\tarticleId\"\xf7\x01\n" +
 	"\x19GetArticleContentResponse\x12\x1d\n" +
 	"\n" +
 	"article_id\x18\x01 \x01(\tR\tarticleId\x12\x14\n" +
@@ -17965,7 +18081,8 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\acontent\x18\x03 \x01(\tR\acontent\x12\x10\n" +
 	"\x03url\x18\x04 \x01(\tR\x03url\x12\x17\n" +
 	"\auser_id\x18\x05 \x01(\tR\x06userId\x12=\n" +
-	"\fpublished_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\"-\n" +
+	"\fpublished_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12!\n" +
+	"\freading_only\x18\a \x01(\bR\vreadingOnly\"-\n" +
 	"\x10GetFeedIDRequest\x12\x19\n" +
 	"\bfeed_url\x18\x01 \x01(\tR\afeedUrl\",\n" +
 	"\x11GetFeedIDResponse\x12\x17\n" +
@@ -18302,7 +18419,7 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\vttl_seconds\x18\x01 \x01(\x03R\n" +
 	"ttlSeconds\"J\n" +
 	"%PurgeImageProxyCacheOlderThanResponse\x12!\n" +
-	"\fpurged_count\x18\x01 \x01(\x03R\vpurgedCount\"\xcc\x06\n" +
+	"\fpurged_count\x18\x01 \x01(\x03R\vpurgedCount\"\xe3\x06\n" +
 	"\x0eScrapingDomain\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06domain\x18\x02 \x01(\tR\x06domain\x12\x16\n" +
@@ -18321,7 +18438,8 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAtB\x11\n" +
+	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x15\n" +
+	"\x06ai_use\x18\x10 \x01(\tR\x05aiUseB\x11\n" +
 	"\x0f_robots_txt_urlB\x15\n" +
 	"\x13_robots_txt_contentB\x18\n" +
 	"\x16_robots_txt_fetched_atB\x19\n" +
@@ -18345,16 +18463,21 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\x06offset\x18\x01 \x01(\x05R\x06offset\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"m\n" +
 	"\x1bListScrapingDomainsResponse\x12N\n" +
-	"\x10scraping_domains\x18\x01 \x03(\v2#.services.datahub.v1.ScrapingDomainR\x0fscrapingDomains\"\xb5\x02\n" +
+	"\x10scraping_domains\x18\x01 \x03(\v2#.services.datahub.v1.ScrapingDomainR\x0fscrapingDomains\"\x1c\n" +
+	"\x1aListAIMaterialHostsRequest\"3\n" +
+	"\x1bListAIMaterialHostsResponse\x12\x14\n" +
+	"\x05hosts\x18\x01 \x03(\tR\x05hosts\"\xdc\x02\n" +
 	"\x14ScrapingPolicyUpdate\x12-\n" +
 	"\x10allow_fetch_body\x18\x01 \x01(\bH\x00R\x0eallowFetchBody\x88\x01\x01\x12/\n" +
 	"\x11allow_ml_training\x18\x02 \x01(\bH\x01R\x0fallowMlTraining\x88\x01\x01\x12-\n" +
 	"\x10allow_cache_days\x18\x03 \x01(\x05H\x02R\x0eallowCacheDays\x88\x01\x01\x125\n" +
-	"\x14force_respect_robots\x18\x04 \x01(\bH\x03R\x12forceRespectRobots\x88\x01\x01B\x13\n" +
+	"\x14force_respect_robots\x18\x04 \x01(\bH\x03R\x12forceRespectRobots\x88\x01\x01\x12\x1a\n" +
+	"\x06ai_use\x18\x05 \x01(\tH\x04R\x05aiUse\x88\x01\x01B\x13\n" +
 	"\x11_allow_fetch_bodyB\x14\n" +
 	"\x12_allow_ml_trainingB\x13\n" +
 	"\x11_allow_cache_daysB\x17\n" +
-	"\x15_force_respect_robots\"v\n" +
+	"\x15_force_respect_robotsB\t\n" +
+	"\a_ai_use\"v\n" +
 	"!UpdateScrapingDomainPolicyRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12A\n" +
 	"\x06update\x18\x02 \x01(\v2).services.datahub.v1.ScrapingPolicyUpdateR\x06update\"$\n" +
@@ -18613,8 +18736,9 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\x1eResolveFeedLinkIDByURLResponse\x12%\n" +
 	"\ffeed_link_id\x18\x01 \x01(\tH\x00R\n" +
 	"feedLinkId\x88\x01\x01B\x0f\n" +
-	"\r_feed_link_id\"\x1c\n" +
-	"\x1aListFeedLinkDomainsRequest\"\\\n" +
+	"\r_feed_link_id\"R\n" +
+	"\x1aListFeedLinkDomainsRequest\x124\n" +
+	"\x16include_recent_content\x18\x01 \x01(\bR\x14includeRecentContent\"\\\n" +
 	"\x1bListFeedLinkDomainsResponse\x12=\n" +
 	"\adomains\x18\x01 \x03(\v2#.services.datahub.v1.FeedLinkDomainR\adomains\"\x18\n" +
 	"\x16ListRSSFeedURLsRequest\"W\n" +
@@ -19116,7 +19240,7 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\x1aNOTIFICATION_STATE_SENDING\x10\x02\x12\x1b\n" +
 	"\x17NOTIFICATION_STATE_SENT\x10\x03\x12\x1b\n" +
 	"\x17NOTIFICATION_STATE_DEAD\x10\x04\x12\x1e\n" +
-	"\x1aNOTIFICATION_STATE_EXPIRED\x10\x052\xa3\x84\x01\n" +
+	"\x1aNOTIFICATION_STATE_EXPIRED\x10\x052\x9d\x85\x01\n" +
 	"\x0eDataHubService\x12{\n" +
 	"\x14ListArticlesWithTags\x120.services.datahub.v1.ListArticlesWithTagsRequest\x1a1.services.datahub.v1.ListArticlesWithTagsResponse\x12\x90\x01\n" +
 	"\x1bListArticlesWithTagsForward\x127.services.datahub.v1.ListArticlesWithTagsForwardRequest\x1a8.services.datahub.v1.ListArticlesWithTagsForwardResponse\x12x\n" +
@@ -19164,7 +19288,8 @@ const file_services_datahub_v1_datahub_proto_rawDesc = "" +
 	"\x19GetScrapingDomainByDomain\x125.services.datahub.v1.GetScrapingDomainByDomainRequest\x1a6.services.datahub.v1.GetScrapingDomainByDomainResponse\x12~\n" +
 	"\x15GetScrapingDomainByID\x121.services.datahub.v1.GetScrapingDomainByIDRequest\x1a2.services.datahub.v1.GetScrapingDomainByIDResponse\x12u\n" +
 	"\x12SaveScrapingDomain\x12..services.datahub.v1.SaveScrapingDomainRequest\x1a/.services.datahub.v1.SaveScrapingDomainResponse\x12x\n" +
-	"\x13ListScrapingDomains\x12/.services.datahub.v1.ListScrapingDomainsRequest\x1a0.services.datahub.v1.ListScrapingDomainsResponse\x12\x8d\x01\n" +
+	"\x13ListScrapingDomains\x12/.services.datahub.v1.ListScrapingDomainsRequest\x1a0.services.datahub.v1.ListScrapingDomainsResponse\x12x\n" +
+	"\x13ListAIMaterialHosts\x12/.services.datahub.v1.ListAIMaterialHostsRequest\x1a0.services.datahub.v1.ListAIMaterialHostsResponse\x12\x8d\x01\n" +
 	"\x1aUpdateScrapingDomainPolicy\x126.services.datahub.v1.UpdateScrapingDomainPolicyRequest\x1a7.services.datahub.v1.UpdateScrapingDomainPolicyResponse\x12u\n" +
 	"\x12SaveDeclinedDomain\x12..services.datahub.v1.SaveDeclinedDomainRequest\x1a/.services.datahub.v1.SaveDeclinedDomainResponse\x12o\n" +
 	"\x10IsDomainDeclined\x12,.services.datahub.v1.IsDomainDeclinedRequest\x1a-.services.datahub.v1.IsDomainDeclinedResponse\x12\xa2\x01\n" +
@@ -19268,7 +19393,7 @@ func file_services_datahub_v1_datahub_proto_rawDescGZIP() []byte {
 }
 
 var file_services_datahub_v1_datahub_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_services_datahub_v1_datahub_proto_msgTypes = make([]protoimpl.MessageInfo, 324)
+var file_services_datahub_v1_datahub_proto_msgTypes = make([]protoimpl.MessageInfo, 326)
 var file_services_datahub_v1_datahub_proto_goTypes = []any{
 	(SummaryVersioning)(0),                            // 0: services.datahub.v1.SummaryVersioning
 	(OutboxEventStatus)(0),                            // 1: services.datahub.v1.OutboxEventStatus
@@ -19389,388 +19514,390 @@ var file_services_datahub_v1_datahub_proto_goTypes = []any{
 	(*SaveScrapingDomainResponse)(nil),                // 116: services.datahub.v1.SaveScrapingDomainResponse
 	(*ListScrapingDomainsRequest)(nil),                // 117: services.datahub.v1.ListScrapingDomainsRequest
 	(*ListScrapingDomainsResponse)(nil),               // 118: services.datahub.v1.ListScrapingDomainsResponse
-	(*ScrapingPolicyUpdate)(nil),                      // 119: services.datahub.v1.ScrapingPolicyUpdate
-	(*UpdateScrapingDomainPolicyRequest)(nil),         // 120: services.datahub.v1.UpdateScrapingDomainPolicyRequest
-	(*UpdateScrapingDomainPolicyResponse)(nil),        // 121: services.datahub.v1.UpdateScrapingDomainPolicyResponse
-	(*SaveDeclinedDomainRequest)(nil),                 // 122: services.datahub.v1.SaveDeclinedDomainRequest
-	(*SaveDeclinedDomainResponse)(nil),                // 123: services.datahub.v1.SaveDeclinedDomainResponse
-	(*IsDomainDeclinedRequest)(nil),                   // 124: services.datahub.v1.IsDomainDeclinedRequest
-	(*IsDomainDeclinedResponse)(nil),                  // 125: services.datahub.v1.IsDomainDeclinedResponse
-	(*ListSubscribedUserIDsByFeedLinkIDRequest)(nil),  // 126: services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDRequest
-	(*ListSubscribedUserIDsByFeedLinkIDResponse)(nil), // 127: services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDResponse
-	(*CheckArticleExistsByURLForUserRequest)(nil),     // 128: services.datahub.v1.CheckArticleExistsByURLForUserRequest
-	(*CheckArticleExistsByURLForUserResponse)(nil),    // 129: services.datahub.v1.CheckArticleExistsByURLForUserResponse
-	(*ArchiveArticleRequest)(nil),                     // 130: services.datahub.v1.ArchiveArticleRequest
-	(*ArchiveArticleResponse)(nil),                    // 131: services.datahub.v1.ArchiveArticleResponse
-	(*SaveArticleHeadRequest)(nil),                    // 132: services.datahub.v1.SaveArticleHeadRequest
-	(*SaveArticleHeadResponse)(nil),                   // 133: services.datahub.v1.SaveArticleHeadResponse
-	(*ArticleContent)(nil),                            // 134: services.datahub.v1.ArticleContent
-	(*UserArticle)(nil),                               // 135: services.datahub.v1.UserArticle
-	(*GetArticleByURLRequest)(nil),                    // 136: services.datahub.v1.GetArticleByURLRequest
-	(*GetArticleByURLResponse)(nil),                   // 137: services.datahub.v1.GetArticleByURLResponse
-	(*BatchGetArticlesByURLsRequest)(nil),             // 138: services.datahub.v1.BatchGetArticlesByURLsRequest
-	(*BatchGetArticlesByURLsResponse)(nil),            // 139: services.datahub.v1.BatchGetArticlesByURLsResponse
-	(*GetArticleContentByIDRequest)(nil),              // 140: services.datahub.v1.GetArticleContentByIDRequest
-	(*GetArticleContentByIDResponse)(nil),             // 141: services.datahub.v1.GetArticleContentByIDResponse
-	(*ListArticlesCursorRequest)(nil),                 // 142: services.datahub.v1.ListArticlesCursorRequest
-	(*ListArticlesCursorResponse)(nil),                // 143: services.datahub.v1.ListArticlesCursorResponse
-	(*ListArticleIDsCursorRequest)(nil),               // 144: services.datahub.v1.ListArticleIDsCursorRequest
-	(*ListArticleIDsCursorResponse)(nil),              // 145: services.datahub.v1.ListArticleIDsCursorResponse
-	(*BatchGetArticlesByIDsRequest)(nil),              // 146: services.datahub.v1.BatchGetArticlesByIDsRequest
-	(*BatchGetArticlesByIDsResponse)(nil),             // 147: services.datahub.v1.BatchGetArticlesByIDsResponse
-	(*GetLatestArticleByFeedIDRequest)(nil),           // 148: services.datahub.v1.GetLatestArticleByFeedIDRequest
-	(*GetLatestArticleByFeedIDResponse)(nil),          // 149: services.datahub.v1.GetLatestArticleByFeedIDResponse
-	(*LookupArticleURLRequest)(nil),                   // 150: services.datahub.v1.LookupArticleURLRequest
-	(*LookupArticleURLResponse)(nil),                  // 151: services.datahub.v1.LookupArticleURLResponse
-	(*BackfillArticle)(nil),                           // 152: services.datahub.v1.BackfillArticle
-	(*CountBackfillArticlesRequest)(nil),              // 153: services.datahub.v1.CountBackfillArticlesRequest
-	(*CountBackfillArticlesResponse)(nil),             // 154: services.datahub.v1.CountBackfillArticlesResponse
-	(*ListBackfillArticlesRequest)(nil),               // 155: services.datahub.v1.ListBackfillArticlesRequest
-	(*ListBackfillArticlesResponse)(nil),              // 156: services.datahub.v1.ListBackfillArticlesResponse
-	(*BackfillSummaryTitle)(nil),                      // 157: services.datahub.v1.BackfillSummaryTitle
-	(*CountBackfillSummaryTitlesRequest)(nil),         // 158: services.datahub.v1.CountBackfillSummaryTitlesRequest
-	(*CountBackfillSummaryTitlesResponse)(nil),        // 159: services.datahub.v1.CountBackfillSummaryTitlesResponse
-	(*ListBackfillSummaryTitlesRequest)(nil),          // 160: services.datahub.v1.ListBackfillSummaryTitlesRequest
-	(*ListBackfillSummaryTitlesResponse)(nil),         // 161: services.datahub.v1.ListBackfillSummaryTitlesResponse
-	(*FeedLink)(nil),                                  // 162: services.datahub.v1.FeedLink
-	(*FeedLinkAvailability)(nil),                      // 163: services.datahub.v1.FeedLinkAvailability
-	(*FeedLinkWithHealth)(nil),                        // 164: services.datahub.v1.FeedLinkWithHealth
-	(*FeedLinkDomain)(nil),                            // 165: services.datahub.v1.FeedLinkDomain
-	(*FeedLinkExportEntry)(nil),                       // 166: services.datahub.v1.FeedLinkExportEntry
-	(*Feed)(nil),                                      // 167: services.datahub.v1.Feed
-	(*FeedRegistration)(nil),                          // 168: services.datahub.v1.FeedRegistration
-	(*FeedRegistrationResult)(nil),                    // 169: services.datahub.v1.FeedRegistrationResult
-	(*FeedSummary)(nil),                               // 170: services.datahub.v1.FeedSummary
-	(*FeedAndArticle)(nil),                            // 171: services.datahub.v1.FeedAndArticle
-	(*InoreaderSummary)(nil),                          // 172: services.datahub.v1.InoreaderSummary
-	(*RegisterFeedLinkRequest)(nil),                   // 173: services.datahub.v1.RegisterFeedLinkRequest
-	(*RegisterFeedLinkResponse)(nil),                  // 174: services.datahub.v1.RegisterFeedLinkResponse
-	(*BulkRegisterFeedLinksRequest)(nil),              // 175: services.datahub.v1.BulkRegisterFeedLinksRequest
-	(*BulkRegisterFeedLinksResponse)(nil),             // 176: services.datahub.v1.BulkRegisterFeedLinksResponse
-	(*ListFeedLinksRequest)(nil),                      // 177: services.datahub.v1.ListFeedLinksRequest
-	(*ListFeedLinksResponse)(nil),                     // 178: services.datahub.v1.ListFeedLinksResponse
-	(*ListFeedLinksWithHealthRequest)(nil),            // 179: services.datahub.v1.ListFeedLinksWithHealthRequest
-	(*ListFeedLinksWithHealthResponse)(nil),           // 180: services.datahub.v1.ListFeedLinksWithHealthResponse
-	(*DeleteFeedLinkRequest)(nil),                     // 181: services.datahub.v1.DeleteFeedLinkRequest
-	(*DeleteFeedLinkResponse)(nil),                    // 182: services.datahub.v1.DeleteFeedLinkResponse
-	(*ResolveFeedLinkIDByURLRequest)(nil),             // 183: services.datahub.v1.ResolveFeedLinkIDByURLRequest
-	(*ResolveFeedLinkIDByURLResponse)(nil),            // 184: services.datahub.v1.ResolveFeedLinkIDByURLResponse
-	(*ListFeedLinkDomainsRequest)(nil),                // 185: services.datahub.v1.ListFeedLinkDomainsRequest
-	(*ListFeedLinkDomainsResponse)(nil),               // 186: services.datahub.v1.ListFeedLinkDomainsResponse
-	(*ListRSSFeedURLsRequest)(nil),                    // 187: services.datahub.v1.ListRSSFeedURLsRequest
-	(*ListRSSFeedURLsResponse)(nil),                   // 188: services.datahub.v1.ListRSSFeedURLsResponse
-	(*ListFeedLinksForExportRequest)(nil),             // 189: services.datahub.v1.ListFeedLinksForExportRequest
-	(*ListFeedLinksForExportResponse)(nil),            // 190: services.datahub.v1.ListFeedLinksForExportResponse
-	(*RecordFeedLinkFailureRequest)(nil),              // 191: services.datahub.v1.RecordFeedLinkFailureRequest
-	(*RecordFeedLinkFailureResponse)(nil),             // 192: services.datahub.v1.RecordFeedLinkFailureResponse
-	(*ResetFeedLinkFailuresRequest)(nil),              // 193: services.datahub.v1.ResetFeedLinkFailuresRequest
-	(*ResetFeedLinkFailuresResponse)(nil),             // 194: services.datahub.v1.ResetFeedLinkFailuresResponse
-	(*RegisterFeedsRequest)(nil),                      // 195: services.datahub.v1.RegisterFeedsRequest
-	(*RegisterFeedsResponse)(nil),                     // 196: services.datahub.v1.RegisterFeedsResponse
-	(*ListFeedsCursorRequest)(nil),                    // 197: services.datahub.v1.ListFeedsCursorRequest
-	(*ListFeedsCursorResponse)(nil),                   // 198: services.datahub.v1.ListFeedsCursorResponse
-	(*ListFeedsPageRequest)(nil),                      // 199: services.datahub.v1.ListFeedsPageRequest
-	(*ListFeedsPageResponse)(nil),                     // 200: services.datahub.v1.ListFeedsPageResponse
-	(*ListFeedsLimitRequest)(nil),                     // 201: services.datahub.v1.ListFeedsLimitRequest
-	(*ListFeedsLimitResponse)(nil),                    // 202: services.datahub.v1.ListFeedsLimitResponse
-	(*GetSingleFeedRequest)(nil),                      // 203: services.datahub.v1.GetSingleFeedRequest
-	(*GetSingleFeedResponse)(nil),                     // 204: services.datahub.v1.GetSingleFeedResponse
-	(*ListFeedsByFeedLinkIDRequest)(nil),              // 205: services.datahub.v1.ListFeedsByFeedLinkIDRequest
-	(*ListFeedsByFeedLinkIDResponse)(nil),             // 206: services.datahub.v1.ListFeedsByFeedLinkIDResponse
-	(*GetFeedSummaryRequest)(nil),                     // 207: services.datahub.v1.GetFeedSummaryRequest
-	(*GetFeedSummaryResponse)(nil),                    // 208: services.datahub.v1.GetFeedSummaryResponse
-	(*GetArticleSummaryByArticleIDRequest)(nil),       // 209: services.datahub.v1.GetArticleSummaryByArticleIDRequest
-	(*GetArticleSummaryByArticleIDResponse)(nil),      // 210: services.datahub.v1.GetArticleSummaryByArticleIDResponse
-	(*SearchFeedsByTitleRequest)(nil),                 // 211: services.datahub.v1.SearchFeedsByTitleRequest
-	(*SearchFeedsByTitleResponse)(nil),                // 212: services.datahub.v1.SearchFeedsByTitleResponse
-	(*GetRandomFeedRequest)(nil),                      // 213: services.datahub.v1.GetRandomFeedRequest
-	(*GetRandomFeedResponse)(nil),                     // 214: services.datahub.v1.GetRandomFeedResponse
-	(*GetFeedURLsByArticleIDsRequest)(nil),            // 215: services.datahub.v1.GetFeedURLsByArticleIDsRequest
-	(*GetFeedURLsByArticleIDsResponse)(nil),           // 216: services.datahub.v1.GetFeedURLsByArticleIDsResponse
-	(*BatchGetFeedTitlesByIDsRequest)(nil),            // 217: services.datahub.v1.BatchGetFeedTitlesByIDsRequest
-	(*BatchGetFeedTitlesByIDsResponse)(nil),           // 218: services.datahub.v1.BatchGetFeedTitlesByIDsResponse
-	(*GetInoreaderSummariesByURLsRequest)(nil),        // 219: services.datahub.v1.GetInoreaderSummariesByURLsRequest
-	(*GetInoreaderSummariesByURLsResponse)(nil),       // 220: services.datahub.v1.GetInoreaderSummariesByURLsResponse
-	(*FeedSubscription)(nil),                          // 221: services.datahub.v1.FeedSubscription
-	(*MarkFeedReadRequest)(nil),                       // 222: services.datahub.v1.MarkFeedReadRequest
-	(*MarkFeedReadResponse)(nil),                      // 223: services.datahub.v1.MarkFeedReadResponse
-	(*MarkArticleReadRequest)(nil),                    // 224: services.datahub.v1.MarkArticleReadRequest
-	(*MarkArticleReadResponse)(nil),                   // 225: services.datahub.v1.MarkArticleReadResponse
-	(*GetReadFeedIDsRequest)(nil),                     // 226: services.datahub.v1.GetReadFeedIDsRequest
-	(*GetReadFeedIDsResponse)(nil),                    // 227: services.datahub.v1.GetReadFeedIDsResponse
-	(*GetAllReadFeedIDsRequest)(nil),                  // 228: services.datahub.v1.GetAllReadFeedIDsRequest
-	(*GetAllReadFeedIDsResponse)(nil),                 // 229: services.datahub.v1.GetAllReadFeedIDsResponse
-	(*GetUserSubscribedFeedLinkIDsRequest)(nil),       // 230: services.datahub.v1.GetUserSubscribedFeedLinkIDsRequest
-	(*GetUserSubscribedFeedLinkIDsResponse)(nil),      // 231: services.datahub.v1.GetUserSubscribedFeedLinkIDsResponse
-	(*ListSubscriptionsRequest)(nil),                  // 232: services.datahub.v1.ListSubscriptionsRequest
-	(*ListSubscriptionsResponse)(nil),                 // 233: services.datahub.v1.ListSubscriptionsResponse
-	(*SubscribeRequest)(nil),                          // 234: services.datahub.v1.SubscribeRequest
-	(*SubscribeResponse)(nil),                         // 235: services.datahub.v1.SubscribeResponse
-	(*UnsubscribeRequest)(nil),                        // 236: services.datahub.v1.UnsubscribeRequest
-	(*UnsubscribeResponse)(nil),                       // 237: services.datahub.v1.UnsubscribeResponse
-	(*SetSubscriptionDailyCapRequest)(nil),            // 238: services.datahub.v1.SetSubscriptionDailyCapRequest
-	(*SetSubscriptionDailyCapResponse)(nil),           // 239: services.datahub.v1.SetSubscriptionDailyCapResponse
-	(*FeedInflowCount)(nil),                           // 240: services.datahub.v1.FeedInflowCount
-	(*GetFeedInflowByUserRequest)(nil),                // 241: services.datahub.v1.GetFeedInflowByUserRequest
-	(*GetFeedInflowByUserResponse)(nil),               // 242: services.datahub.v1.GetFeedInflowByUserResponse
-	(*BatchGetFeedLinkIDsByArticleIDsRequest)(nil),    // 243: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsRequest
-	(*BatchGetFeedLinkIDsByArticleIDsResponse)(nil),   // 244: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse
-	(*AddFavoriteFeedRequest)(nil),                    // 245: services.datahub.v1.AddFavoriteFeedRequest
-	(*AddFavoriteFeedResponse)(nil),                   // 246: services.datahub.v1.AddFavoriteFeedResponse
-	(*RemoveFavoriteFeedRequest)(nil),                 // 247: services.datahub.v1.RemoveFavoriteFeedRequest
-	(*RemoveFavoriteFeedResponse)(nil),                // 248: services.datahub.v1.RemoveFavoriteFeedResponse
-	(*FeedTag)(nil),                                   // 249: services.datahub.v1.FeedTag
-	(*GetArticleTagsRequest)(nil),                     // 250: services.datahub.v1.GetArticleTagsRequest
-	(*GetArticleTagsResponse)(nil),                    // 251: services.datahub.v1.GetArticleTagsResponse
-	(*GetFeedTagsRequest)(nil),                        // 252: services.datahub.v1.GetFeedTagsRequest
-	(*GetFeedTagsResponse)(nil),                       // 253: services.datahub.v1.GetFeedTagsResponse
-	(*TagCooccurrence)(nil),                           // 254: services.datahub.v1.TagCooccurrence
-	(*GetTagCooccurrencesRequest)(nil),                // 255: services.datahub.v1.GetTagCooccurrencesRequest
-	(*GetTagCooccurrencesResponse)(nil),               // 256: services.datahub.v1.GetTagCooccurrencesResponse
-	(*TagPrefixHit)(nil),                              // 257: services.datahub.v1.TagPrefixHit
-	(*SearchTagsByPrefixRequest)(nil),                 // 258: services.datahub.v1.SearchTagsByPrefixRequest
-	(*SearchTagsByPrefixResponse)(nil),                // 259: services.datahub.v1.SearchTagsByPrefixResponse
-	(*TagArticleCount)(nil),                           // 260: services.datahub.v1.TagArticleCount
-	(*GetTagArticleCountsRequest)(nil),                // 261: services.datahub.v1.GetTagArticleCountsRequest
-	(*GetTagArticleCountsResponse)(nil),               // 262: services.datahub.v1.GetTagArticleCountsResponse
-	(*TagTrailArticle)(nil),                           // 263: services.datahub.v1.TagTrailArticle
-	(*ListArticlesByTagIDRequest)(nil),                // 264: services.datahub.v1.ListArticlesByTagIDRequest
-	(*ListArticlesByTagIDResponse)(nil),               // 265: services.datahub.v1.ListArticlesByTagIDResponse
-	(*ListArticlesByTagNameRequest)(nil),              // 266: services.datahub.v1.ListArticlesByTagNameRequest
-	(*ListArticlesByTagNameResponse)(nil),             // 267: services.datahub.v1.ListArticlesByTagNameResponse
-	(*GetArticleTitleAndLinkRequest)(nil),             // 268: services.datahub.v1.GetArticleTitleAndLinkRequest
-	(*GetArticleTitleAndLinkResponse)(nil),            // 269: services.datahub.v1.GetArticleTitleAndLinkResponse
-	(*SummaryVersion)(nil),                            // 270: services.datahub.v1.SummaryVersion
-	(*CreateSummaryVersionRequest)(nil),               // 271: services.datahub.v1.CreateSummaryVersionRequest
-	(*CreateSummaryVersionResponse)(nil),              // 272: services.datahub.v1.CreateSummaryVersionResponse
-	(*MarkSummaryVersionSupersededRequest)(nil),       // 273: services.datahub.v1.MarkSummaryVersionSupersededRequest
-	(*MarkSummaryVersionSupersededResponse)(nil),      // 274: services.datahub.v1.MarkSummaryVersionSupersededResponse
-	(*GetSummaryVersionByIDRequest)(nil),              // 275: services.datahub.v1.GetSummaryVersionByIDRequest
-	(*GetSummaryVersionByIDResponse)(nil),             // 276: services.datahub.v1.GetSummaryVersionByIDResponse
-	(*GetLatestSummaryVersionRequest)(nil),            // 277: services.datahub.v1.GetLatestSummaryVersionRequest
-	(*GetLatestSummaryVersionResponse)(nil),           // 278: services.datahub.v1.GetLatestSummaryVersionResponse
-	(*TagSetVersion)(nil),                             // 279: services.datahub.v1.TagSetVersion
-	(*CreateTagSetVersionRequest)(nil),                // 280: services.datahub.v1.CreateTagSetVersionRequest
-	(*CreateTagSetVersionResponse)(nil),               // 281: services.datahub.v1.CreateTagSetVersionResponse
-	(*MarkTagSetVersionSupersededRequest)(nil),        // 282: services.datahub.v1.MarkTagSetVersionSupersededRequest
-	(*MarkTagSetVersionSupersededResponse)(nil),       // 283: services.datahub.v1.MarkTagSetVersionSupersededResponse
-	(*GetTagSetVersionByIDRequest)(nil),               // 284: services.datahub.v1.GetTagSetVersionByIDRequest
-	(*GetTagSetVersionByIDResponse)(nil),              // 285: services.datahub.v1.GetTagSetVersionByIDResponse
-	(*GetFeedAmountRequest)(nil),                      // 286: services.datahub.v1.GetFeedAmountRequest
-	(*GetFeedAmountResponse)(nil),                     // 287: services.datahub.v1.GetFeedAmountResponse
-	(*GetTotalArticlesCountRequest)(nil),              // 288: services.datahub.v1.GetTotalArticlesCountRequest
-	(*GetTotalArticlesCountResponse)(nil),             // 289: services.datahub.v1.GetTotalArticlesCountResponse
-	(*GetSummarizedArticlesCountRequest)(nil),         // 290: services.datahub.v1.GetSummarizedArticlesCountRequest
-	(*GetSummarizedArticlesCountResponse)(nil),        // 291: services.datahub.v1.GetSummarizedArticlesCountResponse
-	(*GetUnsummarizedArticlesCountRequest)(nil),       // 292: services.datahub.v1.GetUnsummarizedArticlesCountRequest
-	(*GetUnsummarizedArticlesCountResponse)(nil),      // 293: services.datahub.v1.GetUnsummarizedArticlesCountResponse
-	(*GetTodayUnreadArticlesCountRequest)(nil),        // 294: services.datahub.v1.GetTodayUnreadArticlesCountRequest
-	(*GetTodayUnreadArticlesCountResponse)(nil),       // 295: services.datahub.v1.GetTodayUnreadArticlesCountResponse
-	(*TrendDataPoint)(nil),                            // 296: services.datahub.v1.TrendDataPoint
-	(*GetTrendStatsRequest)(nil),                      // 297: services.datahub.v1.GetTrendStatsRequest
-	(*GetTrendStatsResponse)(nil),                     // 298: services.datahub.v1.GetTrendStatsResponse
-	(*ListUserFeedIDsRequest)(nil),                    // 299: services.datahub.v1.ListUserFeedIDsRequest
-	(*ListUserFeedIDsResponse)(nil),                   // 300: services.datahub.v1.ListUserFeedIDsResponse
-	(*NotificationPreferences)(nil),                   // 301: services.datahub.v1.NotificationPreferences
-	(*PushSubscription)(nil),                          // 302: services.datahub.v1.PushSubscription
-	(*UpsertPushSubscriptionRequest)(nil),             // 303: services.datahub.v1.UpsertPushSubscriptionRequest
-	(*UpsertPushSubscriptionResponse)(nil),            // 304: services.datahub.v1.UpsertPushSubscriptionResponse
-	(*GetPushSubscriptionRequest)(nil),                // 305: services.datahub.v1.GetPushSubscriptionRequest
-	(*GetPushSubscriptionResponse)(nil),               // 306: services.datahub.v1.GetPushSubscriptionResponse
-	(*UpdatePushSubscriptionPreferencesRequest)(nil),  // 307: services.datahub.v1.UpdatePushSubscriptionPreferencesRequest
-	(*UpdatePushSubscriptionPreferencesResponse)(nil), // 308: services.datahub.v1.UpdatePushSubscriptionPreferencesResponse
-	(*DeletePushSubscriptionRequest)(nil),             // 309: services.datahub.v1.DeletePushSubscriptionRequest
-	(*DeletePushSubscriptionResponse)(nil),            // 310: services.datahub.v1.DeletePushSubscriptionResponse
-	(*ListPushSubscriptionsForUserRequest)(nil),       // 311: services.datahub.v1.ListPushSubscriptionsForUserRequest
-	(*ListPushSubscriptionsForUserResponse)(nil),      // 312: services.datahub.v1.ListPushSubscriptionsForUserResponse
-	(*PushDelivery)(nil),                              // 313: services.datahub.v1.PushDelivery
-	(*EnqueueNotificationRequest)(nil),                // 314: services.datahub.v1.EnqueueNotificationRequest
-	(*EnqueueNotificationResponse)(nil),               // 315: services.datahub.v1.EnqueueNotificationResponse
-	(*ClaimNotificationBatchRequest)(nil),             // 316: services.datahub.v1.ClaimNotificationBatchRequest
-	(*ClaimNotificationBatchResponse)(nil),            // 317: services.datahub.v1.ClaimNotificationBatchResponse
-	(*MarkNotificationSentRequest)(nil),               // 318: services.datahub.v1.MarkNotificationSentRequest
-	(*MarkNotificationSentResponse)(nil),              // 319: services.datahub.v1.MarkNotificationSentResponse
-	(*ReleaseNotificationRequest)(nil),                // 320: services.datahub.v1.ReleaseNotificationRequest
-	(*ReleaseNotificationResponse)(nil),               // 321: services.datahub.v1.ReleaseNotificationResponse
-	(*MarkNotificationDeadRequest)(nil),               // 322: services.datahub.v1.MarkNotificationDeadRequest
-	(*MarkNotificationDeadResponse)(nil),              // 323: services.datahub.v1.MarkNotificationDeadResponse
-	(*GetNotificationBacklogAgeRequest)(nil),          // 324: services.datahub.v1.GetNotificationBacklogAgeRequest
-	(*GetNotificationBacklogAgeResponse)(nil),         // 325: services.datahub.v1.GetNotificationBacklogAgeResponse
-	nil,                           // 326: services.datahub.v1.BatchGetOgImageURLsResponse.OgImageUrlsEntry
-	nil,                           // 327: services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry
-	nil,                           // 328: services.datahub.v1.BatchGetFeedTitlesByIDsResponse.TitlesEntry
-	nil,                           // 329: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.FeedLinkIdsEntry
-	(*timestamppb.Timestamp)(nil), // 330: google.protobuf.Timestamp
+	(*ListAIMaterialHostsRequest)(nil),                // 119: services.datahub.v1.ListAIMaterialHostsRequest
+	(*ListAIMaterialHostsResponse)(nil),               // 120: services.datahub.v1.ListAIMaterialHostsResponse
+	(*ScrapingPolicyUpdate)(nil),                      // 121: services.datahub.v1.ScrapingPolicyUpdate
+	(*UpdateScrapingDomainPolicyRequest)(nil),         // 122: services.datahub.v1.UpdateScrapingDomainPolicyRequest
+	(*UpdateScrapingDomainPolicyResponse)(nil),        // 123: services.datahub.v1.UpdateScrapingDomainPolicyResponse
+	(*SaveDeclinedDomainRequest)(nil),                 // 124: services.datahub.v1.SaveDeclinedDomainRequest
+	(*SaveDeclinedDomainResponse)(nil),                // 125: services.datahub.v1.SaveDeclinedDomainResponse
+	(*IsDomainDeclinedRequest)(nil),                   // 126: services.datahub.v1.IsDomainDeclinedRequest
+	(*IsDomainDeclinedResponse)(nil),                  // 127: services.datahub.v1.IsDomainDeclinedResponse
+	(*ListSubscribedUserIDsByFeedLinkIDRequest)(nil),  // 128: services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDRequest
+	(*ListSubscribedUserIDsByFeedLinkIDResponse)(nil), // 129: services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDResponse
+	(*CheckArticleExistsByURLForUserRequest)(nil),     // 130: services.datahub.v1.CheckArticleExistsByURLForUserRequest
+	(*CheckArticleExistsByURLForUserResponse)(nil),    // 131: services.datahub.v1.CheckArticleExistsByURLForUserResponse
+	(*ArchiveArticleRequest)(nil),                     // 132: services.datahub.v1.ArchiveArticleRequest
+	(*ArchiveArticleResponse)(nil),                    // 133: services.datahub.v1.ArchiveArticleResponse
+	(*SaveArticleHeadRequest)(nil),                    // 134: services.datahub.v1.SaveArticleHeadRequest
+	(*SaveArticleHeadResponse)(nil),                   // 135: services.datahub.v1.SaveArticleHeadResponse
+	(*ArticleContent)(nil),                            // 136: services.datahub.v1.ArticleContent
+	(*UserArticle)(nil),                               // 137: services.datahub.v1.UserArticle
+	(*GetArticleByURLRequest)(nil),                    // 138: services.datahub.v1.GetArticleByURLRequest
+	(*GetArticleByURLResponse)(nil),                   // 139: services.datahub.v1.GetArticleByURLResponse
+	(*BatchGetArticlesByURLsRequest)(nil),             // 140: services.datahub.v1.BatchGetArticlesByURLsRequest
+	(*BatchGetArticlesByURLsResponse)(nil),            // 141: services.datahub.v1.BatchGetArticlesByURLsResponse
+	(*GetArticleContentByIDRequest)(nil),              // 142: services.datahub.v1.GetArticleContentByIDRequest
+	(*GetArticleContentByIDResponse)(nil),             // 143: services.datahub.v1.GetArticleContentByIDResponse
+	(*ListArticlesCursorRequest)(nil),                 // 144: services.datahub.v1.ListArticlesCursorRequest
+	(*ListArticlesCursorResponse)(nil),                // 145: services.datahub.v1.ListArticlesCursorResponse
+	(*ListArticleIDsCursorRequest)(nil),               // 146: services.datahub.v1.ListArticleIDsCursorRequest
+	(*ListArticleIDsCursorResponse)(nil),              // 147: services.datahub.v1.ListArticleIDsCursorResponse
+	(*BatchGetArticlesByIDsRequest)(nil),              // 148: services.datahub.v1.BatchGetArticlesByIDsRequest
+	(*BatchGetArticlesByIDsResponse)(nil),             // 149: services.datahub.v1.BatchGetArticlesByIDsResponse
+	(*GetLatestArticleByFeedIDRequest)(nil),           // 150: services.datahub.v1.GetLatestArticleByFeedIDRequest
+	(*GetLatestArticleByFeedIDResponse)(nil),          // 151: services.datahub.v1.GetLatestArticleByFeedIDResponse
+	(*LookupArticleURLRequest)(nil),                   // 152: services.datahub.v1.LookupArticleURLRequest
+	(*LookupArticleURLResponse)(nil),                  // 153: services.datahub.v1.LookupArticleURLResponse
+	(*BackfillArticle)(nil),                           // 154: services.datahub.v1.BackfillArticle
+	(*CountBackfillArticlesRequest)(nil),              // 155: services.datahub.v1.CountBackfillArticlesRequest
+	(*CountBackfillArticlesResponse)(nil),             // 156: services.datahub.v1.CountBackfillArticlesResponse
+	(*ListBackfillArticlesRequest)(nil),               // 157: services.datahub.v1.ListBackfillArticlesRequest
+	(*ListBackfillArticlesResponse)(nil),              // 158: services.datahub.v1.ListBackfillArticlesResponse
+	(*BackfillSummaryTitle)(nil),                      // 159: services.datahub.v1.BackfillSummaryTitle
+	(*CountBackfillSummaryTitlesRequest)(nil),         // 160: services.datahub.v1.CountBackfillSummaryTitlesRequest
+	(*CountBackfillSummaryTitlesResponse)(nil),        // 161: services.datahub.v1.CountBackfillSummaryTitlesResponse
+	(*ListBackfillSummaryTitlesRequest)(nil),          // 162: services.datahub.v1.ListBackfillSummaryTitlesRequest
+	(*ListBackfillSummaryTitlesResponse)(nil),         // 163: services.datahub.v1.ListBackfillSummaryTitlesResponse
+	(*FeedLink)(nil),                                  // 164: services.datahub.v1.FeedLink
+	(*FeedLinkAvailability)(nil),                      // 165: services.datahub.v1.FeedLinkAvailability
+	(*FeedLinkWithHealth)(nil),                        // 166: services.datahub.v1.FeedLinkWithHealth
+	(*FeedLinkDomain)(nil),                            // 167: services.datahub.v1.FeedLinkDomain
+	(*FeedLinkExportEntry)(nil),                       // 168: services.datahub.v1.FeedLinkExportEntry
+	(*Feed)(nil),                                      // 169: services.datahub.v1.Feed
+	(*FeedRegistration)(nil),                          // 170: services.datahub.v1.FeedRegistration
+	(*FeedRegistrationResult)(nil),                    // 171: services.datahub.v1.FeedRegistrationResult
+	(*FeedSummary)(nil),                               // 172: services.datahub.v1.FeedSummary
+	(*FeedAndArticle)(nil),                            // 173: services.datahub.v1.FeedAndArticle
+	(*InoreaderSummary)(nil),                          // 174: services.datahub.v1.InoreaderSummary
+	(*RegisterFeedLinkRequest)(nil),                   // 175: services.datahub.v1.RegisterFeedLinkRequest
+	(*RegisterFeedLinkResponse)(nil),                  // 176: services.datahub.v1.RegisterFeedLinkResponse
+	(*BulkRegisterFeedLinksRequest)(nil),              // 177: services.datahub.v1.BulkRegisterFeedLinksRequest
+	(*BulkRegisterFeedLinksResponse)(nil),             // 178: services.datahub.v1.BulkRegisterFeedLinksResponse
+	(*ListFeedLinksRequest)(nil),                      // 179: services.datahub.v1.ListFeedLinksRequest
+	(*ListFeedLinksResponse)(nil),                     // 180: services.datahub.v1.ListFeedLinksResponse
+	(*ListFeedLinksWithHealthRequest)(nil),            // 181: services.datahub.v1.ListFeedLinksWithHealthRequest
+	(*ListFeedLinksWithHealthResponse)(nil),           // 182: services.datahub.v1.ListFeedLinksWithHealthResponse
+	(*DeleteFeedLinkRequest)(nil),                     // 183: services.datahub.v1.DeleteFeedLinkRequest
+	(*DeleteFeedLinkResponse)(nil),                    // 184: services.datahub.v1.DeleteFeedLinkResponse
+	(*ResolveFeedLinkIDByURLRequest)(nil),             // 185: services.datahub.v1.ResolveFeedLinkIDByURLRequest
+	(*ResolveFeedLinkIDByURLResponse)(nil),            // 186: services.datahub.v1.ResolveFeedLinkIDByURLResponse
+	(*ListFeedLinkDomainsRequest)(nil),                // 187: services.datahub.v1.ListFeedLinkDomainsRequest
+	(*ListFeedLinkDomainsResponse)(nil),               // 188: services.datahub.v1.ListFeedLinkDomainsResponse
+	(*ListRSSFeedURLsRequest)(nil),                    // 189: services.datahub.v1.ListRSSFeedURLsRequest
+	(*ListRSSFeedURLsResponse)(nil),                   // 190: services.datahub.v1.ListRSSFeedURLsResponse
+	(*ListFeedLinksForExportRequest)(nil),             // 191: services.datahub.v1.ListFeedLinksForExportRequest
+	(*ListFeedLinksForExportResponse)(nil),            // 192: services.datahub.v1.ListFeedLinksForExportResponse
+	(*RecordFeedLinkFailureRequest)(nil),              // 193: services.datahub.v1.RecordFeedLinkFailureRequest
+	(*RecordFeedLinkFailureResponse)(nil),             // 194: services.datahub.v1.RecordFeedLinkFailureResponse
+	(*ResetFeedLinkFailuresRequest)(nil),              // 195: services.datahub.v1.ResetFeedLinkFailuresRequest
+	(*ResetFeedLinkFailuresResponse)(nil),             // 196: services.datahub.v1.ResetFeedLinkFailuresResponse
+	(*RegisterFeedsRequest)(nil),                      // 197: services.datahub.v1.RegisterFeedsRequest
+	(*RegisterFeedsResponse)(nil),                     // 198: services.datahub.v1.RegisterFeedsResponse
+	(*ListFeedsCursorRequest)(nil),                    // 199: services.datahub.v1.ListFeedsCursorRequest
+	(*ListFeedsCursorResponse)(nil),                   // 200: services.datahub.v1.ListFeedsCursorResponse
+	(*ListFeedsPageRequest)(nil),                      // 201: services.datahub.v1.ListFeedsPageRequest
+	(*ListFeedsPageResponse)(nil),                     // 202: services.datahub.v1.ListFeedsPageResponse
+	(*ListFeedsLimitRequest)(nil),                     // 203: services.datahub.v1.ListFeedsLimitRequest
+	(*ListFeedsLimitResponse)(nil),                    // 204: services.datahub.v1.ListFeedsLimitResponse
+	(*GetSingleFeedRequest)(nil),                      // 205: services.datahub.v1.GetSingleFeedRequest
+	(*GetSingleFeedResponse)(nil),                     // 206: services.datahub.v1.GetSingleFeedResponse
+	(*ListFeedsByFeedLinkIDRequest)(nil),              // 207: services.datahub.v1.ListFeedsByFeedLinkIDRequest
+	(*ListFeedsByFeedLinkIDResponse)(nil),             // 208: services.datahub.v1.ListFeedsByFeedLinkIDResponse
+	(*GetFeedSummaryRequest)(nil),                     // 209: services.datahub.v1.GetFeedSummaryRequest
+	(*GetFeedSummaryResponse)(nil),                    // 210: services.datahub.v1.GetFeedSummaryResponse
+	(*GetArticleSummaryByArticleIDRequest)(nil),       // 211: services.datahub.v1.GetArticleSummaryByArticleIDRequest
+	(*GetArticleSummaryByArticleIDResponse)(nil),      // 212: services.datahub.v1.GetArticleSummaryByArticleIDResponse
+	(*SearchFeedsByTitleRequest)(nil),                 // 213: services.datahub.v1.SearchFeedsByTitleRequest
+	(*SearchFeedsByTitleResponse)(nil),                // 214: services.datahub.v1.SearchFeedsByTitleResponse
+	(*GetRandomFeedRequest)(nil),                      // 215: services.datahub.v1.GetRandomFeedRequest
+	(*GetRandomFeedResponse)(nil),                     // 216: services.datahub.v1.GetRandomFeedResponse
+	(*GetFeedURLsByArticleIDsRequest)(nil),            // 217: services.datahub.v1.GetFeedURLsByArticleIDsRequest
+	(*GetFeedURLsByArticleIDsResponse)(nil),           // 218: services.datahub.v1.GetFeedURLsByArticleIDsResponse
+	(*BatchGetFeedTitlesByIDsRequest)(nil),            // 219: services.datahub.v1.BatchGetFeedTitlesByIDsRequest
+	(*BatchGetFeedTitlesByIDsResponse)(nil),           // 220: services.datahub.v1.BatchGetFeedTitlesByIDsResponse
+	(*GetInoreaderSummariesByURLsRequest)(nil),        // 221: services.datahub.v1.GetInoreaderSummariesByURLsRequest
+	(*GetInoreaderSummariesByURLsResponse)(nil),       // 222: services.datahub.v1.GetInoreaderSummariesByURLsResponse
+	(*FeedSubscription)(nil),                          // 223: services.datahub.v1.FeedSubscription
+	(*MarkFeedReadRequest)(nil),                       // 224: services.datahub.v1.MarkFeedReadRequest
+	(*MarkFeedReadResponse)(nil),                      // 225: services.datahub.v1.MarkFeedReadResponse
+	(*MarkArticleReadRequest)(nil),                    // 226: services.datahub.v1.MarkArticleReadRequest
+	(*MarkArticleReadResponse)(nil),                   // 227: services.datahub.v1.MarkArticleReadResponse
+	(*GetReadFeedIDsRequest)(nil),                     // 228: services.datahub.v1.GetReadFeedIDsRequest
+	(*GetReadFeedIDsResponse)(nil),                    // 229: services.datahub.v1.GetReadFeedIDsResponse
+	(*GetAllReadFeedIDsRequest)(nil),                  // 230: services.datahub.v1.GetAllReadFeedIDsRequest
+	(*GetAllReadFeedIDsResponse)(nil),                 // 231: services.datahub.v1.GetAllReadFeedIDsResponse
+	(*GetUserSubscribedFeedLinkIDsRequest)(nil),       // 232: services.datahub.v1.GetUserSubscribedFeedLinkIDsRequest
+	(*GetUserSubscribedFeedLinkIDsResponse)(nil),      // 233: services.datahub.v1.GetUserSubscribedFeedLinkIDsResponse
+	(*ListSubscriptionsRequest)(nil),                  // 234: services.datahub.v1.ListSubscriptionsRequest
+	(*ListSubscriptionsResponse)(nil),                 // 235: services.datahub.v1.ListSubscriptionsResponse
+	(*SubscribeRequest)(nil),                          // 236: services.datahub.v1.SubscribeRequest
+	(*SubscribeResponse)(nil),                         // 237: services.datahub.v1.SubscribeResponse
+	(*UnsubscribeRequest)(nil),                        // 238: services.datahub.v1.UnsubscribeRequest
+	(*UnsubscribeResponse)(nil),                       // 239: services.datahub.v1.UnsubscribeResponse
+	(*SetSubscriptionDailyCapRequest)(nil),            // 240: services.datahub.v1.SetSubscriptionDailyCapRequest
+	(*SetSubscriptionDailyCapResponse)(nil),           // 241: services.datahub.v1.SetSubscriptionDailyCapResponse
+	(*FeedInflowCount)(nil),                           // 242: services.datahub.v1.FeedInflowCount
+	(*GetFeedInflowByUserRequest)(nil),                // 243: services.datahub.v1.GetFeedInflowByUserRequest
+	(*GetFeedInflowByUserResponse)(nil),               // 244: services.datahub.v1.GetFeedInflowByUserResponse
+	(*BatchGetFeedLinkIDsByArticleIDsRequest)(nil),    // 245: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsRequest
+	(*BatchGetFeedLinkIDsByArticleIDsResponse)(nil),   // 246: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse
+	(*AddFavoriteFeedRequest)(nil),                    // 247: services.datahub.v1.AddFavoriteFeedRequest
+	(*AddFavoriteFeedResponse)(nil),                   // 248: services.datahub.v1.AddFavoriteFeedResponse
+	(*RemoveFavoriteFeedRequest)(nil),                 // 249: services.datahub.v1.RemoveFavoriteFeedRequest
+	(*RemoveFavoriteFeedResponse)(nil),                // 250: services.datahub.v1.RemoveFavoriteFeedResponse
+	(*FeedTag)(nil),                                   // 251: services.datahub.v1.FeedTag
+	(*GetArticleTagsRequest)(nil),                     // 252: services.datahub.v1.GetArticleTagsRequest
+	(*GetArticleTagsResponse)(nil),                    // 253: services.datahub.v1.GetArticleTagsResponse
+	(*GetFeedTagsRequest)(nil),                        // 254: services.datahub.v1.GetFeedTagsRequest
+	(*GetFeedTagsResponse)(nil),                       // 255: services.datahub.v1.GetFeedTagsResponse
+	(*TagCooccurrence)(nil),                           // 256: services.datahub.v1.TagCooccurrence
+	(*GetTagCooccurrencesRequest)(nil),                // 257: services.datahub.v1.GetTagCooccurrencesRequest
+	(*GetTagCooccurrencesResponse)(nil),               // 258: services.datahub.v1.GetTagCooccurrencesResponse
+	(*TagPrefixHit)(nil),                              // 259: services.datahub.v1.TagPrefixHit
+	(*SearchTagsByPrefixRequest)(nil),                 // 260: services.datahub.v1.SearchTagsByPrefixRequest
+	(*SearchTagsByPrefixResponse)(nil),                // 261: services.datahub.v1.SearchTagsByPrefixResponse
+	(*TagArticleCount)(nil),                           // 262: services.datahub.v1.TagArticleCount
+	(*GetTagArticleCountsRequest)(nil),                // 263: services.datahub.v1.GetTagArticleCountsRequest
+	(*GetTagArticleCountsResponse)(nil),               // 264: services.datahub.v1.GetTagArticleCountsResponse
+	(*TagTrailArticle)(nil),                           // 265: services.datahub.v1.TagTrailArticle
+	(*ListArticlesByTagIDRequest)(nil),                // 266: services.datahub.v1.ListArticlesByTagIDRequest
+	(*ListArticlesByTagIDResponse)(nil),               // 267: services.datahub.v1.ListArticlesByTagIDResponse
+	(*ListArticlesByTagNameRequest)(nil),              // 268: services.datahub.v1.ListArticlesByTagNameRequest
+	(*ListArticlesByTagNameResponse)(nil),             // 269: services.datahub.v1.ListArticlesByTagNameResponse
+	(*GetArticleTitleAndLinkRequest)(nil),             // 270: services.datahub.v1.GetArticleTitleAndLinkRequest
+	(*GetArticleTitleAndLinkResponse)(nil),            // 271: services.datahub.v1.GetArticleTitleAndLinkResponse
+	(*SummaryVersion)(nil),                            // 272: services.datahub.v1.SummaryVersion
+	(*CreateSummaryVersionRequest)(nil),               // 273: services.datahub.v1.CreateSummaryVersionRequest
+	(*CreateSummaryVersionResponse)(nil),              // 274: services.datahub.v1.CreateSummaryVersionResponse
+	(*MarkSummaryVersionSupersededRequest)(nil),       // 275: services.datahub.v1.MarkSummaryVersionSupersededRequest
+	(*MarkSummaryVersionSupersededResponse)(nil),      // 276: services.datahub.v1.MarkSummaryVersionSupersededResponse
+	(*GetSummaryVersionByIDRequest)(nil),              // 277: services.datahub.v1.GetSummaryVersionByIDRequest
+	(*GetSummaryVersionByIDResponse)(nil),             // 278: services.datahub.v1.GetSummaryVersionByIDResponse
+	(*GetLatestSummaryVersionRequest)(nil),            // 279: services.datahub.v1.GetLatestSummaryVersionRequest
+	(*GetLatestSummaryVersionResponse)(nil),           // 280: services.datahub.v1.GetLatestSummaryVersionResponse
+	(*TagSetVersion)(nil),                             // 281: services.datahub.v1.TagSetVersion
+	(*CreateTagSetVersionRequest)(nil),                // 282: services.datahub.v1.CreateTagSetVersionRequest
+	(*CreateTagSetVersionResponse)(nil),               // 283: services.datahub.v1.CreateTagSetVersionResponse
+	(*MarkTagSetVersionSupersededRequest)(nil),        // 284: services.datahub.v1.MarkTagSetVersionSupersededRequest
+	(*MarkTagSetVersionSupersededResponse)(nil),       // 285: services.datahub.v1.MarkTagSetVersionSupersededResponse
+	(*GetTagSetVersionByIDRequest)(nil),               // 286: services.datahub.v1.GetTagSetVersionByIDRequest
+	(*GetTagSetVersionByIDResponse)(nil),              // 287: services.datahub.v1.GetTagSetVersionByIDResponse
+	(*GetFeedAmountRequest)(nil),                      // 288: services.datahub.v1.GetFeedAmountRequest
+	(*GetFeedAmountResponse)(nil),                     // 289: services.datahub.v1.GetFeedAmountResponse
+	(*GetTotalArticlesCountRequest)(nil),              // 290: services.datahub.v1.GetTotalArticlesCountRequest
+	(*GetTotalArticlesCountResponse)(nil),             // 291: services.datahub.v1.GetTotalArticlesCountResponse
+	(*GetSummarizedArticlesCountRequest)(nil),         // 292: services.datahub.v1.GetSummarizedArticlesCountRequest
+	(*GetSummarizedArticlesCountResponse)(nil),        // 293: services.datahub.v1.GetSummarizedArticlesCountResponse
+	(*GetUnsummarizedArticlesCountRequest)(nil),       // 294: services.datahub.v1.GetUnsummarizedArticlesCountRequest
+	(*GetUnsummarizedArticlesCountResponse)(nil),      // 295: services.datahub.v1.GetUnsummarizedArticlesCountResponse
+	(*GetTodayUnreadArticlesCountRequest)(nil),        // 296: services.datahub.v1.GetTodayUnreadArticlesCountRequest
+	(*GetTodayUnreadArticlesCountResponse)(nil),       // 297: services.datahub.v1.GetTodayUnreadArticlesCountResponse
+	(*TrendDataPoint)(nil),                            // 298: services.datahub.v1.TrendDataPoint
+	(*GetTrendStatsRequest)(nil),                      // 299: services.datahub.v1.GetTrendStatsRequest
+	(*GetTrendStatsResponse)(nil),                     // 300: services.datahub.v1.GetTrendStatsResponse
+	(*ListUserFeedIDsRequest)(nil),                    // 301: services.datahub.v1.ListUserFeedIDsRequest
+	(*ListUserFeedIDsResponse)(nil),                   // 302: services.datahub.v1.ListUserFeedIDsResponse
+	(*NotificationPreferences)(nil),                   // 303: services.datahub.v1.NotificationPreferences
+	(*PushSubscription)(nil),                          // 304: services.datahub.v1.PushSubscription
+	(*UpsertPushSubscriptionRequest)(nil),             // 305: services.datahub.v1.UpsertPushSubscriptionRequest
+	(*UpsertPushSubscriptionResponse)(nil),            // 306: services.datahub.v1.UpsertPushSubscriptionResponse
+	(*GetPushSubscriptionRequest)(nil),                // 307: services.datahub.v1.GetPushSubscriptionRequest
+	(*GetPushSubscriptionResponse)(nil),               // 308: services.datahub.v1.GetPushSubscriptionResponse
+	(*UpdatePushSubscriptionPreferencesRequest)(nil),  // 309: services.datahub.v1.UpdatePushSubscriptionPreferencesRequest
+	(*UpdatePushSubscriptionPreferencesResponse)(nil), // 310: services.datahub.v1.UpdatePushSubscriptionPreferencesResponse
+	(*DeletePushSubscriptionRequest)(nil),             // 311: services.datahub.v1.DeletePushSubscriptionRequest
+	(*DeletePushSubscriptionResponse)(nil),            // 312: services.datahub.v1.DeletePushSubscriptionResponse
+	(*ListPushSubscriptionsForUserRequest)(nil),       // 313: services.datahub.v1.ListPushSubscriptionsForUserRequest
+	(*ListPushSubscriptionsForUserResponse)(nil),      // 314: services.datahub.v1.ListPushSubscriptionsForUserResponse
+	(*PushDelivery)(nil),                              // 315: services.datahub.v1.PushDelivery
+	(*EnqueueNotificationRequest)(nil),                // 316: services.datahub.v1.EnqueueNotificationRequest
+	(*EnqueueNotificationResponse)(nil),               // 317: services.datahub.v1.EnqueueNotificationResponse
+	(*ClaimNotificationBatchRequest)(nil),             // 318: services.datahub.v1.ClaimNotificationBatchRequest
+	(*ClaimNotificationBatchResponse)(nil),            // 319: services.datahub.v1.ClaimNotificationBatchResponse
+	(*MarkNotificationSentRequest)(nil),               // 320: services.datahub.v1.MarkNotificationSentRequest
+	(*MarkNotificationSentResponse)(nil),              // 321: services.datahub.v1.MarkNotificationSentResponse
+	(*ReleaseNotificationRequest)(nil),                // 322: services.datahub.v1.ReleaseNotificationRequest
+	(*ReleaseNotificationResponse)(nil),               // 323: services.datahub.v1.ReleaseNotificationResponse
+	(*MarkNotificationDeadRequest)(nil),               // 324: services.datahub.v1.MarkNotificationDeadRequest
+	(*MarkNotificationDeadResponse)(nil),              // 325: services.datahub.v1.MarkNotificationDeadResponse
+	(*GetNotificationBacklogAgeRequest)(nil),          // 326: services.datahub.v1.GetNotificationBacklogAgeRequest
+	(*GetNotificationBacklogAgeResponse)(nil),         // 327: services.datahub.v1.GetNotificationBacklogAgeResponse
+	nil,                           // 328: services.datahub.v1.BatchGetOgImageURLsResponse.OgImageUrlsEntry
+	nil,                           // 329: services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry
+	nil,                           // 330: services.datahub.v1.BatchGetFeedTitlesByIDsResponse.TitlesEntry
+	nil,                           // 331: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.FeedLinkIdsEntry
+	(*timestamppb.Timestamp)(nil), // 332: google.protobuf.Timestamp
 }
 var file_services_datahub_v1_datahub_proto_depIdxs = []int32{
-	330, // 0: services.datahub.v1.ArticleWithTags.created_at:type_name -> google.protobuf.Timestamp
-	330, // 1: services.datahub.v1.ArticleWithTags.published_at:type_name -> google.protobuf.Timestamp
-	330, // 2: services.datahub.v1.DeletedArticle.deleted_at:type_name -> google.protobuf.Timestamp
-	330, // 3: services.datahub.v1.ListArticlesWithTagsRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	332, // 0: services.datahub.v1.ArticleWithTags.created_at:type_name -> google.protobuf.Timestamp
+	332, // 1: services.datahub.v1.ArticleWithTags.published_at:type_name -> google.protobuf.Timestamp
+	332, // 2: services.datahub.v1.DeletedArticle.deleted_at:type_name -> google.protobuf.Timestamp
+	332, // 3: services.datahub.v1.ListArticlesWithTagsRequest.last_created_at:type_name -> google.protobuf.Timestamp
 	6,   // 4: services.datahub.v1.ListArticlesWithTagsResponse.articles:type_name -> services.datahub.v1.ArticleWithTags
-	330, // 5: services.datahub.v1.ListArticlesWithTagsResponse.next_created_at:type_name -> google.protobuf.Timestamp
-	330, // 6: services.datahub.v1.ListArticlesWithTagsForwardRequest.incremental_mark:type_name -> google.protobuf.Timestamp
-	330, // 7: services.datahub.v1.ListArticlesWithTagsForwardRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	332, // 5: services.datahub.v1.ListArticlesWithTagsResponse.next_created_at:type_name -> google.protobuf.Timestamp
+	332, // 6: services.datahub.v1.ListArticlesWithTagsForwardRequest.incremental_mark:type_name -> google.protobuf.Timestamp
+	332, // 7: services.datahub.v1.ListArticlesWithTagsForwardRequest.last_created_at:type_name -> google.protobuf.Timestamp
 	6,   // 8: services.datahub.v1.ListArticlesWithTagsForwardResponse.articles:type_name -> services.datahub.v1.ArticleWithTags
-	330, // 9: services.datahub.v1.ListArticlesWithTagsForwardResponse.next_created_at:type_name -> google.protobuf.Timestamp
-	330, // 10: services.datahub.v1.ListDeletedArticlesRequest.last_deleted_at:type_name -> google.protobuf.Timestamp
+	332, // 9: services.datahub.v1.ListArticlesWithTagsForwardResponse.next_created_at:type_name -> google.protobuf.Timestamp
+	332, // 10: services.datahub.v1.ListDeletedArticlesRequest.last_deleted_at:type_name -> google.protobuf.Timestamp
 	7,   // 11: services.datahub.v1.ListDeletedArticlesResponse.articles:type_name -> services.datahub.v1.DeletedArticle
-	330, // 12: services.datahub.v1.ListDeletedArticlesResponse.next_deleted_at:type_name -> google.protobuf.Timestamp
-	330, // 13: services.datahub.v1.GetLatestArticleTimestampResponse.latest_created_at:type_name -> google.protobuf.Timestamp
+	332, // 12: services.datahub.v1.ListDeletedArticlesResponse.next_deleted_at:type_name -> google.protobuf.Timestamp
+	332, // 13: services.datahub.v1.GetLatestArticleTimestampResponse.latest_created_at:type_name -> google.protobuf.Timestamp
 	6,   // 14: services.datahub.v1.GetArticleByIDResponse.article:type_name -> services.datahub.v1.ArticleWithTags
-	330, // 15: services.datahub.v1.CreateArticleRequest.published_at:type_name -> google.protobuf.Timestamp
+	332, // 15: services.datahub.v1.CreateArticleRequest.published_at:type_name -> google.protobuf.Timestamp
 	0,   // 16: services.datahub.v1.SaveArticleSummaryRequest.summary_versioning:type_name -> services.datahub.v1.SummaryVersioning
-	330, // 17: services.datahub.v1.GetArticleContentResponse.published_at:type_name -> google.protobuf.Timestamp
+	332, // 17: services.datahub.v1.GetArticleContentResponse.published_at:type_name -> google.protobuf.Timestamp
 	30,  // 18: services.datahub.v1.ListFeedURLsResponse.feeds:type_name -> services.datahub.v1.FeedURL
 	32,  // 19: services.datahub.v1.UpsertArticleTagsRequest.tags:type_name -> services.datahub.v1.TagItem
 	31,  // 20: services.datahub.v1.BatchUpsertArticleTagsRequest.items:type_name -> services.datahub.v1.UpsertArticleTagsRequest
-	330, // 21: services.datahub.v1.ListUntaggedArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	332, // 21: services.datahub.v1.ListUntaggedArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
 	6,   // 22: services.datahub.v1.ListUntaggedArticlesResponse.articles:type_name -> services.datahub.v1.ArticleWithTags
-	330, // 23: services.datahub.v1.ListUntaggedArticlesResponse.next_created_at:type_name -> google.protobuf.Timestamp
-	330, // 24: services.datahub.v1.ArticleTagEntry.updated_at:type_name -> google.protobuf.Timestamp
+	332, // 23: services.datahub.v1.ListUntaggedArticlesResponse.next_created_at:type_name -> google.protobuf.Timestamp
+	332, // 24: services.datahub.v1.ArticleTagEntry.updated_at:type_name -> google.protobuf.Timestamp
 	39,  // 25: services.datahub.v1.ArticleTagsEntry.tags:type_name -> services.datahub.v1.ArticleTagEntry
 	40,  // 26: services.datahub.v1.BatchGetTagsByArticleIDsResponse.items:type_name -> services.datahub.v1.ArticleTagsEntry
-	330, // 27: services.datahub.v1.ArticleWithSummaryItem.created_at:type_name -> google.protobuf.Timestamp
-	330, // 28: services.datahub.v1.FindArticlesWithSummariesRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	332, // 27: services.datahub.v1.ArticleWithSummaryItem.created_at:type_name -> google.protobuf.Timestamp
+	332, // 28: services.datahub.v1.FindArticlesWithSummariesRequest.last_created_at:type_name -> google.protobuf.Timestamp
 	46,  // 29: services.datahub.v1.FindArticlesWithSummariesResponse.articles:type_name -> services.datahub.v1.ArticleWithSummaryItem
-	330, // 30: services.datahub.v1.FindArticlesWithSummariesResponse.next_created_at:type_name -> google.protobuf.Timestamp
-	330, // 31: services.datahub.v1.UnsummarizedArticle.created_at:type_name -> google.protobuf.Timestamp
-	330, // 32: services.datahub.v1.ListUnsummarizedArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	332, // 30: services.datahub.v1.FindArticlesWithSummariesResponse.next_created_at:type_name -> google.protobuf.Timestamp
+	332, // 31: services.datahub.v1.UnsummarizedArticle.created_at:type_name -> google.protobuf.Timestamp
+	332, // 32: services.datahub.v1.ListUnsummarizedArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
 	49,  // 33: services.datahub.v1.ListUnsummarizedArticlesResponse.articles:type_name -> services.datahub.v1.UnsummarizedArticle
-	330, // 34: services.datahub.v1.ListUnsummarizedArticlesResponse.next_created_at:type_name -> google.protobuf.Timestamp
+	332, // 34: services.datahub.v1.ListUnsummarizedArticlesResponse.next_created_at:type_name -> google.protobuf.Timestamp
 	58,  // 35: services.datahub.v1.FetchTagCloudResponse.tags:type_name -> services.datahub.v1.TagCloudItem
 	61,  // 36: services.datahub.v1.FetchArticlesByTagResponse.articles:type_name -> services.datahub.v1.ArticleByTagItem
 	63,  // 37: services.datahub.v1.ListRecapArticlesResponse.range:type_name -> services.datahub.v1.RecapArticleRange
 	64,  // 38: services.datahub.v1.ListRecapArticlesResponse.articles:type_name -> services.datahub.v1.RecapArticleItem
-	167, // 39: services.datahub.v1.ListFeedsInWindowResponse.feeds:type_name -> services.datahub.v1.Feed
+	169, // 39: services.datahub.v1.ListFeedsInWindowResponse.feeds:type_name -> services.datahub.v1.Feed
 	70,  // 40: services.datahub.v1.ListRecentArticlesResponse.articles:type_name -> services.datahub.v1.RecentArticleItem
 	1,   // 41: services.datahub.v1.OutboxEvent.status:type_name -> services.datahub.v1.OutboxEventStatus
-	330, // 42: services.datahub.v1.OutboxEvent.created_at:type_name -> google.protobuf.Timestamp
-	330, // 43: services.datahub.v1.OutboxEvent.lease_expires_at:type_name -> google.protobuf.Timestamp
+	332, // 42: services.datahub.v1.OutboxEvent.created_at:type_name -> google.protobuf.Timestamp
+	332, // 43: services.datahub.v1.OutboxEvent.lease_expires_at:type_name -> google.protobuf.Timestamp
 	73,  // 44: services.datahub.v1.ClaimOutboxBatchResponse.events:type_name -> services.datahub.v1.OutboxEvent
 	1,   // 45: services.datahub.v1.MarkOutboxProcessedRequest.status:type_name -> services.datahub.v1.OutboxEventStatus
-	330, // 46: services.datahub.v1.MarkOutboxProcessedRequest.lease_expires_at:type_name -> google.protobuf.Timestamp
-	330, // 47: services.datahub.v1.ReleaseOutboxEventRequest.lease_expires_at:type_name -> google.protobuf.Timestamp
+	332, // 46: services.datahub.v1.MarkOutboxProcessedRequest.lease_expires_at:type_name -> google.protobuf.Timestamp
+	332, // 47: services.datahub.v1.ReleaseOutboxEventRequest.lease_expires_at:type_name -> google.protobuf.Timestamp
 	82,  // 48: services.datahub.v1.GetArticleHeadResponse.head:type_name -> services.datahub.v1.ArticleHead
-	326, // 49: services.datahub.v1.BatchGetOgImageURLsResponse.og_image_urls:type_name -> services.datahub.v1.BatchGetOgImageURLsResponse.OgImageUrlsEntry
+	328, // 49: services.datahub.v1.BatchGetOgImageURLsResponse.og_image_urls:type_name -> services.datahub.v1.BatchGetOgImageURLsResponse.OgImageUrlsEntry
 	87,  // 50: services.datahub.v1.ListFeedsMissingOgImageResponse.candidates:type_name -> services.datahub.v1.OgImageBackfillCandidate
 	90,  // 51: services.datahub.v1.GetFeedOgImageTargetsResponse.targets:type_name -> services.datahub.v1.FeedOgImageTarget
-	330, // 52: services.datahub.v1.ImageProxyCacheEntry.created_at:type_name -> google.protobuf.Timestamp
-	330, // 53: services.datahub.v1.ImageProxyCacheEntry.expires_at:type_name -> google.protobuf.Timestamp
+	332, // 52: services.datahub.v1.ImageProxyCacheEntry.created_at:type_name -> google.protobuf.Timestamp
+	332, // 53: services.datahub.v1.ImageProxyCacheEntry.expires_at:type_name -> google.protobuf.Timestamp
 	101, // 54: services.datahub.v1.GetImageProxyCacheResponse.entry:type_name -> services.datahub.v1.ImageProxyCacheEntry
 	101, // 55: services.datahub.v1.PutImageProxyCacheRequest.entry:type_name -> services.datahub.v1.ImageProxyCacheEntry
-	330, // 56: services.datahub.v1.ScrapingDomain.robots_txt_fetched_at:type_name -> google.protobuf.Timestamp
-	330, // 57: services.datahub.v1.ScrapingDomain.created_at:type_name -> google.protobuf.Timestamp
-	330, // 58: services.datahub.v1.ScrapingDomain.updated_at:type_name -> google.protobuf.Timestamp
+	332, // 56: services.datahub.v1.ScrapingDomain.robots_txt_fetched_at:type_name -> google.protobuf.Timestamp
+	332, // 57: services.datahub.v1.ScrapingDomain.created_at:type_name -> google.protobuf.Timestamp
+	332, // 58: services.datahub.v1.ScrapingDomain.updated_at:type_name -> google.protobuf.Timestamp
 	110, // 59: services.datahub.v1.GetScrapingDomainByDomainResponse.scraping_domain:type_name -> services.datahub.v1.ScrapingDomain
 	110, // 60: services.datahub.v1.GetScrapingDomainByIDResponse.scraping_domain:type_name -> services.datahub.v1.ScrapingDomain
 	110, // 61: services.datahub.v1.SaveScrapingDomainRequest.scraping_domain:type_name -> services.datahub.v1.ScrapingDomain
 	110, // 62: services.datahub.v1.SaveScrapingDomainResponse.scraping_domain:type_name -> services.datahub.v1.ScrapingDomain
 	110, // 63: services.datahub.v1.ListScrapingDomainsResponse.scraping_domains:type_name -> services.datahub.v1.ScrapingDomain
-	119, // 64: services.datahub.v1.UpdateScrapingDomainPolicyRequest.update:type_name -> services.datahub.v1.ScrapingPolicyUpdate
-	330, // 65: services.datahub.v1.UserArticle.published_at:type_name -> google.protobuf.Timestamp
-	330, // 66: services.datahub.v1.UserArticle.created_at:type_name -> google.protobuf.Timestamp
-	134, // 67: services.datahub.v1.GetArticleByURLResponse.article:type_name -> services.datahub.v1.ArticleContent
-	327, // 68: services.datahub.v1.BatchGetArticlesByURLsResponse.articles:type_name -> services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry
-	134, // 69: services.datahub.v1.GetArticleContentByIDResponse.article:type_name -> services.datahub.v1.ArticleContent
-	330, // 70: services.datahub.v1.ListArticlesCursorRequest.cursor:type_name -> google.protobuf.Timestamp
-	135, // 71: services.datahub.v1.ListArticlesCursorResponse.articles:type_name -> services.datahub.v1.UserArticle
-	330, // 72: services.datahub.v1.ListArticleIDsCursorRequest.cursor:type_name -> google.protobuf.Timestamp
-	135, // 73: services.datahub.v1.BatchGetArticlesByIDsResponse.articles:type_name -> services.datahub.v1.UserArticle
-	134, // 74: services.datahub.v1.GetLatestArticleByFeedIDResponse.article:type_name -> services.datahub.v1.ArticleContent
-	330, // 75: services.datahub.v1.BackfillArticle.created_at:type_name -> google.protobuf.Timestamp
-	330, // 76: services.datahub.v1.BackfillArticle.published_at:type_name -> google.protobuf.Timestamp
-	330, // 77: services.datahub.v1.ListBackfillArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
-	152, // 78: services.datahub.v1.ListBackfillArticlesResponse.articles:type_name -> services.datahub.v1.BackfillArticle
-	330, // 79: services.datahub.v1.BackfillSummaryTitle.generated_at:type_name -> google.protobuf.Timestamp
-	330, // 80: services.datahub.v1.ListBackfillSummaryTitlesRequest.last_generated_at:type_name -> google.protobuf.Timestamp
-	157, // 81: services.datahub.v1.ListBackfillSummaryTitlesResponse.entries:type_name -> services.datahub.v1.BackfillSummaryTitle
-	330, // 82: services.datahub.v1.FeedLinkAvailability.last_failure_at:type_name -> google.protobuf.Timestamp
-	162, // 83: services.datahub.v1.FeedLinkWithHealth.feed_link:type_name -> services.datahub.v1.FeedLink
-	163, // 84: services.datahub.v1.FeedLinkWithHealth.availability:type_name -> services.datahub.v1.FeedLinkAvailability
-	330, // 85: services.datahub.v1.Feed.pub_date:type_name -> google.protobuf.Timestamp
-	330, // 86: services.datahub.v1.Feed.created_at:type_name -> google.protobuf.Timestamp
-	330, // 87: services.datahub.v1.Feed.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 88: services.datahub.v1.FeedRegistration.pub_date:type_name -> google.protobuf.Timestamp
-	330, // 89: services.datahub.v1.FeedRegistration.created_at:type_name -> google.protobuf.Timestamp
-	330, // 90: services.datahub.v1.FeedRegistration.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 91: services.datahub.v1.InoreaderSummary.published_at:type_name -> google.protobuf.Timestamp
-	330, // 92: services.datahub.v1.InoreaderSummary.fetched_at:type_name -> google.protobuf.Timestamp
-	162, // 93: services.datahub.v1.ListFeedLinksResponse.feed_links:type_name -> services.datahub.v1.FeedLink
-	164, // 94: services.datahub.v1.ListFeedLinksWithHealthResponse.feed_links:type_name -> services.datahub.v1.FeedLinkWithHealth
-	165, // 95: services.datahub.v1.ListFeedLinkDomainsResponse.domains:type_name -> services.datahub.v1.FeedLinkDomain
-	162, // 96: services.datahub.v1.ListRSSFeedURLsResponse.feed_links:type_name -> services.datahub.v1.FeedLink
-	166, // 97: services.datahub.v1.ListFeedLinksForExportResponse.entries:type_name -> services.datahub.v1.FeedLinkExportEntry
-	163, // 98: services.datahub.v1.RecordFeedLinkFailureResponse.availability:type_name -> services.datahub.v1.FeedLinkAvailability
-	168, // 99: services.datahub.v1.RegisterFeedsRequest.feeds:type_name -> services.datahub.v1.FeedRegistration
-	169, // 100: services.datahub.v1.RegisterFeedsResponse.results:type_name -> services.datahub.v1.FeedRegistrationResult
+	121, // 64: services.datahub.v1.UpdateScrapingDomainPolicyRequest.update:type_name -> services.datahub.v1.ScrapingPolicyUpdate
+	332, // 65: services.datahub.v1.UserArticle.published_at:type_name -> google.protobuf.Timestamp
+	332, // 66: services.datahub.v1.UserArticle.created_at:type_name -> google.protobuf.Timestamp
+	136, // 67: services.datahub.v1.GetArticleByURLResponse.article:type_name -> services.datahub.v1.ArticleContent
+	329, // 68: services.datahub.v1.BatchGetArticlesByURLsResponse.articles:type_name -> services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry
+	136, // 69: services.datahub.v1.GetArticleContentByIDResponse.article:type_name -> services.datahub.v1.ArticleContent
+	332, // 70: services.datahub.v1.ListArticlesCursorRequest.cursor:type_name -> google.protobuf.Timestamp
+	137, // 71: services.datahub.v1.ListArticlesCursorResponse.articles:type_name -> services.datahub.v1.UserArticle
+	332, // 72: services.datahub.v1.ListArticleIDsCursorRequest.cursor:type_name -> google.protobuf.Timestamp
+	137, // 73: services.datahub.v1.BatchGetArticlesByIDsResponse.articles:type_name -> services.datahub.v1.UserArticle
+	136, // 74: services.datahub.v1.GetLatestArticleByFeedIDResponse.article:type_name -> services.datahub.v1.ArticleContent
+	332, // 75: services.datahub.v1.BackfillArticle.created_at:type_name -> google.protobuf.Timestamp
+	332, // 76: services.datahub.v1.BackfillArticle.published_at:type_name -> google.protobuf.Timestamp
+	332, // 77: services.datahub.v1.ListBackfillArticlesRequest.last_created_at:type_name -> google.protobuf.Timestamp
+	154, // 78: services.datahub.v1.ListBackfillArticlesResponse.articles:type_name -> services.datahub.v1.BackfillArticle
+	332, // 79: services.datahub.v1.BackfillSummaryTitle.generated_at:type_name -> google.protobuf.Timestamp
+	332, // 80: services.datahub.v1.ListBackfillSummaryTitlesRequest.last_generated_at:type_name -> google.protobuf.Timestamp
+	159, // 81: services.datahub.v1.ListBackfillSummaryTitlesResponse.entries:type_name -> services.datahub.v1.BackfillSummaryTitle
+	332, // 82: services.datahub.v1.FeedLinkAvailability.last_failure_at:type_name -> google.protobuf.Timestamp
+	164, // 83: services.datahub.v1.FeedLinkWithHealth.feed_link:type_name -> services.datahub.v1.FeedLink
+	165, // 84: services.datahub.v1.FeedLinkWithHealth.availability:type_name -> services.datahub.v1.FeedLinkAvailability
+	332, // 85: services.datahub.v1.Feed.pub_date:type_name -> google.protobuf.Timestamp
+	332, // 86: services.datahub.v1.Feed.created_at:type_name -> google.protobuf.Timestamp
+	332, // 87: services.datahub.v1.Feed.updated_at:type_name -> google.protobuf.Timestamp
+	332, // 88: services.datahub.v1.FeedRegistration.pub_date:type_name -> google.protobuf.Timestamp
+	332, // 89: services.datahub.v1.FeedRegistration.created_at:type_name -> google.protobuf.Timestamp
+	332, // 90: services.datahub.v1.FeedRegistration.updated_at:type_name -> google.protobuf.Timestamp
+	332, // 91: services.datahub.v1.InoreaderSummary.published_at:type_name -> google.protobuf.Timestamp
+	332, // 92: services.datahub.v1.InoreaderSummary.fetched_at:type_name -> google.protobuf.Timestamp
+	164, // 93: services.datahub.v1.ListFeedLinksResponse.feed_links:type_name -> services.datahub.v1.FeedLink
+	166, // 94: services.datahub.v1.ListFeedLinksWithHealthResponse.feed_links:type_name -> services.datahub.v1.FeedLinkWithHealth
+	167, // 95: services.datahub.v1.ListFeedLinkDomainsResponse.domains:type_name -> services.datahub.v1.FeedLinkDomain
+	164, // 96: services.datahub.v1.ListRSSFeedURLsResponse.feed_links:type_name -> services.datahub.v1.FeedLink
+	168, // 97: services.datahub.v1.ListFeedLinksForExportResponse.entries:type_name -> services.datahub.v1.FeedLinkExportEntry
+	165, // 98: services.datahub.v1.RecordFeedLinkFailureResponse.availability:type_name -> services.datahub.v1.FeedLinkAvailability
+	170, // 99: services.datahub.v1.RegisterFeedsRequest.feeds:type_name -> services.datahub.v1.FeedRegistration
+	171, // 100: services.datahub.v1.RegisterFeedsResponse.results:type_name -> services.datahub.v1.FeedRegistrationResult
 	2,   // 101: services.datahub.v1.ListFeedsCursorRequest.scope:type_name -> services.datahub.v1.FeedScope
-	330, // 102: services.datahub.v1.ListFeedsCursorRequest.cursor:type_name -> google.protobuf.Timestamp
-	167, // 103: services.datahub.v1.ListFeedsCursorResponse.feeds:type_name -> services.datahub.v1.Feed
-	167, // 104: services.datahub.v1.ListFeedsPageResponse.feeds:type_name -> services.datahub.v1.Feed
-	167, // 105: services.datahub.v1.ListFeedsLimitResponse.feeds:type_name -> services.datahub.v1.Feed
-	167, // 106: services.datahub.v1.GetSingleFeedResponse.feed:type_name -> services.datahub.v1.Feed
-	167, // 107: services.datahub.v1.ListFeedsByFeedLinkIDResponse.feeds:type_name -> services.datahub.v1.Feed
-	170, // 108: services.datahub.v1.GetFeedSummaryResponse.summary:type_name -> services.datahub.v1.FeedSummary
-	170, // 109: services.datahub.v1.GetArticleSummaryByArticleIDResponse.summary:type_name -> services.datahub.v1.FeedSummary
-	167, // 110: services.datahub.v1.SearchFeedsByTitleResponse.feeds:type_name -> services.datahub.v1.Feed
-	167, // 111: services.datahub.v1.GetRandomFeedResponse.feed:type_name -> services.datahub.v1.Feed
-	171, // 112: services.datahub.v1.GetFeedURLsByArticleIDsResponse.pairs:type_name -> services.datahub.v1.FeedAndArticle
-	328, // 113: services.datahub.v1.BatchGetFeedTitlesByIDsResponse.titles:type_name -> services.datahub.v1.BatchGetFeedTitlesByIDsResponse.TitlesEntry
-	172, // 114: services.datahub.v1.GetInoreaderSummariesByURLsResponse.summaries:type_name -> services.datahub.v1.InoreaderSummary
-	330, // 115: services.datahub.v1.FeedSubscription.subscribed_at:type_name -> google.protobuf.Timestamp
-	221, // 116: services.datahub.v1.ListSubscriptionsResponse.subscriptions:type_name -> services.datahub.v1.FeedSubscription
-	330, // 117: services.datahub.v1.GetFeedInflowByUserRequest.from:type_name -> google.protobuf.Timestamp
-	330, // 118: services.datahub.v1.GetFeedInflowByUserRequest.to:type_name -> google.protobuf.Timestamp
-	240, // 119: services.datahub.v1.GetFeedInflowByUserResponse.feeds:type_name -> services.datahub.v1.FeedInflowCount
-	329, // 120: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.feed_link_ids:type_name -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.FeedLinkIdsEntry
-	330, // 121: services.datahub.v1.FeedTag.created_at:type_name -> google.protobuf.Timestamp
-	330, // 122: services.datahub.v1.FeedTag.updated_at:type_name -> google.protobuf.Timestamp
-	249, // 123: services.datahub.v1.GetArticleTagsResponse.tags:type_name -> services.datahub.v1.FeedTag
-	330, // 124: services.datahub.v1.GetFeedTagsRequest.cursor:type_name -> google.protobuf.Timestamp
-	249, // 125: services.datahub.v1.GetFeedTagsResponse.tags:type_name -> services.datahub.v1.FeedTag
-	254, // 126: services.datahub.v1.GetTagCooccurrencesResponse.cooccurrences:type_name -> services.datahub.v1.TagCooccurrence
-	257, // 127: services.datahub.v1.SearchTagsByPrefixResponse.hits:type_name -> services.datahub.v1.TagPrefixHit
-	330, // 128: services.datahub.v1.GetTagArticleCountsRequest.since:type_name -> google.protobuf.Timestamp
-	260, // 129: services.datahub.v1.GetTagArticleCountsResponse.counts:type_name -> services.datahub.v1.TagArticleCount
-	330, // 130: services.datahub.v1.TagTrailArticle.published_at:type_name -> google.protobuf.Timestamp
-	330, // 131: services.datahub.v1.ListArticlesByTagIDRequest.cursor:type_name -> google.protobuf.Timestamp
-	263, // 132: services.datahub.v1.ListArticlesByTagIDResponse.articles:type_name -> services.datahub.v1.TagTrailArticle
-	330, // 133: services.datahub.v1.ListArticlesByTagNameRequest.cursor:type_name -> google.protobuf.Timestamp
-	263, // 134: services.datahub.v1.ListArticlesByTagNameResponse.articles:type_name -> services.datahub.v1.TagTrailArticle
-	330, // 135: services.datahub.v1.GetArticleTitleAndLinkResponse.published_at:type_name -> google.protobuf.Timestamp
-	330, // 136: services.datahub.v1.SummaryVersion.generated_at:type_name -> google.protobuf.Timestamp
-	270, // 137: services.datahub.v1.CreateSummaryVersionRequest.version:type_name -> services.datahub.v1.SummaryVersion
-	270, // 138: services.datahub.v1.MarkSummaryVersionSupersededResponse.previous_version:type_name -> services.datahub.v1.SummaryVersion
-	270, // 139: services.datahub.v1.GetSummaryVersionByIDResponse.version:type_name -> services.datahub.v1.SummaryVersion
-	270, // 140: services.datahub.v1.GetLatestSummaryVersionResponse.version:type_name -> services.datahub.v1.SummaryVersion
-	330, // 141: services.datahub.v1.TagSetVersion.generated_at:type_name -> google.protobuf.Timestamp
-	279, // 142: services.datahub.v1.CreateTagSetVersionRequest.version:type_name -> services.datahub.v1.TagSetVersion
-	279, // 143: services.datahub.v1.MarkTagSetVersionSupersededResponse.previous_version:type_name -> services.datahub.v1.TagSetVersion
-	279, // 144: services.datahub.v1.GetTagSetVersionByIDResponse.version:type_name -> services.datahub.v1.TagSetVersion
-	330, // 145: services.datahub.v1.GetTodayUnreadArticlesCountRequest.since:type_name -> google.protobuf.Timestamp
-	330, // 146: services.datahub.v1.TrendDataPoint.bucket:type_name -> google.protobuf.Timestamp
+	332, // 102: services.datahub.v1.ListFeedsCursorRequest.cursor:type_name -> google.protobuf.Timestamp
+	169, // 103: services.datahub.v1.ListFeedsCursorResponse.feeds:type_name -> services.datahub.v1.Feed
+	169, // 104: services.datahub.v1.ListFeedsPageResponse.feeds:type_name -> services.datahub.v1.Feed
+	169, // 105: services.datahub.v1.ListFeedsLimitResponse.feeds:type_name -> services.datahub.v1.Feed
+	169, // 106: services.datahub.v1.GetSingleFeedResponse.feed:type_name -> services.datahub.v1.Feed
+	169, // 107: services.datahub.v1.ListFeedsByFeedLinkIDResponse.feeds:type_name -> services.datahub.v1.Feed
+	172, // 108: services.datahub.v1.GetFeedSummaryResponse.summary:type_name -> services.datahub.v1.FeedSummary
+	172, // 109: services.datahub.v1.GetArticleSummaryByArticleIDResponse.summary:type_name -> services.datahub.v1.FeedSummary
+	169, // 110: services.datahub.v1.SearchFeedsByTitleResponse.feeds:type_name -> services.datahub.v1.Feed
+	169, // 111: services.datahub.v1.GetRandomFeedResponse.feed:type_name -> services.datahub.v1.Feed
+	173, // 112: services.datahub.v1.GetFeedURLsByArticleIDsResponse.pairs:type_name -> services.datahub.v1.FeedAndArticle
+	330, // 113: services.datahub.v1.BatchGetFeedTitlesByIDsResponse.titles:type_name -> services.datahub.v1.BatchGetFeedTitlesByIDsResponse.TitlesEntry
+	174, // 114: services.datahub.v1.GetInoreaderSummariesByURLsResponse.summaries:type_name -> services.datahub.v1.InoreaderSummary
+	332, // 115: services.datahub.v1.FeedSubscription.subscribed_at:type_name -> google.protobuf.Timestamp
+	223, // 116: services.datahub.v1.ListSubscriptionsResponse.subscriptions:type_name -> services.datahub.v1.FeedSubscription
+	332, // 117: services.datahub.v1.GetFeedInflowByUserRequest.from:type_name -> google.protobuf.Timestamp
+	332, // 118: services.datahub.v1.GetFeedInflowByUserRequest.to:type_name -> google.protobuf.Timestamp
+	242, // 119: services.datahub.v1.GetFeedInflowByUserResponse.feeds:type_name -> services.datahub.v1.FeedInflowCount
+	331, // 120: services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.feed_link_ids:type_name -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse.FeedLinkIdsEntry
+	332, // 121: services.datahub.v1.FeedTag.created_at:type_name -> google.protobuf.Timestamp
+	332, // 122: services.datahub.v1.FeedTag.updated_at:type_name -> google.protobuf.Timestamp
+	251, // 123: services.datahub.v1.GetArticleTagsResponse.tags:type_name -> services.datahub.v1.FeedTag
+	332, // 124: services.datahub.v1.GetFeedTagsRequest.cursor:type_name -> google.protobuf.Timestamp
+	251, // 125: services.datahub.v1.GetFeedTagsResponse.tags:type_name -> services.datahub.v1.FeedTag
+	256, // 126: services.datahub.v1.GetTagCooccurrencesResponse.cooccurrences:type_name -> services.datahub.v1.TagCooccurrence
+	259, // 127: services.datahub.v1.SearchTagsByPrefixResponse.hits:type_name -> services.datahub.v1.TagPrefixHit
+	332, // 128: services.datahub.v1.GetTagArticleCountsRequest.since:type_name -> google.protobuf.Timestamp
+	262, // 129: services.datahub.v1.GetTagArticleCountsResponse.counts:type_name -> services.datahub.v1.TagArticleCount
+	332, // 130: services.datahub.v1.TagTrailArticle.published_at:type_name -> google.protobuf.Timestamp
+	332, // 131: services.datahub.v1.ListArticlesByTagIDRequest.cursor:type_name -> google.protobuf.Timestamp
+	265, // 132: services.datahub.v1.ListArticlesByTagIDResponse.articles:type_name -> services.datahub.v1.TagTrailArticle
+	332, // 133: services.datahub.v1.ListArticlesByTagNameRequest.cursor:type_name -> google.protobuf.Timestamp
+	265, // 134: services.datahub.v1.ListArticlesByTagNameResponse.articles:type_name -> services.datahub.v1.TagTrailArticle
+	332, // 135: services.datahub.v1.GetArticleTitleAndLinkResponse.published_at:type_name -> google.protobuf.Timestamp
+	332, // 136: services.datahub.v1.SummaryVersion.generated_at:type_name -> google.protobuf.Timestamp
+	272, // 137: services.datahub.v1.CreateSummaryVersionRequest.version:type_name -> services.datahub.v1.SummaryVersion
+	272, // 138: services.datahub.v1.MarkSummaryVersionSupersededResponse.previous_version:type_name -> services.datahub.v1.SummaryVersion
+	272, // 139: services.datahub.v1.GetSummaryVersionByIDResponse.version:type_name -> services.datahub.v1.SummaryVersion
+	272, // 140: services.datahub.v1.GetLatestSummaryVersionResponse.version:type_name -> services.datahub.v1.SummaryVersion
+	332, // 141: services.datahub.v1.TagSetVersion.generated_at:type_name -> google.protobuf.Timestamp
+	281, // 142: services.datahub.v1.CreateTagSetVersionRequest.version:type_name -> services.datahub.v1.TagSetVersion
+	281, // 143: services.datahub.v1.MarkTagSetVersionSupersededResponse.previous_version:type_name -> services.datahub.v1.TagSetVersion
+	281, // 144: services.datahub.v1.GetTagSetVersionByIDResponse.version:type_name -> services.datahub.v1.TagSetVersion
+	332, // 145: services.datahub.v1.GetTodayUnreadArticlesCountRequest.since:type_name -> google.protobuf.Timestamp
+	332, // 146: services.datahub.v1.TrendDataPoint.bucket:type_name -> google.protobuf.Timestamp
 	3,   // 147: services.datahub.v1.GetTrendStatsRequest.window:type_name -> services.datahub.v1.TrendWindow
-	296, // 148: services.datahub.v1.GetTrendStatsResponse.points:type_name -> services.datahub.v1.TrendDataPoint
+	298, // 148: services.datahub.v1.GetTrendStatsResponse.points:type_name -> services.datahub.v1.TrendDataPoint
 	4,   // 149: services.datahub.v1.GetTrendStatsResponse.granularity:type_name -> services.datahub.v1.TrendGranularity
-	301, // 150: services.datahub.v1.PushSubscription.preferences:type_name -> services.datahub.v1.NotificationPreferences
-	330, // 151: services.datahub.v1.PushSubscription.created_at:type_name -> google.protobuf.Timestamp
-	330, // 152: services.datahub.v1.PushSubscription.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 153: services.datahub.v1.PushSubscription.last_success_at:type_name -> google.protobuf.Timestamp
-	330, // 154: services.datahub.v1.PushSubscription.last_failure_at:type_name -> google.protobuf.Timestamp
-	302, // 155: services.datahub.v1.UpsertPushSubscriptionRequest.subscription:type_name -> services.datahub.v1.PushSubscription
-	302, // 156: services.datahub.v1.GetPushSubscriptionResponse.subscription:type_name -> services.datahub.v1.PushSubscription
-	301, // 157: services.datahub.v1.UpdatePushSubscriptionPreferencesRequest.preferences:type_name -> services.datahub.v1.NotificationPreferences
-	302, // 158: services.datahub.v1.ListPushSubscriptionsForUserResponse.subscriptions:type_name -> services.datahub.v1.PushSubscription
-	330, // 159: services.datahub.v1.PushDelivery.occurred_at:type_name -> google.protobuf.Timestamp
+	303, // 150: services.datahub.v1.PushSubscription.preferences:type_name -> services.datahub.v1.NotificationPreferences
+	332, // 151: services.datahub.v1.PushSubscription.created_at:type_name -> google.protobuf.Timestamp
+	332, // 152: services.datahub.v1.PushSubscription.updated_at:type_name -> google.protobuf.Timestamp
+	332, // 153: services.datahub.v1.PushSubscription.last_success_at:type_name -> google.protobuf.Timestamp
+	332, // 154: services.datahub.v1.PushSubscription.last_failure_at:type_name -> google.protobuf.Timestamp
+	304, // 155: services.datahub.v1.UpsertPushSubscriptionRequest.subscription:type_name -> services.datahub.v1.PushSubscription
+	304, // 156: services.datahub.v1.GetPushSubscriptionResponse.subscription:type_name -> services.datahub.v1.PushSubscription
+	303, // 157: services.datahub.v1.UpdatePushSubscriptionPreferencesRequest.preferences:type_name -> services.datahub.v1.NotificationPreferences
+	304, // 158: services.datahub.v1.ListPushSubscriptionsForUserResponse.subscriptions:type_name -> services.datahub.v1.PushSubscription
+	332, // 159: services.datahub.v1.PushDelivery.occurred_at:type_name -> google.protobuf.Timestamp
 	5,   // 160: services.datahub.v1.PushDelivery.state:type_name -> services.datahub.v1.NotificationState
-	330, // 161: services.datahub.v1.PushDelivery.next_attempt_at:type_name -> google.protobuf.Timestamp
-	330, // 162: services.datahub.v1.PushDelivery.expires_at:type_name -> google.protobuf.Timestamp
-	330, // 163: services.datahub.v1.EnqueueNotificationRequest.occurred_at:type_name -> google.protobuf.Timestamp
-	330, // 164: services.datahub.v1.EnqueueNotificationRequest.expires_at:type_name -> google.protobuf.Timestamp
-	313, // 165: services.datahub.v1.ClaimNotificationBatchResponse.deliveries:type_name -> services.datahub.v1.PushDelivery
-	330, // 166: services.datahub.v1.ReleaseNotificationRequest.next_attempt_at:type_name -> google.protobuf.Timestamp
-	134, // 167: services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry.value:type_name -> services.datahub.v1.ArticleContent
+	332, // 161: services.datahub.v1.PushDelivery.next_attempt_at:type_name -> google.protobuf.Timestamp
+	332, // 162: services.datahub.v1.PushDelivery.expires_at:type_name -> google.protobuf.Timestamp
+	332, // 163: services.datahub.v1.EnqueueNotificationRequest.occurred_at:type_name -> google.protobuf.Timestamp
+	332, // 164: services.datahub.v1.EnqueueNotificationRequest.expires_at:type_name -> google.protobuf.Timestamp
+	315, // 165: services.datahub.v1.ClaimNotificationBatchResponse.deliveries:type_name -> services.datahub.v1.PushDelivery
+	332, // 166: services.datahub.v1.ReleaseNotificationRequest.next_attempt_at:type_name -> google.protobuf.Timestamp
+	136, // 167: services.datahub.v1.BatchGetArticlesByURLsResponse.ArticlesEntry.value:type_name -> services.datahub.v1.ArticleContent
 	8,   // 168: services.datahub.v1.DataHubService.ListArticlesWithTags:input_type -> services.datahub.v1.ListArticlesWithTagsRequest
 	10,  // 169: services.datahub.v1.DataHubService.ListArticlesWithTagsForward:input_type -> services.datahub.v1.ListArticlesWithTagsForwardRequest
 	12,  // 170: services.datahub.v1.DataHubService.ListDeletedArticles:input_type -> services.datahub.v1.ListDeletedArticlesRequest
@@ -19818,233 +19945,235 @@ var file_services_datahub_v1_datahub_proto_depIdxs = []int32{
 	113, // 212: services.datahub.v1.DataHubService.GetScrapingDomainByID:input_type -> services.datahub.v1.GetScrapingDomainByIDRequest
 	115, // 213: services.datahub.v1.DataHubService.SaveScrapingDomain:input_type -> services.datahub.v1.SaveScrapingDomainRequest
 	117, // 214: services.datahub.v1.DataHubService.ListScrapingDomains:input_type -> services.datahub.v1.ListScrapingDomainsRequest
-	120, // 215: services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy:input_type -> services.datahub.v1.UpdateScrapingDomainPolicyRequest
-	122, // 216: services.datahub.v1.DataHubService.SaveDeclinedDomain:input_type -> services.datahub.v1.SaveDeclinedDomainRequest
-	124, // 217: services.datahub.v1.DataHubService.IsDomainDeclined:input_type -> services.datahub.v1.IsDomainDeclinedRequest
-	126, // 218: services.datahub.v1.DataHubService.ListSubscribedUserIDsByFeedLinkID:input_type -> services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDRequest
-	128, // 219: services.datahub.v1.DataHubService.CheckArticleExistsByURLForUser:input_type -> services.datahub.v1.CheckArticleExistsByURLForUserRequest
-	130, // 220: services.datahub.v1.DataHubService.ArchiveArticle:input_type -> services.datahub.v1.ArchiveArticleRequest
-	132, // 221: services.datahub.v1.DataHubService.SaveArticleHead:input_type -> services.datahub.v1.SaveArticleHeadRequest
-	136, // 222: services.datahub.v1.DataHubService.GetArticleByURL:input_type -> services.datahub.v1.GetArticleByURLRequest
-	138, // 223: services.datahub.v1.DataHubService.BatchGetArticlesByURLs:input_type -> services.datahub.v1.BatchGetArticlesByURLsRequest
-	140, // 224: services.datahub.v1.DataHubService.GetArticleContentByID:input_type -> services.datahub.v1.GetArticleContentByIDRequest
-	142, // 225: services.datahub.v1.DataHubService.ListArticlesCursor:input_type -> services.datahub.v1.ListArticlesCursorRequest
-	144, // 226: services.datahub.v1.DataHubService.ListArticleIDsCursor:input_type -> services.datahub.v1.ListArticleIDsCursorRequest
-	146, // 227: services.datahub.v1.DataHubService.BatchGetArticlesByIDs:input_type -> services.datahub.v1.BatchGetArticlesByIDsRequest
-	148, // 228: services.datahub.v1.DataHubService.GetLatestArticleByFeedID:input_type -> services.datahub.v1.GetLatestArticleByFeedIDRequest
-	150, // 229: services.datahub.v1.DataHubService.LookupArticleURL:input_type -> services.datahub.v1.LookupArticleURLRequest
-	153, // 230: services.datahub.v1.DataHubService.CountBackfillArticles:input_type -> services.datahub.v1.CountBackfillArticlesRequest
-	155, // 231: services.datahub.v1.DataHubService.ListBackfillArticles:input_type -> services.datahub.v1.ListBackfillArticlesRequest
-	158, // 232: services.datahub.v1.DataHubService.CountBackfillSummaryTitles:input_type -> services.datahub.v1.CountBackfillSummaryTitlesRequest
-	160, // 233: services.datahub.v1.DataHubService.ListBackfillSummaryTitles:input_type -> services.datahub.v1.ListBackfillSummaryTitlesRequest
-	173, // 234: services.datahub.v1.DataHubService.RegisterFeedLink:input_type -> services.datahub.v1.RegisterFeedLinkRequest
-	175, // 235: services.datahub.v1.DataHubService.BulkRegisterFeedLinks:input_type -> services.datahub.v1.BulkRegisterFeedLinksRequest
-	177, // 236: services.datahub.v1.DataHubService.ListFeedLinks:input_type -> services.datahub.v1.ListFeedLinksRequest
-	179, // 237: services.datahub.v1.DataHubService.ListFeedLinksWithHealth:input_type -> services.datahub.v1.ListFeedLinksWithHealthRequest
-	181, // 238: services.datahub.v1.DataHubService.DeleteFeedLink:input_type -> services.datahub.v1.DeleteFeedLinkRequest
-	183, // 239: services.datahub.v1.DataHubService.ResolveFeedLinkIDByURL:input_type -> services.datahub.v1.ResolveFeedLinkIDByURLRequest
-	185, // 240: services.datahub.v1.DataHubService.ListFeedLinkDomains:input_type -> services.datahub.v1.ListFeedLinkDomainsRequest
-	187, // 241: services.datahub.v1.DataHubService.ListRSSFeedURLs:input_type -> services.datahub.v1.ListRSSFeedURLsRequest
-	189, // 242: services.datahub.v1.DataHubService.ListFeedLinksForExport:input_type -> services.datahub.v1.ListFeedLinksForExportRequest
-	191, // 243: services.datahub.v1.DataHubService.RecordFeedLinkFailure:input_type -> services.datahub.v1.RecordFeedLinkFailureRequest
-	193, // 244: services.datahub.v1.DataHubService.ResetFeedLinkFailures:input_type -> services.datahub.v1.ResetFeedLinkFailuresRequest
-	195, // 245: services.datahub.v1.DataHubService.RegisterFeeds:input_type -> services.datahub.v1.RegisterFeedsRequest
-	197, // 246: services.datahub.v1.DataHubService.ListFeedsCursor:input_type -> services.datahub.v1.ListFeedsCursorRequest
-	199, // 247: services.datahub.v1.DataHubService.ListFeedsPage:input_type -> services.datahub.v1.ListFeedsPageRequest
-	201, // 248: services.datahub.v1.DataHubService.ListFeedsLimit:input_type -> services.datahub.v1.ListFeedsLimitRequest
-	203, // 249: services.datahub.v1.DataHubService.GetSingleFeed:input_type -> services.datahub.v1.GetSingleFeedRequest
-	205, // 250: services.datahub.v1.DataHubService.ListFeedsByFeedLinkID:input_type -> services.datahub.v1.ListFeedsByFeedLinkIDRequest
-	207, // 251: services.datahub.v1.DataHubService.GetFeedSummary:input_type -> services.datahub.v1.GetFeedSummaryRequest
-	209, // 252: services.datahub.v1.DataHubService.GetArticleSummaryByArticleID:input_type -> services.datahub.v1.GetArticleSummaryByArticleIDRequest
-	211, // 253: services.datahub.v1.DataHubService.SearchFeedsByTitle:input_type -> services.datahub.v1.SearchFeedsByTitleRequest
-	213, // 254: services.datahub.v1.DataHubService.GetRandomFeed:input_type -> services.datahub.v1.GetRandomFeedRequest
-	215, // 255: services.datahub.v1.DataHubService.GetFeedURLsByArticleIDs:input_type -> services.datahub.v1.GetFeedURLsByArticleIDsRequest
-	217, // 256: services.datahub.v1.DataHubService.BatchGetFeedTitlesByIDs:input_type -> services.datahub.v1.BatchGetFeedTitlesByIDsRequest
-	219, // 257: services.datahub.v1.DataHubService.GetInoreaderSummariesByURLs:input_type -> services.datahub.v1.GetInoreaderSummariesByURLsRequest
-	222, // 258: services.datahub.v1.DataHubService.MarkFeedRead:input_type -> services.datahub.v1.MarkFeedReadRequest
-	224, // 259: services.datahub.v1.DataHubService.MarkArticleRead:input_type -> services.datahub.v1.MarkArticleReadRequest
-	226, // 260: services.datahub.v1.DataHubService.GetReadFeedIDs:input_type -> services.datahub.v1.GetReadFeedIDsRequest
-	228, // 261: services.datahub.v1.DataHubService.GetAllReadFeedIDs:input_type -> services.datahub.v1.GetAllReadFeedIDsRequest
-	230, // 262: services.datahub.v1.DataHubService.GetUserSubscribedFeedLinkIDs:input_type -> services.datahub.v1.GetUserSubscribedFeedLinkIDsRequest
-	232, // 263: services.datahub.v1.DataHubService.ListSubscriptions:input_type -> services.datahub.v1.ListSubscriptionsRequest
-	234, // 264: services.datahub.v1.DataHubService.Subscribe:input_type -> services.datahub.v1.SubscribeRequest
-	236, // 265: services.datahub.v1.DataHubService.Unsubscribe:input_type -> services.datahub.v1.UnsubscribeRequest
-	238, // 266: services.datahub.v1.DataHubService.SetSubscriptionDailyCap:input_type -> services.datahub.v1.SetSubscriptionDailyCapRequest
-	241, // 267: services.datahub.v1.DataHubService.GetFeedInflowByUser:input_type -> services.datahub.v1.GetFeedInflowByUserRequest
-	243, // 268: services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs:input_type -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsRequest
-	245, // 269: services.datahub.v1.DataHubService.AddFavoriteFeed:input_type -> services.datahub.v1.AddFavoriteFeedRequest
-	247, // 270: services.datahub.v1.DataHubService.RemoveFavoriteFeed:input_type -> services.datahub.v1.RemoveFavoriteFeedRequest
-	250, // 271: services.datahub.v1.DataHubService.GetArticleTags:input_type -> services.datahub.v1.GetArticleTagsRequest
-	252, // 272: services.datahub.v1.DataHubService.GetFeedTags:input_type -> services.datahub.v1.GetFeedTagsRequest
-	255, // 273: services.datahub.v1.DataHubService.GetTagCooccurrences:input_type -> services.datahub.v1.GetTagCooccurrencesRequest
-	258, // 274: services.datahub.v1.DataHubService.SearchTagsByPrefix:input_type -> services.datahub.v1.SearchTagsByPrefixRequest
-	261, // 275: services.datahub.v1.DataHubService.GetTagArticleCounts:input_type -> services.datahub.v1.GetTagArticleCountsRequest
-	264, // 276: services.datahub.v1.DataHubService.ListArticlesByTagID:input_type -> services.datahub.v1.ListArticlesByTagIDRequest
-	266, // 277: services.datahub.v1.DataHubService.ListArticlesByTagName:input_type -> services.datahub.v1.ListArticlesByTagNameRequest
-	268, // 278: services.datahub.v1.DataHubService.GetArticleTitleAndLink:input_type -> services.datahub.v1.GetArticleTitleAndLinkRequest
-	271, // 279: services.datahub.v1.DataHubService.CreateSummaryVersion:input_type -> services.datahub.v1.CreateSummaryVersionRequest
-	273, // 280: services.datahub.v1.DataHubService.MarkSummaryVersionSuperseded:input_type -> services.datahub.v1.MarkSummaryVersionSupersededRequest
-	275, // 281: services.datahub.v1.DataHubService.GetSummaryVersionByID:input_type -> services.datahub.v1.GetSummaryVersionByIDRequest
-	277, // 282: services.datahub.v1.DataHubService.GetLatestSummaryVersion:input_type -> services.datahub.v1.GetLatestSummaryVersionRequest
-	280, // 283: services.datahub.v1.DataHubService.CreateTagSetVersion:input_type -> services.datahub.v1.CreateTagSetVersionRequest
-	282, // 284: services.datahub.v1.DataHubService.MarkTagSetVersionSuperseded:input_type -> services.datahub.v1.MarkTagSetVersionSupersededRequest
-	284, // 285: services.datahub.v1.DataHubService.GetTagSetVersionByID:input_type -> services.datahub.v1.GetTagSetVersionByIDRequest
-	286, // 286: services.datahub.v1.DataHubService.GetFeedAmount:input_type -> services.datahub.v1.GetFeedAmountRequest
-	288, // 287: services.datahub.v1.DataHubService.GetTotalArticlesCount:input_type -> services.datahub.v1.GetTotalArticlesCountRequest
-	290, // 288: services.datahub.v1.DataHubService.GetSummarizedArticlesCount:input_type -> services.datahub.v1.GetSummarizedArticlesCountRequest
-	292, // 289: services.datahub.v1.DataHubService.GetUnsummarizedArticlesCount:input_type -> services.datahub.v1.GetUnsummarizedArticlesCountRequest
-	294, // 290: services.datahub.v1.DataHubService.GetTodayUnreadArticlesCount:input_type -> services.datahub.v1.GetTodayUnreadArticlesCountRequest
-	297, // 291: services.datahub.v1.DataHubService.GetTrendStats:input_type -> services.datahub.v1.GetTrendStatsRequest
-	299, // 292: services.datahub.v1.DataHubService.ListUserFeedIDs:input_type -> services.datahub.v1.ListUserFeedIDsRequest
-	303, // 293: services.datahub.v1.DataHubService.UpsertPushSubscription:input_type -> services.datahub.v1.UpsertPushSubscriptionRequest
-	305, // 294: services.datahub.v1.DataHubService.GetPushSubscription:input_type -> services.datahub.v1.GetPushSubscriptionRequest
-	307, // 295: services.datahub.v1.DataHubService.UpdatePushSubscriptionPreferences:input_type -> services.datahub.v1.UpdatePushSubscriptionPreferencesRequest
-	309, // 296: services.datahub.v1.DataHubService.DeletePushSubscription:input_type -> services.datahub.v1.DeletePushSubscriptionRequest
-	311, // 297: services.datahub.v1.DataHubService.ListPushSubscriptionsForUser:input_type -> services.datahub.v1.ListPushSubscriptionsForUserRequest
-	314, // 298: services.datahub.v1.DataHubService.EnqueueNotification:input_type -> services.datahub.v1.EnqueueNotificationRequest
-	316, // 299: services.datahub.v1.DataHubService.ClaimNotificationBatch:input_type -> services.datahub.v1.ClaimNotificationBatchRequest
-	318, // 300: services.datahub.v1.DataHubService.MarkNotificationSent:input_type -> services.datahub.v1.MarkNotificationSentRequest
-	320, // 301: services.datahub.v1.DataHubService.ReleaseNotification:input_type -> services.datahub.v1.ReleaseNotificationRequest
-	322, // 302: services.datahub.v1.DataHubService.MarkNotificationDead:input_type -> services.datahub.v1.MarkNotificationDeadRequest
-	324, // 303: services.datahub.v1.DataHubService.GetNotificationBacklogAge:input_type -> services.datahub.v1.GetNotificationBacklogAgeRequest
-	9,   // 304: services.datahub.v1.DataHubService.ListArticlesWithTags:output_type -> services.datahub.v1.ListArticlesWithTagsResponse
-	11,  // 305: services.datahub.v1.DataHubService.ListArticlesWithTagsForward:output_type -> services.datahub.v1.ListArticlesWithTagsForwardResponse
-	13,  // 306: services.datahub.v1.DataHubService.ListDeletedArticles:output_type -> services.datahub.v1.ListDeletedArticlesResponse
-	15,  // 307: services.datahub.v1.DataHubService.GetLatestArticleTimestamp:output_type -> services.datahub.v1.GetLatestArticleTimestampResponse
-	17,  // 308: services.datahub.v1.DataHubService.GetArticleByID:output_type -> services.datahub.v1.GetArticleByIDResponse
-	19,  // 309: services.datahub.v1.DataHubService.CheckArticleExists:output_type -> services.datahub.v1.CheckArticleExistsResponse
-	21,  // 310: services.datahub.v1.DataHubService.CreateArticle:output_type -> services.datahub.v1.CreateArticleResponse
-	23,  // 311: services.datahub.v1.DataHubService.SaveArticleSummary:output_type -> services.datahub.v1.SaveArticleSummaryResponse
-	25,  // 312: services.datahub.v1.DataHubService.GetArticleContent:output_type -> services.datahub.v1.GetArticleContentResponse
-	27,  // 313: services.datahub.v1.DataHubService.GetFeedID:output_type -> services.datahub.v1.GetFeedIDResponse
-	29,  // 314: services.datahub.v1.DataHubService.ListFeedURLs:output_type -> services.datahub.v1.ListFeedURLsResponse
-	33,  // 315: services.datahub.v1.DataHubService.UpsertArticleTags:output_type -> services.datahub.v1.UpsertArticleTagsResponse
-	35,  // 316: services.datahub.v1.DataHubService.BatchUpsertArticleTags:output_type -> services.datahub.v1.BatchUpsertArticleTagsResponse
-	37,  // 317: services.datahub.v1.DataHubService.ListUntaggedArticles:output_type -> services.datahub.v1.ListUntaggedArticlesResponse
-	41,  // 318: services.datahub.v1.DataHubService.BatchGetTagsByArticleIDs:output_type -> services.datahub.v1.BatchGetTagsByArticleIDsResponse
-	43,  // 319: services.datahub.v1.DataHubService.DeleteArticleSummary:output_type -> services.datahub.v1.DeleteArticleSummaryResponse
-	45,  // 320: services.datahub.v1.DataHubService.CheckArticleSummaryExists:output_type -> services.datahub.v1.CheckArticleSummaryExistsResponse
-	48,  // 321: services.datahub.v1.DataHubService.FindArticlesWithSummaries:output_type -> services.datahub.v1.FindArticlesWithSummariesResponse
-	51,  // 322: services.datahub.v1.DataHubService.ListUnsummarizedArticles:output_type -> services.datahub.v1.ListUnsummarizedArticlesResponse
-	53,  // 323: services.datahub.v1.DataHubService.HasUnsummarizedArticles:output_type -> services.datahub.v1.HasUnsummarizedArticlesResponse
-	55,  // 324: services.datahub.v1.DataHubService.GetEmptyFeedID:output_type -> services.datahub.v1.GetEmptyFeedIDResponse
-	57,  // 325: services.datahub.v1.DataHubService.FetchTagCloud:output_type -> services.datahub.v1.FetchTagCloudResponse
-	60,  // 326: services.datahub.v1.DataHubService.FetchArticlesByTag:output_type -> services.datahub.v1.FetchArticlesByTagResponse
-	65,  // 327: services.datahub.v1.DataHubService.ListRecapArticles:output_type -> services.datahub.v1.ListRecapArticlesResponse
-	67,  // 328: services.datahub.v1.DataHubService.ListFeedsInWindow:output_type -> services.datahub.v1.ListFeedsInWindowResponse
-	69,  // 329: services.datahub.v1.DataHubService.GetSystemUser:output_type -> services.datahub.v1.GetSystemUserResponse
-	72,  // 330: services.datahub.v1.DataHubService.ListRecentArticles:output_type -> services.datahub.v1.ListRecentArticlesResponse
-	75,  // 331: services.datahub.v1.DataHubService.ClaimOutboxBatch:output_type -> services.datahub.v1.ClaimOutboxBatchResponse
-	77,  // 332: services.datahub.v1.DataHubService.MarkOutboxProcessed:output_type -> services.datahub.v1.MarkOutboxProcessedResponse
-	79,  // 333: services.datahub.v1.DataHubService.ReleaseOutboxEvent:output_type -> services.datahub.v1.ReleaseOutboxEventResponse
-	81,  // 334: services.datahub.v1.DataHubService.PruneOutboxEvents:output_type -> services.datahub.v1.PruneOutboxEventsResponse
-	84,  // 335: services.datahub.v1.DataHubService.GetArticleHead:output_type -> services.datahub.v1.GetArticleHeadResponse
-	86,  // 336: services.datahub.v1.DataHubService.BatchGetOgImageURLs:output_type -> services.datahub.v1.BatchGetOgImageURLsResponse
-	89,  // 337: services.datahub.v1.DataHubService.ListFeedsMissingOgImage:output_type -> services.datahub.v1.ListFeedsMissingOgImageResponse
-	98,  // 338: services.datahub.v1.DataHubService.ListUnwarmedOgImageURLs:output_type -> services.datahub.v1.ListUnwarmedOgImageURLsResponse
-	100, // 339: services.datahub.v1.DataHubService.PurgeExpiredArticleHeads:output_type -> services.datahub.v1.PurgeExpiredArticleHeadsResponse
-	92,  // 340: services.datahub.v1.DataHubService.GetFeedOgImageTargets:output_type -> services.datahub.v1.GetFeedOgImageTargetsResponse
-	94,  // 341: services.datahub.v1.DataHubService.SaveFeedOgImage:output_type -> services.datahub.v1.SaveFeedOgImageResponse
-	96,  // 342: services.datahub.v1.DataHubService.PurgeExpiredFeedOgImages:output_type -> services.datahub.v1.PurgeExpiredFeedOgImagesResponse
-	103, // 343: services.datahub.v1.DataHubService.GetImageProxyCache:output_type -> services.datahub.v1.GetImageProxyCacheResponse
-	105, // 344: services.datahub.v1.DataHubService.PutImageProxyCache:output_type -> services.datahub.v1.PutImageProxyCacheResponse
-	107, // 345: services.datahub.v1.DataHubService.EvictExpiredImageProxyCache:output_type -> services.datahub.v1.EvictExpiredImageProxyCacheResponse
-	109, // 346: services.datahub.v1.DataHubService.PurgeImageProxyCacheOlderThan:output_type -> services.datahub.v1.PurgeImageProxyCacheOlderThanResponse
-	112, // 347: services.datahub.v1.DataHubService.GetScrapingDomainByDomain:output_type -> services.datahub.v1.GetScrapingDomainByDomainResponse
-	114, // 348: services.datahub.v1.DataHubService.GetScrapingDomainByID:output_type -> services.datahub.v1.GetScrapingDomainByIDResponse
-	116, // 349: services.datahub.v1.DataHubService.SaveScrapingDomain:output_type -> services.datahub.v1.SaveScrapingDomainResponse
-	118, // 350: services.datahub.v1.DataHubService.ListScrapingDomains:output_type -> services.datahub.v1.ListScrapingDomainsResponse
-	121, // 351: services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy:output_type -> services.datahub.v1.UpdateScrapingDomainPolicyResponse
-	123, // 352: services.datahub.v1.DataHubService.SaveDeclinedDomain:output_type -> services.datahub.v1.SaveDeclinedDomainResponse
-	125, // 353: services.datahub.v1.DataHubService.IsDomainDeclined:output_type -> services.datahub.v1.IsDomainDeclinedResponse
-	127, // 354: services.datahub.v1.DataHubService.ListSubscribedUserIDsByFeedLinkID:output_type -> services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDResponse
-	129, // 355: services.datahub.v1.DataHubService.CheckArticleExistsByURLForUser:output_type -> services.datahub.v1.CheckArticleExistsByURLForUserResponse
-	131, // 356: services.datahub.v1.DataHubService.ArchiveArticle:output_type -> services.datahub.v1.ArchiveArticleResponse
-	133, // 357: services.datahub.v1.DataHubService.SaveArticleHead:output_type -> services.datahub.v1.SaveArticleHeadResponse
-	137, // 358: services.datahub.v1.DataHubService.GetArticleByURL:output_type -> services.datahub.v1.GetArticleByURLResponse
-	139, // 359: services.datahub.v1.DataHubService.BatchGetArticlesByURLs:output_type -> services.datahub.v1.BatchGetArticlesByURLsResponse
-	141, // 360: services.datahub.v1.DataHubService.GetArticleContentByID:output_type -> services.datahub.v1.GetArticleContentByIDResponse
-	143, // 361: services.datahub.v1.DataHubService.ListArticlesCursor:output_type -> services.datahub.v1.ListArticlesCursorResponse
-	145, // 362: services.datahub.v1.DataHubService.ListArticleIDsCursor:output_type -> services.datahub.v1.ListArticleIDsCursorResponse
-	147, // 363: services.datahub.v1.DataHubService.BatchGetArticlesByIDs:output_type -> services.datahub.v1.BatchGetArticlesByIDsResponse
-	149, // 364: services.datahub.v1.DataHubService.GetLatestArticleByFeedID:output_type -> services.datahub.v1.GetLatestArticleByFeedIDResponse
-	151, // 365: services.datahub.v1.DataHubService.LookupArticleURL:output_type -> services.datahub.v1.LookupArticleURLResponse
-	154, // 366: services.datahub.v1.DataHubService.CountBackfillArticles:output_type -> services.datahub.v1.CountBackfillArticlesResponse
-	156, // 367: services.datahub.v1.DataHubService.ListBackfillArticles:output_type -> services.datahub.v1.ListBackfillArticlesResponse
-	159, // 368: services.datahub.v1.DataHubService.CountBackfillSummaryTitles:output_type -> services.datahub.v1.CountBackfillSummaryTitlesResponse
-	161, // 369: services.datahub.v1.DataHubService.ListBackfillSummaryTitles:output_type -> services.datahub.v1.ListBackfillSummaryTitlesResponse
-	174, // 370: services.datahub.v1.DataHubService.RegisterFeedLink:output_type -> services.datahub.v1.RegisterFeedLinkResponse
-	176, // 371: services.datahub.v1.DataHubService.BulkRegisterFeedLinks:output_type -> services.datahub.v1.BulkRegisterFeedLinksResponse
-	178, // 372: services.datahub.v1.DataHubService.ListFeedLinks:output_type -> services.datahub.v1.ListFeedLinksResponse
-	180, // 373: services.datahub.v1.DataHubService.ListFeedLinksWithHealth:output_type -> services.datahub.v1.ListFeedLinksWithHealthResponse
-	182, // 374: services.datahub.v1.DataHubService.DeleteFeedLink:output_type -> services.datahub.v1.DeleteFeedLinkResponse
-	184, // 375: services.datahub.v1.DataHubService.ResolveFeedLinkIDByURL:output_type -> services.datahub.v1.ResolveFeedLinkIDByURLResponse
-	186, // 376: services.datahub.v1.DataHubService.ListFeedLinkDomains:output_type -> services.datahub.v1.ListFeedLinkDomainsResponse
-	188, // 377: services.datahub.v1.DataHubService.ListRSSFeedURLs:output_type -> services.datahub.v1.ListRSSFeedURLsResponse
-	190, // 378: services.datahub.v1.DataHubService.ListFeedLinksForExport:output_type -> services.datahub.v1.ListFeedLinksForExportResponse
-	192, // 379: services.datahub.v1.DataHubService.RecordFeedLinkFailure:output_type -> services.datahub.v1.RecordFeedLinkFailureResponse
-	194, // 380: services.datahub.v1.DataHubService.ResetFeedLinkFailures:output_type -> services.datahub.v1.ResetFeedLinkFailuresResponse
-	196, // 381: services.datahub.v1.DataHubService.RegisterFeeds:output_type -> services.datahub.v1.RegisterFeedsResponse
-	198, // 382: services.datahub.v1.DataHubService.ListFeedsCursor:output_type -> services.datahub.v1.ListFeedsCursorResponse
-	200, // 383: services.datahub.v1.DataHubService.ListFeedsPage:output_type -> services.datahub.v1.ListFeedsPageResponse
-	202, // 384: services.datahub.v1.DataHubService.ListFeedsLimit:output_type -> services.datahub.v1.ListFeedsLimitResponse
-	204, // 385: services.datahub.v1.DataHubService.GetSingleFeed:output_type -> services.datahub.v1.GetSingleFeedResponse
-	206, // 386: services.datahub.v1.DataHubService.ListFeedsByFeedLinkID:output_type -> services.datahub.v1.ListFeedsByFeedLinkIDResponse
-	208, // 387: services.datahub.v1.DataHubService.GetFeedSummary:output_type -> services.datahub.v1.GetFeedSummaryResponse
-	210, // 388: services.datahub.v1.DataHubService.GetArticleSummaryByArticleID:output_type -> services.datahub.v1.GetArticleSummaryByArticleIDResponse
-	212, // 389: services.datahub.v1.DataHubService.SearchFeedsByTitle:output_type -> services.datahub.v1.SearchFeedsByTitleResponse
-	214, // 390: services.datahub.v1.DataHubService.GetRandomFeed:output_type -> services.datahub.v1.GetRandomFeedResponse
-	216, // 391: services.datahub.v1.DataHubService.GetFeedURLsByArticleIDs:output_type -> services.datahub.v1.GetFeedURLsByArticleIDsResponse
-	218, // 392: services.datahub.v1.DataHubService.BatchGetFeedTitlesByIDs:output_type -> services.datahub.v1.BatchGetFeedTitlesByIDsResponse
-	220, // 393: services.datahub.v1.DataHubService.GetInoreaderSummariesByURLs:output_type -> services.datahub.v1.GetInoreaderSummariesByURLsResponse
-	223, // 394: services.datahub.v1.DataHubService.MarkFeedRead:output_type -> services.datahub.v1.MarkFeedReadResponse
-	225, // 395: services.datahub.v1.DataHubService.MarkArticleRead:output_type -> services.datahub.v1.MarkArticleReadResponse
-	227, // 396: services.datahub.v1.DataHubService.GetReadFeedIDs:output_type -> services.datahub.v1.GetReadFeedIDsResponse
-	229, // 397: services.datahub.v1.DataHubService.GetAllReadFeedIDs:output_type -> services.datahub.v1.GetAllReadFeedIDsResponse
-	231, // 398: services.datahub.v1.DataHubService.GetUserSubscribedFeedLinkIDs:output_type -> services.datahub.v1.GetUserSubscribedFeedLinkIDsResponse
-	233, // 399: services.datahub.v1.DataHubService.ListSubscriptions:output_type -> services.datahub.v1.ListSubscriptionsResponse
-	235, // 400: services.datahub.v1.DataHubService.Subscribe:output_type -> services.datahub.v1.SubscribeResponse
-	237, // 401: services.datahub.v1.DataHubService.Unsubscribe:output_type -> services.datahub.v1.UnsubscribeResponse
-	239, // 402: services.datahub.v1.DataHubService.SetSubscriptionDailyCap:output_type -> services.datahub.v1.SetSubscriptionDailyCapResponse
-	242, // 403: services.datahub.v1.DataHubService.GetFeedInflowByUser:output_type -> services.datahub.v1.GetFeedInflowByUserResponse
-	244, // 404: services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs:output_type -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse
-	246, // 405: services.datahub.v1.DataHubService.AddFavoriteFeed:output_type -> services.datahub.v1.AddFavoriteFeedResponse
-	248, // 406: services.datahub.v1.DataHubService.RemoveFavoriteFeed:output_type -> services.datahub.v1.RemoveFavoriteFeedResponse
-	251, // 407: services.datahub.v1.DataHubService.GetArticleTags:output_type -> services.datahub.v1.GetArticleTagsResponse
-	253, // 408: services.datahub.v1.DataHubService.GetFeedTags:output_type -> services.datahub.v1.GetFeedTagsResponse
-	256, // 409: services.datahub.v1.DataHubService.GetTagCooccurrences:output_type -> services.datahub.v1.GetTagCooccurrencesResponse
-	259, // 410: services.datahub.v1.DataHubService.SearchTagsByPrefix:output_type -> services.datahub.v1.SearchTagsByPrefixResponse
-	262, // 411: services.datahub.v1.DataHubService.GetTagArticleCounts:output_type -> services.datahub.v1.GetTagArticleCountsResponse
-	265, // 412: services.datahub.v1.DataHubService.ListArticlesByTagID:output_type -> services.datahub.v1.ListArticlesByTagIDResponse
-	267, // 413: services.datahub.v1.DataHubService.ListArticlesByTagName:output_type -> services.datahub.v1.ListArticlesByTagNameResponse
-	269, // 414: services.datahub.v1.DataHubService.GetArticleTitleAndLink:output_type -> services.datahub.v1.GetArticleTitleAndLinkResponse
-	272, // 415: services.datahub.v1.DataHubService.CreateSummaryVersion:output_type -> services.datahub.v1.CreateSummaryVersionResponse
-	274, // 416: services.datahub.v1.DataHubService.MarkSummaryVersionSuperseded:output_type -> services.datahub.v1.MarkSummaryVersionSupersededResponse
-	276, // 417: services.datahub.v1.DataHubService.GetSummaryVersionByID:output_type -> services.datahub.v1.GetSummaryVersionByIDResponse
-	278, // 418: services.datahub.v1.DataHubService.GetLatestSummaryVersion:output_type -> services.datahub.v1.GetLatestSummaryVersionResponse
-	281, // 419: services.datahub.v1.DataHubService.CreateTagSetVersion:output_type -> services.datahub.v1.CreateTagSetVersionResponse
-	283, // 420: services.datahub.v1.DataHubService.MarkTagSetVersionSuperseded:output_type -> services.datahub.v1.MarkTagSetVersionSupersededResponse
-	285, // 421: services.datahub.v1.DataHubService.GetTagSetVersionByID:output_type -> services.datahub.v1.GetTagSetVersionByIDResponse
-	287, // 422: services.datahub.v1.DataHubService.GetFeedAmount:output_type -> services.datahub.v1.GetFeedAmountResponse
-	289, // 423: services.datahub.v1.DataHubService.GetTotalArticlesCount:output_type -> services.datahub.v1.GetTotalArticlesCountResponse
-	291, // 424: services.datahub.v1.DataHubService.GetSummarizedArticlesCount:output_type -> services.datahub.v1.GetSummarizedArticlesCountResponse
-	293, // 425: services.datahub.v1.DataHubService.GetUnsummarizedArticlesCount:output_type -> services.datahub.v1.GetUnsummarizedArticlesCountResponse
-	295, // 426: services.datahub.v1.DataHubService.GetTodayUnreadArticlesCount:output_type -> services.datahub.v1.GetTodayUnreadArticlesCountResponse
-	298, // 427: services.datahub.v1.DataHubService.GetTrendStats:output_type -> services.datahub.v1.GetTrendStatsResponse
-	300, // 428: services.datahub.v1.DataHubService.ListUserFeedIDs:output_type -> services.datahub.v1.ListUserFeedIDsResponse
-	304, // 429: services.datahub.v1.DataHubService.UpsertPushSubscription:output_type -> services.datahub.v1.UpsertPushSubscriptionResponse
-	306, // 430: services.datahub.v1.DataHubService.GetPushSubscription:output_type -> services.datahub.v1.GetPushSubscriptionResponse
-	308, // 431: services.datahub.v1.DataHubService.UpdatePushSubscriptionPreferences:output_type -> services.datahub.v1.UpdatePushSubscriptionPreferencesResponse
-	310, // 432: services.datahub.v1.DataHubService.DeletePushSubscription:output_type -> services.datahub.v1.DeletePushSubscriptionResponse
-	312, // 433: services.datahub.v1.DataHubService.ListPushSubscriptionsForUser:output_type -> services.datahub.v1.ListPushSubscriptionsForUserResponse
-	315, // 434: services.datahub.v1.DataHubService.EnqueueNotification:output_type -> services.datahub.v1.EnqueueNotificationResponse
-	317, // 435: services.datahub.v1.DataHubService.ClaimNotificationBatch:output_type -> services.datahub.v1.ClaimNotificationBatchResponse
-	319, // 436: services.datahub.v1.DataHubService.MarkNotificationSent:output_type -> services.datahub.v1.MarkNotificationSentResponse
-	321, // 437: services.datahub.v1.DataHubService.ReleaseNotification:output_type -> services.datahub.v1.ReleaseNotificationResponse
-	323, // 438: services.datahub.v1.DataHubService.MarkNotificationDead:output_type -> services.datahub.v1.MarkNotificationDeadResponse
-	325, // 439: services.datahub.v1.DataHubService.GetNotificationBacklogAge:output_type -> services.datahub.v1.GetNotificationBacklogAgeResponse
-	304, // [304:440] is the sub-list for method output_type
-	168, // [168:304] is the sub-list for method input_type
+	119, // 215: services.datahub.v1.DataHubService.ListAIMaterialHosts:input_type -> services.datahub.v1.ListAIMaterialHostsRequest
+	122, // 216: services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy:input_type -> services.datahub.v1.UpdateScrapingDomainPolicyRequest
+	124, // 217: services.datahub.v1.DataHubService.SaveDeclinedDomain:input_type -> services.datahub.v1.SaveDeclinedDomainRequest
+	126, // 218: services.datahub.v1.DataHubService.IsDomainDeclined:input_type -> services.datahub.v1.IsDomainDeclinedRequest
+	128, // 219: services.datahub.v1.DataHubService.ListSubscribedUserIDsByFeedLinkID:input_type -> services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDRequest
+	130, // 220: services.datahub.v1.DataHubService.CheckArticleExistsByURLForUser:input_type -> services.datahub.v1.CheckArticleExistsByURLForUserRequest
+	132, // 221: services.datahub.v1.DataHubService.ArchiveArticle:input_type -> services.datahub.v1.ArchiveArticleRequest
+	134, // 222: services.datahub.v1.DataHubService.SaveArticleHead:input_type -> services.datahub.v1.SaveArticleHeadRequest
+	138, // 223: services.datahub.v1.DataHubService.GetArticleByURL:input_type -> services.datahub.v1.GetArticleByURLRequest
+	140, // 224: services.datahub.v1.DataHubService.BatchGetArticlesByURLs:input_type -> services.datahub.v1.BatchGetArticlesByURLsRequest
+	142, // 225: services.datahub.v1.DataHubService.GetArticleContentByID:input_type -> services.datahub.v1.GetArticleContentByIDRequest
+	144, // 226: services.datahub.v1.DataHubService.ListArticlesCursor:input_type -> services.datahub.v1.ListArticlesCursorRequest
+	146, // 227: services.datahub.v1.DataHubService.ListArticleIDsCursor:input_type -> services.datahub.v1.ListArticleIDsCursorRequest
+	148, // 228: services.datahub.v1.DataHubService.BatchGetArticlesByIDs:input_type -> services.datahub.v1.BatchGetArticlesByIDsRequest
+	150, // 229: services.datahub.v1.DataHubService.GetLatestArticleByFeedID:input_type -> services.datahub.v1.GetLatestArticleByFeedIDRequest
+	152, // 230: services.datahub.v1.DataHubService.LookupArticleURL:input_type -> services.datahub.v1.LookupArticleURLRequest
+	155, // 231: services.datahub.v1.DataHubService.CountBackfillArticles:input_type -> services.datahub.v1.CountBackfillArticlesRequest
+	157, // 232: services.datahub.v1.DataHubService.ListBackfillArticles:input_type -> services.datahub.v1.ListBackfillArticlesRequest
+	160, // 233: services.datahub.v1.DataHubService.CountBackfillSummaryTitles:input_type -> services.datahub.v1.CountBackfillSummaryTitlesRequest
+	162, // 234: services.datahub.v1.DataHubService.ListBackfillSummaryTitles:input_type -> services.datahub.v1.ListBackfillSummaryTitlesRequest
+	175, // 235: services.datahub.v1.DataHubService.RegisterFeedLink:input_type -> services.datahub.v1.RegisterFeedLinkRequest
+	177, // 236: services.datahub.v1.DataHubService.BulkRegisterFeedLinks:input_type -> services.datahub.v1.BulkRegisterFeedLinksRequest
+	179, // 237: services.datahub.v1.DataHubService.ListFeedLinks:input_type -> services.datahub.v1.ListFeedLinksRequest
+	181, // 238: services.datahub.v1.DataHubService.ListFeedLinksWithHealth:input_type -> services.datahub.v1.ListFeedLinksWithHealthRequest
+	183, // 239: services.datahub.v1.DataHubService.DeleteFeedLink:input_type -> services.datahub.v1.DeleteFeedLinkRequest
+	185, // 240: services.datahub.v1.DataHubService.ResolveFeedLinkIDByURL:input_type -> services.datahub.v1.ResolveFeedLinkIDByURLRequest
+	187, // 241: services.datahub.v1.DataHubService.ListFeedLinkDomains:input_type -> services.datahub.v1.ListFeedLinkDomainsRequest
+	189, // 242: services.datahub.v1.DataHubService.ListRSSFeedURLs:input_type -> services.datahub.v1.ListRSSFeedURLsRequest
+	191, // 243: services.datahub.v1.DataHubService.ListFeedLinksForExport:input_type -> services.datahub.v1.ListFeedLinksForExportRequest
+	193, // 244: services.datahub.v1.DataHubService.RecordFeedLinkFailure:input_type -> services.datahub.v1.RecordFeedLinkFailureRequest
+	195, // 245: services.datahub.v1.DataHubService.ResetFeedLinkFailures:input_type -> services.datahub.v1.ResetFeedLinkFailuresRequest
+	197, // 246: services.datahub.v1.DataHubService.RegisterFeeds:input_type -> services.datahub.v1.RegisterFeedsRequest
+	199, // 247: services.datahub.v1.DataHubService.ListFeedsCursor:input_type -> services.datahub.v1.ListFeedsCursorRequest
+	201, // 248: services.datahub.v1.DataHubService.ListFeedsPage:input_type -> services.datahub.v1.ListFeedsPageRequest
+	203, // 249: services.datahub.v1.DataHubService.ListFeedsLimit:input_type -> services.datahub.v1.ListFeedsLimitRequest
+	205, // 250: services.datahub.v1.DataHubService.GetSingleFeed:input_type -> services.datahub.v1.GetSingleFeedRequest
+	207, // 251: services.datahub.v1.DataHubService.ListFeedsByFeedLinkID:input_type -> services.datahub.v1.ListFeedsByFeedLinkIDRequest
+	209, // 252: services.datahub.v1.DataHubService.GetFeedSummary:input_type -> services.datahub.v1.GetFeedSummaryRequest
+	211, // 253: services.datahub.v1.DataHubService.GetArticleSummaryByArticleID:input_type -> services.datahub.v1.GetArticleSummaryByArticleIDRequest
+	213, // 254: services.datahub.v1.DataHubService.SearchFeedsByTitle:input_type -> services.datahub.v1.SearchFeedsByTitleRequest
+	215, // 255: services.datahub.v1.DataHubService.GetRandomFeed:input_type -> services.datahub.v1.GetRandomFeedRequest
+	217, // 256: services.datahub.v1.DataHubService.GetFeedURLsByArticleIDs:input_type -> services.datahub.v1.GetFeedURLsByArticleIDsRequest
+	219, // 257: services.datahub.v1.DataHubService.BatchGetFeedTitlesByIDs:input_type -> services.datahub.v1.BatchGetFeedTitlesByIDsRequest
+	221, // 258: services.datahub.v1.DataHubService.GetInoreaderSummariesByURLs:input_type -> services.datahub.v1.GetInoreaderSummariesByURLsRequest
+	224, // 259: services.datahub.v1.DataHubService.MarkFeedRead:input_type -> services.datahub.v1.MarkFeedReadRequest
+	226, // 260: services.datahub.v1.DataHubService.MarkArticleRead:input_type -> services.datahub.v1.MarkArticleReadRequest
+	228, // 261: services.datahub.v1.DataHubService.GetReadFeedIDs:input_type -> services.datahub.v1.GetReadFeedIDsRequest
+	230, // 262: services.datahub.v1.DataHubService.GetAllReadFeedIDs:input_type -> services.datahub.v1.GetAllReadFeedIDsRequest
+	232, // 263: services.datahub.v1.DataHubService.GetUserSubscribedFeedLinkIDs:input_type -> services.datahub.v1.GetUserSubscribedFeedLinkIDsRequest
+	234, // 264: services.datahub.v1.DataHubService.ListSubscriptions:input_type -> services.datahub.v1.ListSubscriptionsRequest
+	236, // 265: services.datahub.v1.DataHubService.Subscribe:input_type -> services.datahub.v1.SubscribeRequest
+	238, // 266: services.datahub.v1.DataHubService.Unsubscribe:input_type -> services.datahub.v1.UnsubscribeRequest
+	240, // 267: services.datahub.v1.DataHubService.SetSubscriptionDailyCap:input_type -> services.datahub.v1.SetSubscriptionDailyCapRequest
+	243, // 268: services.datahub.v1.DataHubService.GetFeedInflowByUser:input_type -> services.datahub.v1.GetFeedInflowByUserRequest
+	245, // 269: services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs:input_type -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsRequest
+	247, // 270: services.datahub.v1.DataHubService.AddFavoriteFeed:input_type -> services.datahub.v1.AddFavoriteFeedRequest
+	249, // 271: services.datahub.v1.DataHubService.RemoveFavoriteFeed:input_type -> services.datahub.v1.RemoveFavoriteFeedRequest
+	252, // 272: services.datahub.v1.DataHubService.GetArticleTags:input_type -> services.datahub.v1.GetArticleTagsRequest
+	254, // 273: services.datahub.v1.DataHubService.GetFeedTags:input_type -> services.datahub.v1.GetFeedTagsRequest
+	257, // 274: services.datahub.v1.DataHubService.GetTagCooccurrences:input_type -> services.datahub.v1.GetTagCooccurrencesRequest
+	260, // 275: services.datahub.v1.DataHubService.SearchTagsByPrefix:input_type -> services.datahub.v1.SearchTagsByPrefixRequest
+	263, // 276: services.datahub.v1.DataHubService.GetTagArticleCounts:input_type -> services.datahub.v1.GetTagArticleCountsRequest
+	266, // 277: services.datahub.v1.DataHubService.ListArticlesByTagID:input_type -> services.datahub.v1.ListArticlesByTagIDRequest
+	268, // 278: services.datahub.v1.DataHubService.ListArticlesByTagName:input_type -> services.datahub.v1.ListArticlesByTagNameRequest
+	270, // 279: services.datahub.v1.DataHubService.GetArticleTitleAndLink:input_type -> services.datahub.v1.GetArticleTitleAndLinkRequest
+	273, // 280: services.datahub.v1.DataHubService.CreateSummaryVersion:input_type -> services.datahub.v1.CreateSummaryVersionRequest
+	275, // 281: services.datahub.v1.DataHubService.MarkSummaryVersionSuperseded:input_type -> services.datahub.v1.MarkSummaryVersionSupersededRequest
+	277, // 282: services.datahub.v1.DataHubService.GetSummaryVersionByID:input_type -> services.datahub.v1.GetSummaryVersionByIDRequest
+	279, // 283: services.datahub.v1.DataHubService.GetLatestSummaryVersion:input_type -> services.datahub.v1.GetLatestSummaryVersionRequest
+	282, // 284: services.datahub.v1.DataHubService.CreateTagSetVersion:input_type -> services.datahub.v1.CreateTagSetVersionRequest
+	284, // 285: services.datahub.v1.DataHubService.MarkTagSetVersionSuperseded:input_type -> services.datahub.v1.MarkTagSetVersionSupersededRequest
+	286, // 286: services.datahub.v1.DataHubService.GetTagSetVersionByID:input_type -> services.datahub.v1.GetTagSetVersionByIDRequest
+	288, // 287: services.datahub.v1.DataHubService.GetFeedAmount:input_type -> services.datahub.v1.GetFeedAmountRequest
+	290, // 288: services.datahub.v1.DataHubService.GetTotalArticlesCount:input_type -> services.datahub.v1.GetTotalArticlesCountRequest
+	292, // 289: services.datahub.v1.DataHubService.GetSummarizedArticlesCount:input_type -> services.datahub.v1.GetSummarizedArticlesCountRequest
+	294, // 290: services.datahub.v1.DataHubService.GetUnsummarizedArticlesCount:input_type -> services.datahub.v1.GetUnsummarizedArticlesCountRequest
+	296, // 291: services.datahub.v1.DataHubService.GetTodayUnreadArticlesCount:input_type -> services.datahub.v1.GetTodayUnreadArticlesCountRequest
+	299, // 292: services.datahub.v1.DataHubService.GetTrendStats:input_type -> services.datahub.v1.GetTrendStatsRequest
+	301, // 293: services.datahub.v1.DataHubService.ListUserFeedIDs:input_type -> services.datahub.v1.ListUserFeedIDsRequest
+	305, // 294: services.datahub.v1.DataHubService.UpsertPushSubscription:input_type -> services.datahub.v1.UpsertPushSubscriptionRequest
+	307, // 295: services.datahub.v1.DataHubService.GetPushSubscription:input_type -> services.datahub.v1.GetPushSubscriptionRequest
+	309, // 296: services.datahub.v1.DataHubService.UpdatePushSubscriptionPreferences:input_type -> services.datahub.v1.UpdatePushSubscriptionPreferencesRequest
+	311, // 297: services.datahub.v1.DataHubService.DeletePushSubscription:input_type -> services.datahub.v1.DeletePushSubscriptionRequest
+	313, // 298: services.datahub.v1.DataHubService.ListPushSubscriptionsForUser:input_type -> services.datahub.v1.ListPushSubscriptionsForUserRequest
+	316, // 299: services.datahub.v1.DataHubService.EnqueueNotification:input_type -> services.datahub.v1.EnqueueNotificationRequest
+	318, // 300: services.datahub.v1.DataHubService.ClaimNotificationBatch:input_type -> services.datahub.v1.ClaimNotificationBatchRequest
+	320, // 301: services.datahub.v1.DataHubService.MarkNotificationSent:input_type -> services.datahub.v1.MarkNotificationSentRequest
+	322, // 302: services.datahub.v1.DataHubService.ReleaseNotification:input_type -> services.datahub.v1.ReleaseNotificationRequest
+	324, // 303: services.datahub.v1.DataHubService.MarkNotificationDead:input_type -> services.datahub.v1.MarkNotificationDeadRequest
+	326, // 304: services.datahub.v1.DataHubService.GetNotificationBacklogAge:input_type -> services.datahub.v1.GetNotificationBacklogAgeRequest
+	9,   // 305: services.datahub.v1.DataHubService.ListArticlesWithTags:output_type -> services.datahub.v1.ListArticlesWithTagsResponse
+	11,  // 306: services.datahub.v1.DataHubService.ListArticlesWithTagsForward:output_type -> services.datahub.v1.ListArticlesWithTagsForwardResponse
+	13,  // 307: services.datahub.v1.DataHubService.ListDeletedArticles:output_type -> services.datahub.v1.ListDeletedArticlesResponse
+	15,  // 308: services.datahub.v1.DataHubService.GetLatestArticleTimestamp:output_type -> services.datahub.v1.GetLatestArticleTimestampResponse
+	17,  // 309: services.datahub.v1.DataHubService.GetArticleByID:output_type -> services.datahub.v1.GetArticleByIDResponse
+	19,  // 310: services.datahub.v1.DataHubService.CheckArticleExists:output_type -> services.datahub.v1.CheckArticleExistsResponse
+	21,  // 311: services.datahub.v1.DataHubService.CreateArticle:output_type -> services.datahub.v1.CreateArticleResponse
+	23,  // 312: services.datahub.v1.DataHubService.SaveArticleSummary:output_type -> services.datahub.v1.SaveArticleSummaryResponse
+	25,  // 313: services.datahub.v1.DataHubService.GetArticleContent:output_type -> services.datahub.v1.GetArticleContentResponse
+	27,  // 314: services.datahub.v1.DataHubService.GetFeedID:output_type -> services.datahub.v1.GetFeedIDResponse
+	29,  // 315: services.datahub.v1.DataHubService.ListFeedURLs:output_type -> services.datahub.v1.ListFeedURLsResponse
+	33,  // 316: services.datahub.v1.DataHubService.UpsertArticleTags:output_type -> services.datahub.v1.UpsertArticleTagsResponse
+	35,  // 317: services.datahub.v1.DataHubService.BatchUpsertArticleTags:output_type -> services.datahub.v1.BatchUpsertArticleTagsResponse
+	37,  // 318: services.datahub.v1.DataHubService.ListUntaggedArticles:output_type -> services.datahub.v1.ListUntaggedArticlesResponse
+	41,  // 319: services.datahub.v1.DataHubService.BatchGetTagsByArticleIDs:output_type -> services.datahub.v1.BatchGetTagsByArticleIDsResponse
+	43,  // 320: services.datahub.v1.DataHubService.DeleteArticleSummary:output_type -> services.datahub.v1.DeleteArticleSummaryResponse
+	45,  // 321: services.datahub.v1.DataHubService.CheckArticleSummaryExists:output_type -> services.datahub.v1.CheckArticleSummaryExistsResponse
+	48,  // 322: services.datahub.v1.DataHubService.FindArticlesWithSummaries:output_type -> services.datahub.v1.FindArticlesWithSummariesResponse
+	51,  // 323: services.datahub.v1.DataHubService.ListUnsummarizedArticles:output_type -> services.datahub.v1.ListUnsummarizedArticlesResponse
+	53,  // 324: services.datahub.v1.DataHubService.HasUnsummarizedArticles:output_type -> services.datahub.v1.HasUnsummarizedArticlesResponse
+	55,  // 325: services.datahub.v1.DataHubService.GetEmptyFeedID:output_type -> services.datahub.v1.GetEmptyFeedIDResponse
+	57,  // 326: services.datahub.v1.DataHubService.FetchTagCloud:output_type -> services.datahub.v1.FetchTagCloudResponse
+	60,  // 327: services.datahub.v1.DataHubService.FetchArticlesByTag:output_type -> services.datahub.v1.FetchArticlesByTagResponse
+	65,  // 328: services.datahub.v1.DataHubService.ListRecapArticles:output_type -> services.datahub.v1.ListRecapArticlesResponse
+	67,  // 329: services.datahub.v1.DataHubService.ListFeedsInWindow:output_type -> services.datahub.v1.ListFeedsInWindowResponse
+	69,  // 330: services.datahub.v1.DataHubService.GetSystemUser:output_type -> services.datahub.v1.GetSystemUserResponse
+	72,  // 331: services.datahub.v1.DataHubService.ListRecentArticles:output_type -> services.datahub.v1.ListRecentArticlesResponse
+	75,  // 332: services.datahub.v1.DataHubService.ClaimOutboxBatch:output_type -> services.datahub.v1.ClaimOutboxBatchResponse
+	77,  // 333: services.datahub.v1.DataHubService.MarkOutboxProcessed:output_type -> services.datahub.v1.MarkOutboxProcessedResponse
+	79,  // 334: services.datahub.v1.DataHubService.ReleaseOutboxEvent:output_type -> services.datahub.v1.ReleaseOutboxEventResponse
+	81,  // 335: services.datahub.v1.DataHubService.PruneOutboxEvents:output_type -> services.datahub.v1.PruneOutboxEventsResponse
+	84,  // 336: services.datahub.v1.DataHubService.GetArticleHead:output_type -> services.datahub.v1.GetArticleHeadResponse
+	86,  // 337: services.datahub.v1.DataHubService.BatchGetOgImageURLs:output_type -> services.datahub.v1.BatchGetOgImageURLsResponse
+	89,  // 338: services.datahub.v1.DataHubService.ListFeedsMissingOgImage:output_type -> services.datahub.v1.ListFeedsMissingOgImageResponse
+	98,  // 339: services.datahub.v1.DataHubService.ListUnwarmedOgImageURLs:output_type -> services.datahub.v1.ListUnwarmedOgImageURLsResponse
+	100, // 340: services.datahub.v1.DataHubService.PurgeExpiredArticleHeads:output_type -> services.datahub.v1.PurgeExpiredArticleHeadsResponse
+	92,  // 341: services.datahub.v1.DataHubService.GetFeedOgImageTargets:output_type -> services.datahub.v1.GetFeedOgImageTargetsResponse
+	94,  // 342: services.datahub.v1.DataHubService.SaveFeedOgImage:output_type -> services.datahub.v1.SaveFeedOgImageResponse
+	96,  // 343: services.datahub.v1.DataHubService.PurgeExpiredFeedOgImages:output_type -> services.datahub.v1.PurgeExpiredFeedOgImagesResponse
+	103, // 344: services.datahub.v1.DataHubService.GetImageProxyCache:output_type -> services.datahub.v1.GetImageProxyCacheResponse
+	105, // 345: services.datahub.v1.DataHubService.PutImageProxyCache:output_type -> services.datahub.v1.PutImageProxyCacheResponse
+	107, // 346: services.datahub.v1.DataHubService.EvictExpiredImageProxyCache:output_type -> services.datahub.v1.EvictExpiredImageProxyCacheResponse
+	109, // 347: services.datahub.v1.DataHubService.PurgeImageProxyCacheOlderThan:output_type -> services.datahub.v1.PurgeImageProxyCacheOlderThanResponse
+	112, // 348: services.datahub.v1.DataHubService.GetScrapingDomainByDomain:output_type -> services.datahub.v1.GetScrapingDomainByDomainResponse
+	114, // 349: services.datahub.v1.DataHubService.GetScrapingDomainByID:output_type -> services.datahub.v1.GetScrapingDomainByIDResponse
+	116, // 350: services.datahub.v1.DataHubService.SaveScrapingDomain:output_type -> services.datahub.v1.SaveScrapingDomainResponse
+	118, // 351: services.datahub.v1.DataHubService.ListScrapingDomains:output_type -> services.datahub.v1.ListScrapingDomainsResponse
+	120, // 352: services.datahub.v1.DataHubService.ListAIMaterialHosts:output_type -> services.datahub.v1.ListAIMaterialHostsResponse
+	123, // 353: services.datahub.v1.DataHubService.UpdateScrapingDomainPolicy:output_type -> services.datahub.v1.UpdateScrapingDomainPolicyResponse
+	125, // 354: services.datahub.v1.DataHubService.SaveDeclinedDomain:output_type -> services.datahub.v1.SaveDeclinedDomainResponse
+	127, // 355: services.datahub.v1.DataHubService.IsDomainDeclined:output_type -> services.datahub.v1.IsDomainDeclinedResponse
+	129, // 356: services.datahub.v1.DataHubService.ListSubscribedUserIDsByFeedLinkID:output_type -> services.datahub.v1.ListSubscribedUserIDsByFeedLinkIDResponse
+	131, // 357: services.datahub.v1.DataHubService.CheckArticleExistsByURLForUser:output_type -> services.datahub.v1.CheckArticleExistsByURLForUserResponse
+	133, // 358: services.datahub.v1.DataHubService.ArchiveArticle:output_type -> services.datahub.v1.ArchiveArticleResponse
+	135, // 359: services.datahub.v1.DataHubService.SaveArticleHead:output_type -> services.datahub.v1.SaveArticleHeadResponse
+	139, // 360: services.datahub.v1.DataHubService.GetArticleByURL:output_type -> services.datahub.v1.GetArticleByURLResponse
+	141, // 361: services.datahub.v1.DataHubService.BatchGetArticlesByURLs:output_type -> services.datahub.v1.BatchGetArticlesByURLsResponse
+	143, // 362: services.datahub.v1.DataHubService.GetArticleContentByID:output_type -> services.datahub.v1.GetArticleContentByIDResponse
+	145, // 363: services.datahub.v1.DataHubService.ListArticlesCursor:output_type -> services.datahub.v1.ListArticlesCursorResponse
+	147, // 364: services.datahub.v1.DataHubService.ListArticleIDsCursor:output_type -> services.datahub.v1.ListArticleIDsCursorResponse
+	149, // 365: services.datahub.v1.DataHubService.BatchGetArticlesByIDs:output_type -> services.datahub.v1.BatchGetArticlesByIDsResponse
+	151, // 366: services.datahub.v1.DataHubService.GetLatestArticleByFeedID:output_type -> services.datahub.v1.GetLatestArticleByFeedIDResponse
+	153, // 367: services.datahub.v1.DataHubService.LookupArticleURL:output_type -> services.datahub.v1.LookupArticleURLResponse
+	156, // 368: services.datahub.v1.DataHubService.CountBackfillArticles:output_type -> services.datahub.v1.CountBackfillArticlesResponse
+	158, // 369: services.datahub.v1.DataHubService.ListBackfillArticles:output_type -> services.datahub.v1.ListBackfillArticlesResponse
+	161, // 370: services.datahub.v1.DataHubService.CountBackfillSummaryTitles:output_type -> services.datahub.v1.CountBackfillSummaryTitlesResponse
+	163, // 371: services.datahub.v1.DataHubService.ListBackfillSummaryTitles:output_type -> services.datahub.v1.ListBackfillSummaryTitlesResponse
+	176, // 372: services.datahub.v1.DataHubService.RegisterFeedLink:output_type -> services.datahub.v1.RegisterFeedLinkResponse
+	178, // 373: services.datahub.v1.DataHubService.BulkRegisterFeedLinks:output_type -> services.datahub.v1.BulkRegisterFeedLinksResponse
+	180, // 374: services.datahub.v1.DataHubService.ListFeedLinks:output_type -> services.datahub.v1.ListFeedLinksResponse
+	182, // 375: services.datahub.v1.DataHubService.ListFeedLinksWithHealth:output_type -> services.datahub.v1.ListFeedLinksWithHealthResponse
+	184, // 376: services.datahub.v1.DataHubService.DeleteFeedLink:output_type -> services.datahub.v1.DeleteFeedLinkResponse
+	186, // 377: services.datahub.v1.DataHubService.ResolveFeedLinkIDByURL:output_type -> services.datahub.v1.ResolveFeedLinkIDByURLResponse
+	188, // 378: services.datahub.v1.DataHubService.ListFeedLinkDomains:output_type -> services.datahub.v1.ListFeedLinkDomainsResponse
+	190, // 379: services.datahub.v1.DataHubService.ListRSSFeedURLs:output_type -> services.datahub.v1.ListRSSFeedURLsResponse
+	192, // 380: services.datahub.v1.DataHubService.ListFeedLinksForExport:output_type -> services.datahub.v1.ListFeedLinksForExportResponse
+	194, // 381: services.datahub.v1.DataHubService.RecordFeedLinkFailure:output_type -> services.datahub.v1.RecordFeedLinkFailureResponse
+	196, // 382: services.datahub.v1.DataHubService.ResetFeedLinkFailures:output_type -> services.datahub.v1.ResetFeedLinkFailuresResponse
+	198, // 383: services.datahub.v1.DataHubService.RegisterFeeds:output_type -> services.datahub.v1.RegisterFeedsResponse
+	200, // 384: services.datahub.v1.DataHubService.ListFeedsCursor:output_type -> services.datahub.v1.ListFeedsCursorResponse
+	202, // 385: services.datahub.v1.DataHubService.ListFeedsPage:output_type -> services.datahub.v1.ListFeedsPageResponse
+	204, // 386: services.datahub.v1.DataHubService.ListFeedsLimit:output_type -> services.datahub.v1.ListFeedsLimitResponse
+	206, // 387: services.datahub.v1.DataHubService.GetSingleFeed:output_type -> services.datahub.v1.GetSingleFeedResponse
+	208, // 388: services.datahub.v1.DataHubService.ListFeedsByFeedLinkID:output_type -> services.datahub.v1.ListFeedsByFeedLinkIDResponse
+	210, // 389: services.datahub.v1.DataHubService.GetFeedSummary:output_type -> services.datahub.v1.GetFeedSummaryResponse
+	212, // 390: services.datahub.v1.DataHubService.GetArticleSummaryByArticleID:output_type -> services.datahub.v1.GetArticleSummaryByArticleIDResponse
+	214, // 391: services.datahub.v1.DataHubService.SearchFeedsByTitle:output_type -> services.datahub.v1.SearchFeedsByTitleResponse
+	216, // 392: services.datahub.v1.DataHubService.GetRandomFeed:output_type -> services.datahub.v1.GetRandomFeedResponse
+	218, // 393: services.datahub.v1.DataHubService.GetFeedURLsByArticleIDs:output_type -> services.datahub.v1.GetFeedURLsByArticleIDsResponse
+	220, // 394: services.datahub.v1.DataHubService.BatchGetFeedTitlesByIDs:output_type -> services.datahub.v1.BatchGetFeedTitlesByIDsResponse
+	222, // 395: services.datahub.v1.DataHubService.GetInoreaderSummariesByURLs:output_type -> services.datahub.v1.GetInoreaderSummariesByURLsResponse
+	225, // 396: services.datahub.v1.DataHubService.MarkFeedRead:output_type -> services.datahub.v1.MarkFeedReadResponse
+	227, // 397: services.datahub.v1.DataHubService.MarkArticleRead:output_type -> services.datahub.v1.MarkArticleReadResponse
+	229, // 398: services.datahub.v1.DataHubService.GetReadFeedIDs:output_type -> services.datahub.v1.GetReadFeedIDsResponse
+	231, // 399: services.datahub.v1.DataHubService.GetAllReadFeedIDs:output_type -> services.datahub.v1.GetAllReadFeedIDsResponse
+	233, // 400: services.datahub.v1.DataHubService.GetUserSubscribedFeedLinkIDs:output_type -> services.datahub.v1.GetUserSubscribedFeedLinkIDsResponse
+	235, // 401: services.datahub.v1.DataHubService.ListSubscriptions:output_type -> services.datahub.v1.ListSubscriptionsResponse
+	237, // 402: services.datahub.v1.DataHubService.Subscribe:output_type -> services.datahub.v1.SubscribeResponse
+	239, // 403: services.datahub.v1.DataHubService.Unsubscribe:output_type -> services.datahub.v1.UnsubscribeResponse
+	241, // 404: services.datahub.v1.DataHubService.SetSubscriptionDailyCap:output_type -> services.datahub.v1.SetSubscriptionDailyCapResponse
+	244, // 405: services.datahub.v1.DataHubService.GetFeedInflowByUser:output_type -> services.datahub.v1.GetFeedInflowByUserResponse
+	246, // 406: services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs:output_type -> services.datahub.v1.BatchGetFeedLinkIDsByArticleIDsResponse
+	248, // 407: services.datahub.v1.DataHubService.AddFavoriteFeed:output_type -> services.datahub.v1.AddFavoriteFeedResponse
+	250, // 408: services.datahub.v1.DataHubService.RemoveFavoriteFeed:output_type -> services.datahub.v1.RemoveFavoriteFeedResponse
+	253, // 409: services.datahub.v1.DataHubService.GetArticleTags:output_type -> services.datahub.v1.GetArticleTagsResponse
+	255, // 410: services.datahub.v1.DataHubService.GetFeedTags:output_type -> services.datahub.v1.GetFeedTagsResponse
+	258, // 411: services.datahub.v1.DataHubService.GetTagCooccurrences:output_type -> services.datahub.v1.GetTagCooccurrencesResponse
+	261, // 412: services.datahub.v1.DataHubService.SearchTagsByPrefix:output_type -> services.datahub.v1.SearchTagsByPrefixResponse
+	264, // 413: services.datahub.v1.DataHubService.GetTagArticleCounts:output_type -> services.datahub.v1.GetTagArticleCountsResponse
+	267, // 414: services.datahub.v1.DataHubService.ListArticlesByTagID:output_type -> services.datahub.v1.ListArticlesByTagIDResponse
+	269, // 415: services.datahub.v1.DataHubService.ListArticlesByTagName:output_type -> services.datahub.v1.ListArticlesByTagNameResponse
+	271, // 416: services.datahub.v1.DataHubService.GetArticleTitleAndLink:output_type -> services.datahub.v1.GetArticleTitleAndLinkResponse
+	274, // 417: services.datahub.v1.DataHubService.CreateSummaryVersion:output_type -> services.datahub.v1.CreateSummaryVersionResponse
+	276, // 418: services.datahub.v1.DataHubService.MarkSummaryVersionSuperseded:output_type -> services.datahub.v1.MarkSummaryVersionSupersededResponse
+	278, // 419: services.datahub.v1.DataHubService.GetSummaryVersionByID:output_type -> services.datahub.v1.GetSummaryVersionByIDResponse
+	280, // 420: services.datahub.v1.DataHubService.GetLatestSummaryVersion:output_type -> services.datahub.v1.GetLatestSummaryVersionResponse
+	283, // 421: services.datahub.v1.DataHubService.CreateTagSetVersion:output_type -> services.datahub.v1.CreateTagSetVersionResponse
+	285, // 422: services.datahub.v1.DataHubService.MarkTagSetVersionSuperseded:output_type -> services.datahub.v1.MarkTagSetVersionSupersededResponse
+	287, // 423: services.datahub.v1.DataHubService.GetTagSetVersionByID:output_type -> services.datahub.v1.GetTagSetVersionByIDResponse
+	289, // 424: services.datahub.v1.DataHubService.GetFeedAmount:output_type -> services.datahub.v1.GetFeedAmountResponse
+	291, // 425: services.datahub.v1.DataHubService.GetTotalArticlesCount:output_type -> services.datahub.v1.GetTotalArticlesCountResponse
+	293, // 426: services.datahub.v1.DataHubService.GetSummarizedArticlesCount:output_type -> services.datahub.v1.GetSummarizedArticlesCountResponse
+	295, // 427: services.datahub.v1.DataHubService.GetUnsummarizedArticlesCount:output_type -> services.datahub.v1.GetUnsummarizedArticlesCountResponse
+	297, // 428: services.datahub.v1.DataHubService.GetTodayUnreadArticlesCount:output_type -> services.datahub.v1.GetTodayUnreadArticlesCountResponse
+	300, // 429: services.datahub.v1.DataHubService.GetTrendStats:output_type -> services.datahub.v1.GetTrendStatsResponse
+	302, // 430: services.datahub.v1.DataHubService.ListUserFeedIDs:output_type -> services.datahub.v1.ListUserFeedIDsResponse
+	306, // 431: services.datahub.v1.DataHubService.UpsertPushSubscription:output_type -> services.datahub.v1.UpsertPushSubscriptionResponse
+	308, // 432: services.datahub.v1.DataHubService.GetPushSubscription:output_type -> services.datahub.v1.GetPushSubscriptionResponse
+	310, // 433: services.datahub.v1.DataHubService.UpdatePushSubscriptionPreferences:output_type -> services.datahub.v1.UpdatePushSubscriptionPreferencesResponse
+	312, // 434: services.datahub.v1.DataHubService.DeletePushSubscription:output_type -> services.datahub.v1.DeletePushSubscriptionResponse
+	314, // 435: services.datahub.v1.DataHubService.ListPushSubscriptionsForUser:output_type -> services.datahub.v1.ListPushSubscriptionsForUserResponse
+	317, // 436: services.datahub.v1.DataHubService.EnqueueNotification:output_type -> services.datahub.v1.EnqueueNotificationResponse
+	319, // 437: services.datahub.v1.DataHubService.ClaimNotificationBatch:output_type -> services.datahub.v1.ClaimNotificationBatchResponse
+	321, // 438: services.datahub.v1.DataHubService.MarkNotificationSent:output_type -> services.datahub.v1.MarkNotificationSentResponse
+	323, // 439: services.datahub.v1.DataHubService.ReleaseNotification:output_type -> services.datahub.v1.ReleaseNotificationResponse
+	325, // 440: services.datahub.v1.DataHubService.MarkNotificationDead:output_type -> services.datahub.v1.MarkNotificationDeadResponse
+	327, // 441: services.datahub.v1.DataHubService.GetNotificationBacklogAge:output_type -> services.datahub.v1.GetNotificationBacklogAgeResponse
+	305, // [305:442] is the sub-list for method output_type
+	168, // [168:305] is the sub-list for method input_type
 	168, // [168:168] is the sub-list for extension type_name
 	168, // [168:168] is the sub-list for extension extendee
 	0,   // [0:168] is the sub-list for field type_name
@@ -20078,31 +20207,31 @@ func file_services_datahub_v1_datahub_proto_init() {
 	file_services_datahub_v1_datahub_proto_msgTypes[104].OneofWrappers = []any{}
 	file_services_datahub_v1_datahub_proto_msgTypes[106].OneofWrappers = []any{}
 	file_services_datahub_v1_datahub_proto_msgTypes[108].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[113].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[157].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[161].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[162].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[166].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[178].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[191].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[201].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[115].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[159].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[163].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[164].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[168].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[180].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[193].OneofWrappers = []any{}
 	file_services_datahub_v1_datahub_proto_msgTypes[203].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[215].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[222].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[232].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[205].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[217].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[224].OneofWrappers = []any{}
 	file_services_datahub_v1_datahub_proto_msgTypes[234].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[246].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[264].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[268].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[273].OneofWrappers = []any{}
-	file_services_datahub_v1_datahub_proto_msgTypes[277].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[236].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[248].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[266].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[270].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[275].OneofWrappers = []any{}
+	file_services_datahub_v1_datahub_proto_msgTypes[279].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_services_datahub_v1_datahub_proto_rawDesc), len(file_services_datahub_v1_datahub_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   324,
+			NumMessages:   326,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -245,6 +245,7 @@ func TestScrapingDomainRoutes_AdminRole_SucceedsAcrossAll4Routes(t *testing.T) {
 		AllowMLTraining:     true,
 		AllowCacheDays:      7,
 		ForceRespectRobots:  true,
+		AIUse:               domain.AIUseOnRequest,
 		RobotsDisallowPaths: []string{"/private"},
 		CreatedAt:           now,
 		UpdatedAt:           now,
@@ -287,6 +288,7 @@ func TestScrapingDomainRoutes_AdminRole_SucceedsAcrossAll4Routes(t *testing.T) {
 		require.Len(t, got, 1)
 		assert.Equal(t, domainID.String(), got[0].ID)
 		assert.Equal(t, "example.com", got[0].Domain)
+		assert.Equal(t, "on_request", got[0].AIUse)
 	})
 
 	t.Run("GET /v1/admin/scraping-domains/:id gets single domain", func(t *testing.T) {
@@ -300,10 +302,11 @@ func TestScrapingDomainRoutes_AdminRole_SucceedsAcrossAll4Routes(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 		assert.Equal(t, domainID.String(), got.ID)
 		assert.Equal(t, "example.com", got.Domain)
+		assert.Equal(t, "on_request", got.AIUse)
 	})
 
 	t.Run("PATCH /v1/admin/scraping-domains/:id updates policy", func(t *testing.T) {
-		body := bytes.NewBufferString(`{"allow_fetch_body":false,"allow_cache_days":14}`)
+		body := bytes.NewBufferString(`{"allow_fetch_body":false,"allow_cache_days":14,"ai_use":"off"}`)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/v1/admin/scraping-domains/"+domainID.String(), body)
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 		req.Header.Set("X-Alt-Backend-Token", adminToken)
@@ -317,6 +320,21 @@ func TestScrapingDomainRoutes_AdminRole_SucceedsAcrossAll4Routes(t *testing.T) {
 		assert.False(t, *port.updatedPolicy.AllowFetchBody)
 		require.NotNil(t, port.updatedPolicy.AllowCacheDays)
 		assert.Equal(t, 14, *port.updatedPolicy.AllowCacheDays)
+		require.NotNil(t, port.updatedPolicy.AIUse)
+		assert.Equal(t, domain.AIUseOff, *port.updatedPolicy.AIUse)
+	})
+
+	t.Run("PATCH /v1/admin/scraping-domains/:id rejects unknown ai_use", func(t *testing.T) {
+		port.updatedPolicy = nil
+		body := bytes.NewBufferString(`{"ai_use":"bogus"}`)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/v1/admin/scraping-domains/"+domainID.String(), body)
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		req.Header.Set("X-Alt-Backend-Token", adminToken)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Nil(t, port.updatedPolicy)
 	})
 
 	t.Run("POST /v1/admin/scraping-domains/:id/refresh-robots refreshes robots.txt", func(t *testing.T) {

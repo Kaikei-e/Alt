@@ -8,11 +8,15 @@ import (
 
 // mockDomainLister implements the domain listing interface for tests.
 type mockDomainLister struct {
-	domains []domain.FeedLinkDomain
-	err     error
+	domains              []domain.FeedLinkDomain
+	err                  error
+	gotIncludeRecent     bool
+	includeRecentHistory []bool
 }
 
-func (m *mockDomainLister) ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error) {
+func (m *mockDomainLister) ListFeedLinkDomains(_ context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	m.gotIncludeRecent = includeRecentContent
+	m.includeRecentHistory = append(m.includeRecentHistory, includeRecentContent)
 	return m.domains, m.err
 }
 
@@ -282,5 +286,20 @@ func TestDynamicDomainGateway_PublicSuffixIsolation(t *testing.T) {
 				t.Errorf("IsAllowedImageDomain(%q) = %v, want %v", tt.hostname, allowed, tt.allowed)
 			}
 		})
+	}
+}
+
+func TestDynamicDomainGateway_AlwaysRequestsIncludeRecentContentFalse(t *testing.T) {
+	lister := &mockDomainLister{
+		domains: []domain.FeedLinkDomain{{Domain: "example.com", Scheme: "https"}},
+	}
+	gw := NewDynamicDomainGateway(lister)
+
+	allowed, err := gw.IsAllowedImageDomain(t.Context(), "example.com")
+	if err != nil || !allowed {
+		t.Fatalf("unexpected result: allowed=%v err=%v", allowed, err)
+	}
+	if len(lister.includeRecentHistory) != 1 || lister.includeRecentHistory[0] {
+		t.Fatalf("expected single call with includeRecentContent=false, got %v", lister.includeRecentHistory)
 	}
 }

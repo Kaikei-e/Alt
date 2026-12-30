@@ -49,7 +49,7 @@ func (a *StringArray) Scan(value interface{}) error {
 func (r *ScrapingRepository) GetScrapingDomainByDomain(ctx context.Context, domainName string) (*domain.ScrapingDomain, error) {
 	query := `
 		SELECT id, domain, scheme, allow_fetch_body, allow_ml_training,
-		       allow_cache_days, force_respect_robots, robots_txt_url, robots_txt_content,
+		       allow_cache_days, force_respect_robots, ai_use, robots_txt_url, robots_txt_content,
 		       robots_txt_fetched_at, robots_txt_last_status, robots_crawl_delay_sec,
 		       robots_disallow_paths, created_at, updated_at
 		FROM scraping_domains
@@ -73,7 +73,7 @@ func (r *ScrapingRepository) GetScrapingDomainByDomain(ctx context.Context, doma
 func (r *ScrapingRepository) GetScrapingDomainByID(ctx context.Context, id uuid.UUID) (*domain.ScrapingDomain, error) {
 	query := `
 		SELECT id, domain, scheme, allow_fetch_body, allow_ml_training,
-		       allow_cache_days, force_respect_robots, robots_txt_url, robots_txt_content,
+		       allow_cache_days, force_respect_robots, ai_use, robots_txt_url, robots_txt_content,
 		       robots_txt_fetched_at, robots_txt_last_status, robots_crawl_delay_sec,
 		       robots_disallow_paths, created_at, updated_at
 		FROM scraping_domains
@@ -98,11 +98,11 @@ func (r *ScrapingRepository) SaveScrapingDomain(ctx context.Context, sd *domain.
 	query := `
 		INSERT INTO scraping_domains (
 			id, domain, scheme, allow_fetch_body, allow_ml_training,
-			allow_cache_days, force_respect_robots, robots_txt_url, robots_txt_content,
+			allow_cache_days, force_respect_robots, ai_use, robots_txt_url, robots_txt_content,
 			robots_txt_fetched_at, robots_txt_last_status, robots_crawl_delay_sec,
 			robots_disallow_paths, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
 		)
 		ON CONFLICT (domain)
 		DO UPDATE SET
@@ -117,6 +117,7 @@ func (r *ScrapingRepository) SaveScrapingDomain(ctx context.Context, sd *domain.
 			robots_crawl_delay_sec = EXCLUDED.robots_crawl_delay_sec,
 			robots_disallow_paths = EXCLUDED.robots_disallow_paths,
 			updated_at = EXCLUDED.updated_at
+		RETURNING ai_use
 	`
 
 	now := time.Now()
@@ -127,6 +128,10 @@ func (r *ScrapingRepository) SaveScrapingDomain(ctx context.Context, sd *domain.
 		sd.CreatedAt = now
 	}
 	sd.UpdatedAt = now
+	aiUse := sd.AIUse
+	if aiUse == "" {
+		aiUse = domain.AIUseFollowSite
+	}
 
 	// Convert to JSONB for robots_disallow_paths
 	// nil → []string{} to produce "[]" instead of "null"
@@ -142,18 +147,21 @@ func (r *ScrapingRepository) SaveScrapingDomain(ctx context.Context, sd *domain.
 
 	// Pass as string so pgx v5 encodes it as text (→ JSONB cast works).
 	// []byte would be encoded as bytea, causing "invalid input syntax for type json".
-	_, err = r.pool.Exec(ctx, query,
+	var storedAIUse string
+	err = r.pool.QueryRow(ctx, query,
 		sd.ID, sd.Domain, sd.Scheme,
 		sd.AllowFetchBody, sd.AllowMLTraining, sd.AllowCacheDays,
-		sd.ForceRespectRobots, sd.RobotsTxtURL, sd.RobotsTxtContent,
+		sd.ForceRespectRobots, string(aiUse), sd.RobotsTxtURL, sd.RobotsTxtContent,
 		sd.RobotsTxtFetchedAt, sd.RobotsTxtLastStatus, sd.RobotsCrawlDelaySec,
 		string(disallowPathsJSON), sd.CreatedAt, sd.UpdatedAt,
-	)
+	).Scan(&storedAIUse)
 
 	if err != nil {
 		logger.SafeErrorContext(ctx, "Error saving scraping domain", "error", err, "domain_name", sd.Domain)
 		return errors.New("error saving scraping domain")
 	}
+	// Preserve the row's ai_use because ON CONFLICT leaves operator choices untouched.
+	sd.AIUse = domain.AIUse(storedAIUse)
 
 	logger.SafeInfoContext(ctx, "Scraping domain saved", "id", sd.ID, "domain_name", sd.Domain)
 	return nil
@@ -163,7 +171,7 @@ func (r *ScrapingRepository) SaveScrapingDomain(ctx context.Context, sd *domain.
 func (r *ScrapingRepository) ListScrapingDomains(ctx context.Context, offset, limit int) ([]*domain.ScrapingDomain, error) {
 	query := `
 		SELECT id, domain, scheme, allow_fetch_body, allow_ml_training,
-		       allow_cache_days, force_respect_robots, robots_txt_url, robots_txt_content,
+		       allow_cache_days, force_respect_robots, ai_use, robots_txt_url, robots_txt_content,
 		       robots_txt_fetched_at, robots_txt_last_status, robots_crawl_delay_sec,
 		       robots_disallow_paths, created_at, updated_at
 		FROM scraping_domains
@@ -206,9 +214,16 @@ func (r *ScrapingRepository) UpdateScrapingDomainPolicy(ctx context.Context, id 
 			allow_ml_training = COALESCE($3, allow_ml_training),
 			allow_cache_days = COALESCE($4, allow_cache_days),
 			force_respect_robots = COALESCE($5, force_respect_robots),
+			ai_use = COALESCE($6, ai_use),
 			updated_at = NOW()
 		WHERE id = $1
 	`
+
+	var aiUse *string
+	if update.AIUse != nil {
+		v := string(*update.AIUse)
+		aiUse = &v
+	}
 
 	result, err := r.pool.Exec(ctx, query,
 		id,
@@ -216,6 +231,7 @@ func (r *ScrapingRepository) UpdateScrapingDomainPolicy(ctx context.Context, id 
 		update.AllowMLTraining,
 		update.AllowCacheDays,
 		update.ForceRespectRobots,
+		aiUse,
 	)
 
 	if err != nil {
@@ -234,6 +250,7 @@ func (r *ScrapingRepository) UpdateScrapingDomainPolicy(ctx context.Context, id 
 
 func scanScrapingDomain(row rowScanner) (*domain.ScrapingDomain, error) {
 	var sd domain.ScrapingDomain
+	var aiUse string
 	var robotsTxtURL, robotsTxtContent sql.NullString
 	var robotsTxtFetchedAt sql.NullTime
 	var robotsTxtLastStatus sql.NullInt32
@@ -243,13 +260,14 @@ func scanScrapingDomain(row rowScanner) (*domain.ScrapingDomain, error) {
 	err := row.Scan(
 		&sd.ID, &sd.Domain, &sd.Scheme,
 		&sd.AllowFetchBody, &sd.AllowMLTraining, &sd.AllowCacheDays,
-		&sd.ForceRespectRobots, &robotsTxtURL, &robotsTxtContent,
+		&sd.ForceRespectRobots, &aiUse, &robotsTxtURL, &robotsTxtContent,
 		&robotsTxtFetchedAt, &robotsTxtLastStatus, &robotsCrawlDelaySec,
 		&robotsDisallowPaths, &sd.CreatedAt, &sd.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	sd.AIUse = domain.AIUse(aiUse)
 
 	if robotsTxtURL.Valid {
 		sd.RobotsTxtURL = &robotsTxtURL.String

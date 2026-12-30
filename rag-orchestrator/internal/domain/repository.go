@@ -116,8 +116,9 @@ type RagChunkRepository interface {
 
 	// SearchWithinArticles performs a vector search within specific articles for userID.
 	// Uses pre-filtering by article IDs and rag_documents.user_id = userID before vector search.
+	// openedArticleID permits that single ineligible article when the reader opened it.
 	// articleIDs must not be empty.
-	SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID) ([]SearchResult, error)
+	SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID, openedArticleID string) ([]SearchResult, error)
 }
 
 // ScoreKind names the space a Score value lives in.

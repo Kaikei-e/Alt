@@ -82,7 +82,7 @@ func TestFuseResults_ExpandedQueriesFallBackToVectorUnderCandidateScope(t *testi
 		UserUUID:             testUUID,
 	}
 
-	repo.On("SearchWithinArticles", mock.Anything, expVec, articleIDs, 50, testUUID).
+	repo.On("SearchWithinArticles", mock.Anything, expVec, articleIDs, 50, testUUID, "").
 		Return([]domain.SearchResult{
 			{Chunk: domain.RagChunk{ID: uuid.New(), Content: "scoped", CreatedAt: time.Now()}, Score: 0.8, ScoreKind: domain.ScoreKindVector, ArticleID: "art-in-window"},
 		}, nil)

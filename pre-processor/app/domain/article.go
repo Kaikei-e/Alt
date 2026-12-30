@@ -17,6 +17,7 @@ type Article struct {
 	PublishedAt time.Time `db:"published_at"`
 	InoreaderID string    `db:"inoreader_id"` // Transient field
 	FeedURL     string    `db:"-"`            // Transient field for sync
+	ReadingOnly bool      `db:"-"`            // Transient flag from DataHub GetArticleContent
 }
 
 // Placeholder summaries persisted when an article cannot be summarized.

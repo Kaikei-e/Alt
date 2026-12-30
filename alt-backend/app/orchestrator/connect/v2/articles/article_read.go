@@ -73,7 +73,8 @@ func (h *Handler) FetchArticleContent(
 		// image_proxy_disabled log, not an unwired dependency: with no secret
 		// there is nothing to sign with. Clients must render no thumbnail
 		// rather than fall back to OgImageUrl.
-		OgImageProxyUrl: h.signedOgImageURL(ogImageURL),
+		OgImageProxyUrl:    h.signedOgImageURL(ogImageURL),
+		SummaryUnavailable: h.deps.Article.IsSummaryUnavailable(ctx, parsedURL),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -120,6 +121,9 @@ func (h *Handler) ArchiveArticle(
 	}
 
 	if err := h.deps.ArchiveArticle.Execute(ctx, input); err != nil {
+		if mappedErr := mapExternalFetchError(err); mappedErr != nil {
+			return nil, mappedErr
+		}
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "ArchiveArticle")
 	}
 

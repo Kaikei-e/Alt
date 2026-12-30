@@ -153,6 +153,67 @@
       }
     },
     {
+      "description": "a ListFeedLinkDomains request from alt-harvester including recent content",
+      "providerStates": [
+        {
+          "name": "alt-data-hub has feed links and recent content"
+        }
+      ],
+      "request": {
+        "body": {
+          "includeRecentContent": true
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/ListFeedLinkDomains"
+      },
+      "response": {
+        "body": {
+          "domains": [
+            {
+              "domain": "example.com",
+              "scheme": "https"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.domains": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.domains[*].domain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.domains[*].scheme": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a ListFeedsMissingOgImage request from alt-harvester",
       "providerStates": [
         {
@@ -859,6 +920,7 @@
       "request": {
         "body": {
           "scrapingDomain": {
+            "aiUse": "follow_site",
             "allowFetchBody": true,
             "domain": "example.com",
             "id": "00000000-0000-0000-0000-000000000000",
@@ -874,6 +936,14 @@
         "matchingRules": {
           "body": {
             "$.scrapingDomain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scrapingDomain.aiUse": {
               "combine": "AND",
               "matchers": [
                 {
@@ -931,6 +1001,7 @@
       "response": {
         "body": {
           "scrapingDomain": {
+            "aiUse": "follow_site",
             "allowFetchBody": true,
             "createdAt": "2026-07-31T00:00:00Z",
             "domain": "example.com",
@@ -948,6 +1019,14 @@
         "matchingRules": {
           "body": {
             "$.scrapingDomain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scrapingDomain.aiUse": {
               "combine": "AND",
               "matchers": [
                 {

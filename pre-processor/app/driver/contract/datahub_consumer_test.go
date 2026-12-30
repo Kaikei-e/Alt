@@ -406,6 +406,50 @@ func TestDataHubGetArticleContentContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestDataHubGetArticleContentReadingOnlyContract(t *testing.T) {
+	mockProvider := newDataHubPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("an article whose source is for reading only exists").
+		UponReceiving("a GetArticleContent request for a reading-only article").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String(dataHubProcedure("GetArticleContent")),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articleId": matchers.String("art-001"),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articleId":   matchers.Like("art-001"),
+				"title":       matchers.Like("Reading Only Article"),
+				"content":     matchers.Like("An article from a reading-only source."),
+				"url":         matchers.Like("https://example.com/reading-only"),
+				"userId":      matchers.Like("user-001"),
+				"publishedAt": matchers.Regex("2026-03-25T09:30:00Z", `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$`),
+				"readingOnly": matchers.Equality(true),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := backend_api.NewClientWithService(newDataHubClient(config))
+			article, err := repository.NewArticleRepository(client, nil).FindByID(context.Background(), "art-001")
+			if err != nil {
+				return err
+			}
+			assert.True(t, article.ReadingOnly)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
 // TestDataHubProcedurePathsAreNamespaced covers the six RPCs that do not get
 // their own interaction above. The pacts pin what alt-data-hub must answer;
 // this pins what pre-processor is allowed to ask for, so a stub regenerated

@@ -11,5 +11,5 @@ import (
 type FetchRecentArticlesPort interface {
 	// FetchRecentArticles retrieves articles published since the given time
 	// When limit=0, all articles within the time window are returned (no limit)
-	FetchRecentArticles(ctx context.Context, since time.Time, limit int) ([]*domain.Article, error)
+	FetchRecentArticles(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error)
 }

@@ -69,6 +69,10 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		panic("datahub: DataHubComponents.SovereignClient is nil — DataHubService.CreateArticle has nowhere to append ArticleCreated")
 	case container.CreateTagSetVersionUsecase == nil:
 		panic("datahub: DataHubComponents.CreateTagSetVersionUsecase is nil — DataHubService tag writes have no version producer")
+	case container.SourceUseUsecase == nil:
+		panic("datahub: DataHubComponents.SourceUseUsecase is nil — DataHubService.ListAIMaterialHosts has no usecase behind it")
+	case container.FetchArticlesByTagGateway == nil:
+		panic("datahub: DataHubComponents.FetchArticlesByTagGateway is nil — DataHubService.FetchArticlesByTag has no gateway behind it")
 	}
 
 	articleGw := container.ArticleCatalogGateway
@@ -88,7 +92,7 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		datahubapi.WithEventPublisher(container.EventPublisher),
 		datahubapi.WithKnowledgeVersionUsecases(container.CreateSummaryVersionUsecase, container.CreateTagSetVersionUsecase),
 		datahubapi.WithKnowledgeEventPort(container.SovereignClient),
-		datahubapi.WithRAGToolPorts(container.FetchTagCloudUsecase, container.FetchArticlesByTagUsecase),
+		datahubapi.WithRAGToolPorts(container.FetchTagCloudUsecase, container.FetchArticlesByTagGateway),
 		datahubapi.WithRecapArticlesUsecase(container.RecapArticlesUsecase),
 		datahubapi.WithFeedsInWindowUsecase(container.FeedsInWindowUsecase),
 		// Media and cache capabilities. Unlike the optional options above, every
@@ -161,6 +165,7 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 			container.PushSubscriptionGateway,
 			container.PushDeliveryUsecase,
 		),
+		datahubapi.WithSourceUse(container.SourceUseUsecase),
 	)
 	datahubPath, datahubServiceHandler := datahubv1connect.NewDataHubServiceHandler(datahubHandler, datahubOpts)
 	mux.Handle(datahubPath, datahubServiceHandler)

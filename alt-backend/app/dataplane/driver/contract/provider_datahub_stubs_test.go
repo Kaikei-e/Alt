@@ -205,6 +205,7 @@ func mountMediaProcedures(mux *http.ServeMux) {
 		"scheme":              "https",
 		"allowFetchBody":      true,
 		"forceRespectRobots":  true,
+		"aiUse":               "follow_site",
 		"robotsCrawlDelaySec": 5,
 		"robotsDisallowPaths": []string{"/private"},
 		"createdAt":           "2026-07-31T00:00:00Z",
@@ -339,6 +340,7 @@ func mountArticleProcedures(mux *http.ServeMux) {
 		pactSystemUser{}, pactRecentArticles{},
 		slog.Default(),
 		datahubapi.WithArticleCapabilities(pactArticleWritePort{}, pactArticleStore, pactKnowledgeBackfillPort{}),
+		datahubapi.WithSourceUse(pactSourceUse{hosts: []string{"example.com"}}),
 	)
 	dataHubProcedure(mux, "BatchGetArticlesByIDs", connect.NewUnaryHandler(
 		"/services.datahub.v1.DataHubService/BatchGetArticlesByIDs",

@@ -60,6 +60,10 @@ func (r *recordingPrefetchUsecase) FetchCompliantArticleWithRefresh(_ context.Co
 	return "body", "art-1", "", r.err
 }
 
+func (r *recordingPrefetchUsecase) IsSummaryUnavailable(_ context.Context, _ *url.URL) bool {
+	return false
+}
+
 func (r *recordingPrefetchUsecase) snapshot() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

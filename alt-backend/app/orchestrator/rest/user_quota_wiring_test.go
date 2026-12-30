@@ -85,7 +85,7 @@ func TestRESTRoutes_EnforceUserQuotaWith429AndRetryAfter(t *testing.T) {
 	container := &di.ApplicationComponents{
 		UserQuotaLimiter:        limiter,
 		AnswerChatUsecase:       answerUC,
-		SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil),
+		SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, &stubStreamPreProcessor{}, nil, allowRESTFetch(), allowRESTSummary()),
 	}
 	cfg := &config.Config{
 		Auth: config.AuthConfig{
@@ -234,8 +234,8 @@ func newSummarizeQuotaTestServer(t *testing.T, pub ed25519.PublicKey, limiter *c
 	repo := &stubQuotaSummarizeRepo{}
 	preproc := &stubQuotaPreProcessor{}
 	batchSummarizer := &stubQuotaBatchSummarizer{}
-	summarizeUC := summarize_article_usecase.NewUsecase(repo, preproc, nil)
-	batchSummariesUC := fetch_article_summaries_usecase.NewUsecase(repo, nil, batchSummarizer, limiter)
+	summarizeUC := summarize_article_usecase.NewUsecase(repo, preproc, nil, allowRESTFetch(), allowRESTSummary())
+	batchSummariesUC := fetch_article_summaries_usecase.NewUsecase(repo, nil, batchSummarizer, limiter, allowRESTSummary())
 
 	container := &di.ApplicationComponents{
 		UserQuotaLimiter:             limiter,

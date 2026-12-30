@@ -293,3 +293,40 @@ func TestDataHubPublicationDatesContract(t *testing.T) {
 		})
 	require.NoError(t, err)
 }
+
+func TestDataHubListAIMaterialHostsContract(t *testing.T) {
+	mockProvider := newDataHubPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("hosts whose text AI features may use exist").
+		UponReceiving("a ListAIMaterialHosts request from rag-orchestrator").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/ListAIMaterialHosts"),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: map[string]interface{}{},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"hosts": matchers.EachLike("example.com", 1),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := altdb.NewDataHubAIMaterialHostsClient(newDataHubServiceClient(config), testContractLogger())
+
+			hosts, err := client.ListAIMaterialHosts(context.Background())
+			if err != nil {
+				return fmt.Errorf("ListAIMaterialHosts failed: %w", err)
+			}
+			assert.Equal(t, []string{"example.com"}, hosts)
+			return nil
+		})
+	require.NoError(t, err)
+}

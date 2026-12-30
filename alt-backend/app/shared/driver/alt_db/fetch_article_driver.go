@@ -12,22 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// userIDFromContext is the bridge between the in-process callers, which carry
-// the signed-in user in the request context, and the *ForUser driver methods
-// alt-data-hub calls with the owner as an argument.
-//
-// It returns nil rather than an error for an absent user: the reads that use
-// it have an anonymous variant, and collapsing "no user" into a failure would
-// break the unauthenticated article lookup that has always worked.
-func userIDFromContext(ctx context.Context) *uuid.UUID {
-	user, err := domain.GetUserFromContext(ctx)
-	if err != nil {
-		return nil
-	}
-	id := user.UserID
-	return &id
-}
-
 const fetchArticleByURLWithUserQuery = `
 	SELECT id, title, content, url, COALESCE(feed_id::text, '') AS feed_id
 	FROM articles

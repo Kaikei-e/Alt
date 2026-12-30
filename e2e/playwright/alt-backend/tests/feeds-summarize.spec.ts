@@ -1,4 +1,4 @@
-import { test, expect, stubURL } from "../src/fixtures.js";
+import { test, expect, expectStubFetchRefused, stubURL } from "../src/fixtures.js";
 import { expectStatus, expectStatusIn } from "../../_shared/http.js";
 import { ZERO_UUID } from "../src/env.js";
 
@@ -16,11 +16,7 @@ const UNKNOWN_JOB_ID = "6f1c2e4a-8b3d-4f7a-9c5e-1d2b3a4c5e6f";
  * address, which the guard reports as DNS_REBINDING_BLOCKED. The handler maps
  * that to a 500 via `echo.NewHTTPError`, so the body is not the AppError
  * envelope other scenarios assert and is not reliably JSON at all. Only the
- * status is pinned.
- *
- * The bands below exclude 2xx (a success would mean the guard or the stub host
- * changed and these scenarios need revisiting) and 4xx (which would mean the
- * request shape regressed).
+ * status is pinned, by `expectStubFetchRefused`, which also takes the 429 sent while another request holds the host's turn.
  */
 
 const ENQUEUE_ENDPOINTS = [
@@ -46,7 +42,7 @@ test.describe("enqueue", () => {
 					content: "Stub article body for summarization.",
 				},
 			});
-			await expectStatusIn(response, [500, 503, 504]);
+			await expectStubFetchRefused(response);
 		});
 	}
 });

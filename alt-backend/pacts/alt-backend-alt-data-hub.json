@@ -2641,6 +2641,7 @@
       "response": {
         "body": {
           "scrapingDomain": {
+            "aiUse": "off",
             "allowFetchBody": true,
             "domain": "example.com",
             "forceRespectRobots": true,
@@ -2662,6 +2663,15 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.scrapingDomain.aiUse": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^(follow_site|on_request|off)$"
                 }
               ]
             },
@@ -6582,6 +6592,34 @@
               ]
             }
           }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an UpdateScrapingDomainPolicy request from alt-backend setting ai_use",
+      "providerStates": [
+        {
+          "name": "alt-data-hub has a scraping domain"
+        }
+      ],
+      "request": {
+        "body": {
+          "id": "2b1c3d4e-5f60-4711-8899-aabbccddeeff",
+          "update": {
+            "aiUse": "off"
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/UpdateScrapingDomainPolicy"
+      },
+      "response": {
+        "body": {},
+        "headers": {
+          "Content-Type": "application/json"
         },
         "status": 200
       }

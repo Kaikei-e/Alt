@@ -44,6 +44,7 @@ export interface FeedContentOnTheFlyResponse {
 	article_id: string;
 	og_image_url: string;
 	og_image_proxy_url: string;
+	summary_unavailable?: boolean;
 }
 
 /**
@@ -165,6 +166,7 @@ async function requestFeedContent(
 		article_id: response.articleId,
 		og_image_url: response.ogImageUrl,
 		og_image_proxy_url: response.ogImageProxyUrl,
+		summary_unavailable: Boolean(response.summaryUnavailable),
 	};
 }
 

@@ -15,6 +15,7 @@ type ScrapingDomain struct {
 	AllowMLTraining     bool       `json:"allow_ml_training"`
 	AllowCacheDays      int        `json:"allow_cache_days"`
 	ForceRespectRobots  bool       `json:"force_respect_robots"`
+	AIUse               AIUse      `json:"ai_use"`
 	RobotsTxtURL        *string    `json:"robots_txt_url,omitempty"`
 	RobotsTxtContent    *string    `json:"robots_txt_content,omitempty"`
 	RobotsTxtFetchedAt  *time.Time `json:"robots_txt_fetched_at,omitempty"`
@@ -42,8 +43,9 @@ func (r *RobotsTxt) Unreachable() bool {
 
 // ScrapingPolicyUpdate represents a partial update to a scraping domain policy
 type ScrapingPolicyUpdate struct {
-	AllowFetchBody     *bool `json:"allow_fetch_body,omitempty"`
-	AllowMLTraining    *bool `json:"allow_ml_training,omitempty"`
-	AllowCacheDays     *int  `json:"allow_cache_days,omitempty"`
-	ForceRespectRobots *bool `json:"force_respect_robots,omitempty"`
+	AllowFetchBody     *bool  `json:"allow_fetch_body,omitempty"`
+	AllowMLTraining    *bool  `json:"allow_ml_training,omitempty"`
+	AllowCacheDays     *int   `json:"allow_cache_days,omitempty"`
+	ForceRespectRobots *bool  `json:"force_respect_robots,omitempty"`
+	AIUse              *AIUse `json:"ai_use,omitempty"`
 }

@@ -111,7 +111,7 @@ func resolveHandlerOver(store *feedsTableStore, pages map[string]string) *Handle
 				&resolveFakeFetcher{byURL: pages},
 				resolveFakeMinter{},
 			),
-			ResolveArticle: resolve_article_usecase.New(nil, nil),
+			ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		},
 		&config.Config{},
 		slog.Default(),

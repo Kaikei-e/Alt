@@ -2,8 +2,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 import {
 	articleContentErrorMessage,
+	isReadingOnlyRefusal,
 	isRetryableContentError,
 	isTransientError,
+	READING_ONLY_REFUSAL,
+	READING_ONLY_SUMMARY_MESSAGE,
+	REFUSAL_HEADER,
+	summaryErrorMessage,
 } from "./errorClassification";
 
 describe("isTransientError", () => {
@@ -250,5 +255,87 @@ describe("isRetryableContentError", () => {
 		);
 		expect(isTransientError(breaker)).toBe(false);
 		expect(isRetryableContentError(breaker)).toBe(true);
+	});
+});
+
+describe("isReadingOnlyRefusal", () => {
+	it("matches PermissionDenied with the reading-only refusal header", () => {
+		const err = new ConnectError(
+			"refused",
+			Code.PermissionDenied,
+			new Headers({ [REFUSAL_HEADER]: READING_ONLY_REFUSAL }),
+		);
+		expect(isReadingOnlyRefusal(err)).toBe(true);
+	});
+
+	it("matches case-insensitive header names", () => {
+		const err = new ConnectError(
+			"refused",
+			Code.PermissionDenied,
+			new Headers({ "x-alt-refusal": READING_ONLY_REFUSAL }),
+		);
+		expect(isReadingOnlyRefusal(err)).toBe(true);
+	});
+
+	it("does not match other PermissionDenied errors or other codes", () => {
+		expect(
+			isReadingOnlyRefusal(
+				new ConnectError("forbidden", Code.PermissionDenied),
+			),
+		).toBe(false);
+		expect(
+			isReadingOnlyRefusal(
+				new ConnectError(
+					"other refusal",
+					Code.PermissionDenied,
+					new Headers({ [REFUSAL_HEADER]: "other" }),
+				),
+			),
+		).toBe(false);
+		expect(
+			isReadingOnlyRefusal(
+				new ConnectError(
+					"wrong code",
+					Code.InvalidArgument,
+					new Headers({ [REFUSAL_HEADER]: READING_ONLY_REFUSAL }),
+				),
+			),
+		).toBe(false);
+		expect(isReadingOnlyRefusal(new Error("reading-only"))).toBe(false);
+	});
+});
+
+describe("summaryErrorMessage", () => {
+	it("returns the reading-only sentence for a reading-only refusal", () => {
+		const err = new ConnectError(
+			"server detail",
+			Code.PermissionDenied,
+			new Headers({ [REFUSAL_HEADER]: READING_ONLY_REFUSAL }),
+		);
+		expect(summaryErrorMessage(err)).toBe(READING_ONLY_SUMMARY_MESSAGE);
+	});
+
+	it("keeps the generic message for other PermissionDenied errors", () => {
+		expect(
+			summaryErrorMessage(new ConnectError("forbidden", Code.PermissionDenied)),
+		).toBe("Could not summarize this article.");
+		expect(
+			summaryErrorMessage(
+				new ConnectError(
+					"other reason",
+					Code.PermissionDenied,
+					new Headers({ [REFUSAL_HEADER]: "rate-limit" }),
+				),
+			),
+		).toBe("Could not summarize this article.");
+	});
+
+	it("preserves InvalidArgument and transient messages", () => {
+		expect(
+			summaryErrorMessage(new ConnectError("empty", Code.InvalidArgument)),
+		).toBe("This article has no text to summarize.");
+		expect(
+			summaryErrorMessage(new ConnectError("down", Code.Unavailable)),
+		).toBe("The summary is temporarily unavailable. Please try again shortly.");
 	});
 });

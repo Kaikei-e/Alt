@@ -52,9 +52,15 @@ func (h *Handler) ListRecentArticles(ctx context.Context, req *connect.Request[d
 		limit = int(*v)
 	}
 
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	out, err := h.recentArticles.Execute(ctx, fetch_recent_articles_usecase.FetchRecentArticlesInput{
-		WithinHours: withinHours,
-		Limit:       limit,
+		WithinHours:  withinHours,
+		Limit:        limit,
+		AllowedHosts: hosts,
 	})
 	if err != nil {
 		h.logger.ErrorContext(ctx, "ListRecentArticles failed", "error", err)

@@ -39,6 +39,13 @@ type stubArticleRepo struct {
 	err      error
 }
 
+type allowBatchSourceUse struct{}
+
+func (allowBatchSourceUse) CheckRequestedSummary(_ context.Context, _ string) error { return nil }
+func (allowBatchSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
 func (s *stubArticleRepo) FetchArticlesByURLs(_ context.Context, _ []string) (map[string]*domain.ArticleContent, error) {
 	return s.articles, s.err
 }
@@ -163,7 +170,7 @@ func TestRestHandleFetchInoreaderSummary(t *testing.T) {
 		}}
 		summarizer := &stubArticleSummarizer{summaries: map[string]string{"art-201": "Generated summary"}}
 		quota := &countingSummarizeQuota{}
-		uc := fetch_article_summaries_usecase.NewUsecase(repo, &stubArticleBatchFetcher{}, summarizer, quota)
+		uc := fetch_article_summaries_usecase.NewUsecase(repo, &stubArticleBatchFetcher{}, summarizer, quota, allowBatchSourceUse{})
 		container := &di.ApplicationComponents{FetchArticleSummariesUsecase: uc}
 
 		payload, err := json.Marshal(FeedSummaryRequest{FeedURLs: []string{"https://example.com/g1"}})
@@ -332,7 +339,7 @@ func TestRestHandleFetchArticleSummary(t *testing.T) {
 				"art-101": "Concise AI summary of Article 101",
 			},
 		}
-		uc := fetch_article_summaries_usecase.NewUsecase(repo, &stubArticleBatchFetcher{}, summarizer, allowAllSummarizeQuota{})
+		uc := fetch_article_summaries_usecase.NewUsecase(repo, &stubArticleBatchFetcher{}, summarizer, allowAllSummarizeQuota{}, allowBatchSourceUse{})
 		container := &di.ApplicationComponents{
 			FetchArticleSummariesUsecase: uc,
 		}

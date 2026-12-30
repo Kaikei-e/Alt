@@ -20,7 +20,7 @@ func NewGateway(repo *alt_db.AltDBRepository) *Gateway {
 	return &Gateway{repo: repo}
 }
 
-// FetchFeedsInWindow delegates to the underlying repository.
-func (g *Gateway) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error) {
-	return g.repo.FetchFeedsInWindow(ctx, query)
+// FetchFeedsInWindow delegates to the underlying repository with host filtering.
+func (g *Gateway) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
+	return g.repo.FetchFeedsInWindow(ctx, query, allowedHosts)
 }

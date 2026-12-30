@@ -585,6 +585,7 @@ export const CONNECT_ARTICLE_CONTENT_RESPONSE = {
 	url: "https://example.com/ai-trends",
 	content: "<p>This is a mocked article content for E2E testing.</p>",
 	articleId: "article-123",
+	summaryUnavailable: false,
 };
 
 /**

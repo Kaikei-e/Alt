@@ -56,8 +56,8 @@ func (g *TagCatalogGateway) BatchGetTagsByArticleIDs(ctx context.Context, articl
 }
 
 // ListUntaggedArticles implements ListUntaggedArticlesPort.
-func (g *TagCatalogGateway) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
-	driverArticles, nextCreatedAt, nextID, totalCount, err := g.repo.ListUntaggedArticles(ctx, lastCreatedAt, lastID, limit)
+func (g *TagCatalogGateway) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
+	driverArticles, nextCreatedAt, nextID, totalCount, err := g.repo.ListUntaggedArticles(ctx, lastCreatedAt, lastID, limit, allowedHosts)
 	if err != nil {
 		return nil, nil, "", 0, fmt.Errorf("ListUntaggedArticles: %w", err)
 	}

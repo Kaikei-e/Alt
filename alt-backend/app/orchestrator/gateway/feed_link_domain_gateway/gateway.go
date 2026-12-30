@@ -8,7 +8,7 @@ import (
 
 // FeedLinkDomainDriver defines the interface for the driver operations
 type FeedLinkDomainDriver interface {
-	ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error)
+	ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error)
 }
 
 // FeedLinkDomainGateway implements the FeedLinkDomainPort interface
@@ -24,6 +24,6 @@ func NewFeedLinkDomainGateway(driver FeedLinkDomainDriver) feed_link_domain_port
 }
 
 // ListFeedLinkDomains extracts unique domains from feed_links table
-func (g *FeedLinkDomainGateway) ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error) {
-	return g.driver.ListFeedLinkDomains(ctx)
+func (g *FeedLinkDomainGateway) ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	return g.driver.ListFeedLinkDomains(ctx, includeRecentContent)
 }

@@ -63,6 +63,13 @@ var (
 			"A document with a NULL user_id is invisible to tenant-scoped retrieval.",
 	}, []string{"state", "target"})
 
+	documentAIMaterialCoverage = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Subsystem: "rag",
+		Name:      "document_ai_material_coverage",
+		Help:      "Documents (current version) by ai_material state (\"true\", \"false\").",
+	}, []string{"ai_material"})
+
 	coverageScrapeFailures = promauto.NewCounter(prometheus.CounterOpts{
 		Namespace: namespace,
 		Subsystem: "rag",
@@ -153,6 +160,7 @@ type coverageRow struct {
 	embedderVersion string
 	documents       int64
 	unowned         int64
+	aiMaterial      int64
 }
 
 func (s *CoverageSampler) sampleOnce(ctx context.Context) {
@@ -212,7 +220,7 @@ func (s *CoverageSampler) publish(rows []coverageRow) {
 	// Retire label sets that no longer exist, or a version fully rebuilt away
 	// keeps reporting its last count forever.
 	current := make(map[[2]string]struct{}, len(rows))
-	var total, onTarget, unowned, unownedOnTarget int64
+	var total, onTarget, unowned, unownedOnTarget, aiMaterialTrue int64
 	for _, row := range rows {
 		key := [2]string{row.chunkerVersion, row.embedderVersion}
 		current[key] = struct{}{}
@@ -222,6 +230,7 @@ func (s *CoverageSampler) publish(rows []coverageRow) {
 			Set(float64(row.documents))
 		total += row.documents
 		unowned += row.unowned
+		aiMaterialTrue += row.aiMaterial
 		if isTarget {
 			onTarget += row.documents
 			unownedOnTarget += row.unowned
@@ -244,6 +253,8 @@ func (s *CoverageSampler) publish(rows []coverageRow) {
 	documentOwnerCoverage.WithLabelValues("unowned", "true").Set(float64(unownedOnTarget))
 	documentOwnerCoverage.WithLabelValues("owned", "false").Set(float64(ownedOffTarget))
 	documentOwnerCoverage.WithLabelValues("unowned", "false").Set(float64(unownedOffTarget))
+	documentAIMaterialCoverage.WithLabelValues("true").Set(float64(aiMaterialTrue))
+	documentAIMaterialCoverage.WithLabelValues("false").Set(float64(total - aiMaterialTrue))
 
 	coverageScrapeTimestamp.Set(float64(time.Now().Unix()))
 	s.logger.Info("rag_document_coverage_sampled",
@@ -252,6 +263,7 @@ func (s *CoverageSampler) publish(rows []coverageRow) {
 		slog.Int64("documents_on_target", onTarget),
 		slog.Int64("documents_unowned", unowned),
 		slog.Int64("documents_unowned_on_target", unownedOnTarget),
+		slog.Int64("documents_ai_material", aiMaterialTrue),
 		slog.String("target_chunker_version", s.targetChunker),
 		slog.String("target_embedder_version", s.targetEmbedder))
 	if unownedOnTarget > 0 {
@@ -269,7 +281,8 @@ const documentCoverageQuery = `
 		v.chunker_version,
 		v.embedder_version,
 		COUNT(*),
-		COUNT(*) FILTER (WHERE d.user_id IS NULL)
+		COUNT(*) FILTER (WHERE d.user_id IS NULL),
+		COUNT(*) FILTER (WHERE d.ai_material)
 	FROM rag_documents d
 	JOIN rag_document_versions v ON d.current_version_id = v.id
 	GROUP BY v.chunker_version, v.embedder_version
@@ -287,7 +300,7 @@ func (s *CoverageSampler) queryCoverage(ctx context.Context) ([]coverageRow, err
 	var out []coverageRow
 	for rows.Next() {
 		var r coverageRow
-		if err := rows.Scan(&r.chunkerVersion, &r.embedderVersion, &r.documents, &r.unowned); err != nil {
+		if err := rows.Scan(&r.chunkerVersion, &r.embedderVersion, &r.documents, &r.unowned, &r.aiMaterial); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

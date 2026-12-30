@@ -49,8 +49,10 @@ func TestFeedRepository_FetchFeedsInWindow_Success(t *testing.T) {
 			sql.NullString{String: "https://example.com/image.png", Valid: true},
 		)
 
+	hosts := []string{"example.com"}
+
 	mock.ExpectQuery(regexp.QuoteMeta(feedsInWindowQuery)).
-		WithArgs(from, to, 0, 500).
+		WithArgs(from, to, 0, 500, hosts).
 		WillReturnRows(rows)
 
 	result, err := repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{
@@ -58,7 +60,7 @@ func TestFeedRepository_FetchFeedsInWindow_Success(t *testing.T) {
 		To:       to,
 		Page:     1,
 		PageSize: 500,
-	})
+	}, hosts)
 
 	require.NoError(t, err)
 	assert.Equal(t, 2064, result.Total)
@@ -83,6 +85,7 @@ func TestFeedRepository_FetchFeedsInWindow_Success(t *testing.T) {
 	require.NotNil(t, feed.OgImageURL)
 	assert.Equal(t, "https://example.com/image.png", *feed.OgImageURL)
 
+	assert.Contains(t, feedsInWindowQuery, aiMaterialHostMatchSQL("f.website_url", 5))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -105,7 +108,7 @@ func TestFeedRepository_FetchFeedsInWindow_Empty(t *testing.T) {
 	rows := pgxmock.NewRows(columns)
 
 	mock.ExpectQuery(regexp.QuoteMeta(feedsInWindowQuery)).
-		WithArgs(from, to, 0, 500).
+		WithArgs(from, to, 0, 500, []string{}).
 		WillReturnRows(rows)
 
 	result, err := repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{
@@ -113,7 +116,7 @@ func TestFeedRepository_FetchFeedsInWindow_Empty(t *testing.T) {
 		To:       to,
 		Page:     1,
 		PageSize: 500,
-	})
+	}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, result.Total)
@@ -132,8 +135,10 @@ func TestFeedRepository_FetchFeedsInWindow_QueryError(t *testing.T) {
 	from := time.Date(2026, 3, 19, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 3, 26, 0, 0, 0, 0, time.UTC)
 
+	hosts := []string{"example.com"}
+
 	mock.ExpectQuery(regexp.QuoteMeta(feedsInWindowQuery)).
-		WithArgs(from, to, 0, 500).
+		WithArgs(from, to, 0, 500, hosts).
 		WillReturnError(errors.New("db query error"))
 
 	result, err := repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{
@@ -141,7 +146,7 @@ func TestFeedRepository_FetchFeedsInWindow_QueryError(t *testing.T) {
 		To:       to,
 		Page:     1,
 		PageSize: 500,
-	})
+	}, hosts)
 
 	require.Error(t, err)
 	assert.Nil(t, result)
@@ -160,22 +165,22 @@ func TestFeedRepository_FetchFeedsInWindow_Validation(t *testing.T) {
 
 	// Nil receiver or pool
 	var nilRepo *FeedRepository
-	_, err = nilRepo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 500})
+	_, err = nilRepo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 500}, nil)
 	require.Error(t, err)
 
 	repoNoPool := &FeedRepository{}
-	_, err = repoNoPool.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 500})
+	_, err = repoNoPool.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 500}, nil)
 	require.Error(t, err)
 
 	// Page <= 0
-	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 0, PageSize: 500})
+	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 0, PageSize: 500}, nil)
 	require.Error(t, err)
 
 	// PageSize <= 0
-	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 0})
+	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: 0}, nil)
 	require.Error(t, err)
 
 	// PageSize > constants.MaxRecapPageSize
-	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: constants.MaxRecapPageSize + 1})
+	_, err = repo.FetchFeedsInWindow(context.Background(), domain.FeedsInWindowQuery{From: from, To: to, Page: 1, PageSize: constants.MaxRecapPageSize + 1}, nil)
 	assert.Error(t, err)
 }

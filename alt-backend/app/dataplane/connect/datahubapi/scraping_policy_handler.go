@@ -110,6 +110,13 @@ func (h *Handler) UpdateScrapingDomainPolicy(ctx context.Context, req *connect.R
 			v := int(u.GetAllowCacheDays())
 			update.AllowCacheDays = &v
 		}
+		if u.AiUse != nil {
+			parsed, err := domain.ParseAIUse(u.GetAiUse())
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			}
+			update.AIUse = &parsed
+		}
 	}
 
 	if err := h.scrapingPolicy.UpdatePolicy(ctx, id, update); err != nil {
@@ -117,6 +124,19 @@ func (h *Handler) UpdateScrapingDomainPolicy(ctx context.Context, req *connect.R
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to update scraping domain policy"))
 	}
 	return connect.NewResponse(&datahubv1.UpdateScrapingDomainPolicyResponse{}), nil
+}
+
+func (h *Handler) ListAIMaterialHosts(ctx context.Context, _ *connect.Request[datahubv1.ListAIMaterialHostsRequest]) (*connect.Response[datahubv1.ListAIMaterialHostsResponse], error) {
+	if h.sourceUse == nil {
+		panic("datahubapi: SourceUseUsecase is nil — wire it via WithSourceUse")
+	}
+
+	hosts, err := h.sourceUse.AIMaterialHosts(ctx)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "ListAIMaterialHosts failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list ai material hosts"))
+	}
+	return connect.NewResponse(&datahubv1.ListAIMaterialHostsResponse{Hosts: hosts}), nil
 }
 
 func (h *Handler) SaveDeclinedDomain(ctx context.Context, req *connect.Request[datahubv1.SaveDeclinedDomainRequest]) (*connect.Response[datahubv1.SaveDeclinedDomainResponse], error) {
@@ -148,6 +168,10 @@ func scrapingDomainToProto(sd *domain.ScrapingDomain) *datahubv1.ScrapingDomain 
 	if sd == nil {
 		return nil
 	}
+	aiUse := sd.AIUse
+	if aiUse == "" {
+		aiUse = domain.AIUseFollowSite
+	}
 	out := &datahubv1.ScrapingDomain{
 		Id:                  sd.ID.String(),
 		Domain:              sd.Domain,
@@ -156,6 +180,7 @@ func scrapingDomainToProto(sd *domain.ScrapingDomain) *datahubv1.ScrapingDomain 
 		AllowMlTraining:     sd.AllowMLTraining,
 		AllowCacheDays:      safeconv.Int32(sd.AllowCacheDays),
 		ForceRespectRobots:  sd.ForceRespectRobots,
+		AiUse:               string(aiUse),
 		RobotsDisallowPaths: sd.RobotsDisallowPaths,
 		RobotsTxtUrl:        sd.RobotsTxtURL,
 		RobotsTxtContent:    sd.RobotsTxtContent,
@@ -177,6 +202,14 @@ func scrapingDomainToProto(sd *domain.ScrapingDomain) *datahubv1.ScrapingDomain 
 }
 
 func scrapingDomainFromProto(msg *datahubv1.ScrapingDomain) (*domain.ScrapingDomain, error) {
+	aiUse := domain.AIUseFollowSite
+	if raw := msg.GetAiUse(); raw != "" {
+		parsed, err := domain.ParseAIUse(raw)
+		if err != nil {
+			return nil, err
+		}
+		aiUse = parsed
+	}
 	sd := &domain.ScrapingDomain{
 		Domain:              msg.GetDomain(),
 		Scheme:              msg.GetScheme(),
@@ -184,6 +217,7 @@ func scrapingDomainFromProto(msg *datahubv1.ScrapingDomain) (*domain.ScrapingDom
 		AllowMLTraining:     msg.GetAllowMlTraining(),
 		AllowCacheDays:      int(msg.GetAllowCacheDays()),
 		ForceRespectRobots:  msg.GetForceRespectRobots(),
+		AIUse:               aiUse,
 		RobotsDisallowPaths: msg.GetRobotsDisallowPaths(),
 		CreatedAt:           timeOrZero(msg.GetCreatedAt()),
 		UpdatedAt:           timeOrZero(msg.GetUpdatedAt()),

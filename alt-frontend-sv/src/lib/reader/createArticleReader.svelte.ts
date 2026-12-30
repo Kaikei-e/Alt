@@ -70,6 +70,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let contentPhase = $state<ArticleContentPhase>("idle");
 	let articleContent = $state<string | null>(null);
 	let fetchedArticleId = $state<string | null>(null);
+	let contentSummaryUnavailable = $state(false);
 	let loadedForKey = $state<string | null>(null);
 	let contentError = $state<string | null>(null);
 	let articleBodyEl = $state<HTMLDivElement | null>(null);
@@ -94,6 +95,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	const summarizer = useSummarize();
 	const translator = useTranslate();
 	const speech = createSummarySpeech();
+	const summaryUnavailable = $derived(
+		contentSummaryUnavailable || summarizer.summaryUnavailable,
+	);
 
 	const effectiveArticleId = $derived(
 		suppliedArticleId || fetchedArticleId || null,
@@ -253,6 +257,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 		articleContent = null;
 		fetchedArticleId = null;
+		contentSummaryUnavailable = false;
 		loadedForKey = null;
 		contentError = null;
 		contentPhase = "idle";
@@ -347,7 +352,11 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	}
 
 	function applyResponse(
-		response: { content?: string; article_id?: string },
+		response: {
+			content?: string;
+			article_id?: string;
+			summary_unavailable?: boolean;
+		},
 		token: number,
 		targetLoadKey: string | null,
 		targetUrl: string,
@@ -360,6 +369,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		articleContent = response.content;
 		const resolvedId = response.article_id?.trim() || null;
 		fetchedArticleId = resolvedId;
+		contentSummaryUnavailable = Boolean(response.summary_unavailable);
 		loadedForKey = targetLoadKey;
 		contentError = null;
 		contentPhase = "ready";
@@ -383,6 +393,8 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 					{
 						content: cachedContent,
 						article_id: cachedId ?? undefined,
+						summary_unavailable:
+							articlePrefetcher.getCachedSummaryUnavailable(url),
 					},
 					token,
 					targetLoadKey,
@@ -444,6 +456,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			speech.stop();
 			summarizer.reset();
 			translator.reset();
+			contentSummaryUnavailable = false;
 		}
 		foregroundRetrySpent = false;
 		void fetchContent(isRefetch);
@@ -499,7 +512,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	}
 
 	function handleSummarize() {
-		if (!articleUrl) return;
+		if (!articleUrl || summaryUnavailable) return;
 		speech.stop();
 		isAwaitingSummary = true;
 		summarizer.summarize(
@@ -610,6 +623,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		if (
 			autoSummarize &&
 			articleContent &&
+			!summaryUnavailable &&
 			!summarizer.isSummarizing &&
 			!summarizer.summary
 		) {
@@ -734,6 +748,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		},
 		get summarizer() {
 			return summarizer;
+		},
+		get summaryUnavailable() {
+			return summaryUnavailable;
 		},
 		get translator() {
 			return translator;

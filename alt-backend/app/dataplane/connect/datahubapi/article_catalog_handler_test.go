@@ -366,7 +366,8 @@ func TestGetArticleContent_Success(t *testing.T) {
 	mockContent := mocks.NewMockGetArticleContentPort(ctrl)
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil))
+		WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	mockContent.EXPECT().
 		GetArticleContent(gomock.Any(), "article-1").
@@ -403,7 +404,8 @@ func TestGetArticleContent_CarriesTheSourcePublishedDate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mockContent := mocks.NewMockGetArticleContentPort(gomock.NewController(t))
 			h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-				WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil))
+				WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil),
+				WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 			mockContent.EXPECT().
 				GetArticleContent(gomock.Any(), "article-1").
 				Return(&internal_article_port.ArticleContent{ID: "article-1", PublishedAt: tt.publishedAt}, nil)
@@ -436,7 +438,8 @@ func TestGetArticleContent_NotFound(t *testing.T) {
 	mockContent := mocks.NewMockGetArticleContentPort(ctrl)
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil))
+		WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	mockContent.EXPECT().
 		GetArticleContent(gomock.Any(), "missing").

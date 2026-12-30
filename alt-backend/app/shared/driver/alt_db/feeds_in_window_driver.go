@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const feedsInWindowQuery = `
+var feedsInWindowQuery = `
 WITH windowed AS (
     SELECT
         COUNT(*) OVER() AS total_count,
@@ -26,6 +26,7 @@ WITH windowed AS (
         f.og_image_url
     FROM feeds f
     WHERE f.created_at >= $1 AND f.created_at < $2
+      AND ` + aiMaterialHostMatchSQL("f.website_url", 5) + `
     ORDER BY f.created_at DESC, f.id DESC
     OFFSET $3
     LIMIT $4
@@ -46,7 +47,7 @@ FROM windowed w
 ORDER BY w.created_at DESC, w.id DESC`
 
 // FetchFeedsInWindow retrieves RSS feeds created within a time window with deterministic ordering.
-func (r *FeedRepository) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error) {
+func (r *FeedRepository) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
@@ -60,7 +61,7 @@ func (r *FeedRepository) FetchFeedsInWindow(ctx context.Context, query domain.Fe
 
 	offset := (query.Page - 1) * query.PageSize
 
-	rows, err := r.pool.Query(ctx, feedsInWindowQuery, query.From, query.To, offset, query.PageSize)
+	rows, err := r.pool.Query(ctx, feedsInWindowQuery, query.From, query.To, offset, query.PageSize, nonNilTextArray(allowedHosts))
 	if err != nil {
 		logger.SafeErrorContext(ctx, "feeds in window query failed", "error", err, "from", query.From, "to", query.To)
 		return nil, fmt.Errorf("fetch feeds in window: %w", err)

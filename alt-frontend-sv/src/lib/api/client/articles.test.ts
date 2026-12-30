@@ -52,6 +52,20 @@ describe("getFeedContentOnTheFlyClient", () => {
 		expect(fetchArticleContent.mock.calls[0]?.[4]).toBeUndefined();
 	});
 
+	it("maps summaryUnavailable to summary_unavailable", async () => {
+		fetchArticleContent.mockResolvedValueOnce({
+			url: "https://a.example/1",
+			content: "<p>body</p>",
+			articleId: "art-1",
+			ogImageUrl: "",
+			ogImageProxyUrl: "",
+			summaryUnavailable: true,
+		});
+
+		const res = await getFeedContentOnTheFlyClient("https://a.example/1");
+		expect(res.summary_unavailable).toBe(true);
+	});
+
 	describe("while a request for the same URL is in flight", () => {
 		const body = (content: string) => ({
 			url: "https://a.example/1",
@@ -123,6 +137,7 @@ describe("adoptFeedContent", () => {
 		article_id: "art-own",
 		og_image_url: "",
 		og_image_proxy_url: "",
+		summary_unavailable: false,
 	};
 
 	beforeEach(() => {

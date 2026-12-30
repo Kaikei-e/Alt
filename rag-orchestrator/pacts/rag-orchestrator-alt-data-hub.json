@@ -279,6 +279,46 @@
       }
     },
     {
+      "description": "a ListAIMaterialHosts request from rag-orchestrator",
+      "providerStates": [
+        {
+          "name": "hosts whose text AI features may use exist"
+        }
+      ],
+      "request": {
+        "body": {},
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/ListAIMaterialHosts"
+      },
+      "response": {
+        "body": {
+          "hosts": [
+            "example.com"
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.hosts": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a ListRecentArticles request from rag-orchestrator with no count limit",
       "providerStates": [
         {

@@ -29,6 +29,7 @@ func TestVerifyRAGOrchestratorDataHubContract(t *testing.T) {
 			"alt-data-hub has articles tagged ai",
 			"alt-data-hub has tagged articles for the user",
 			"alt-data-hub has articles published in the last 24 hours",
+			"hosts whose text AI features may use exist",
 		), true)
 }
 
@@ -51,6 +52,7 @@ func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 
 			// Wave 3 batch 3 (catalog §2.F / §2.G / §2.H).
 			"alt-data-hub has feed links",
+			"alt-data-hub has feed links and recent content",
 			"alt-data-hub has pollable feed links",
 			"alt-data-hub has a feed link with failures below the threshold",
 			"alt-data-hub has a feed link at the failure threshold",

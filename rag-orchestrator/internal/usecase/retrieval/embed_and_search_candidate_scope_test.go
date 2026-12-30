@@ -35,7 +35,7 @@ func TestRetrievalGraph_Execute_CandidateScoped_DoesNotLeakCorpusWideBM25Hits(t 
 	expander.On("ExpandQuery", mock.Anything, "today's news", 1, 3).Return([]string{}, nil)
 	search.On("Search", mock.Anything, "today's news", testUID).Return([]domain.SearchHit{}, nil)
 	encoder.On("Encode", mock.Anything, mock.Anything).Return([][]float32{queryVec}, nil)
-	chunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID).Return([]domain.SearchResult{
+	chunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID, "").Return([]domain.SearchResult{
 		{
 			Chunk:           domain.RagChunk{ID: uuid.New(), Content: "fresh content", CreatedAt: time.Now()},
 			Score:           0.92,
@@ -114,7 +114,7 @@ func TestEmbedAndSearch_CandidateArticles_SkipsUnfilterableBM25Arm(t *testing.T)
 	mockBM25.On("SearchBM25", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.BM25SearchResult{
 		{ArticleID: "art-out-of-scope", Content: "unscoped", Title: "Unscoped", Rank: 1, Score: 9.0},
 	}, nil)
-	mockChunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID).Return([]domain.SearchResult{
+	mockChunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID, "").Return([]domain.SearchResult{
 		{Chunk: domain.RagChunk{Content: "scoped result"}, Score: 0.7, ArticleID: "art-1"},
 	}, nil)
 

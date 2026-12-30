@@ -7,7 +7,9 @@ import {
 	streamSummarizeWithAbortAdapter,
 } from "#lib/connect/index.js";
 import {
+	isReadingOnlyRefusal,
 	isTransientError,
+	READING_ONLY_SUMMARY_MESSAGE,
 	summaryErrorMessage,
 } from "#lib/utils/errorClassification.js";
 
@@ -17,6 +19,7 @@ export interface UseSummarize {
 	readonly summary: string | null;
 	readonly isSummarizing: boolean;
 	readonly summaryError: string | null;
+	readonly summaryUnavailable: boolean;
 	readonly buttonState: SummarizeButtonState;
 	summarize(
 		feedUrl: string,
@@ -33,12 +36,14 @@ export function useSummarize(): UseSummarize {
 	let isSummarizing = $state(false);
 	let summary = $state<string | null>(null);
 	let summaryError = $state<string | null>(null);
+	let summaryUnavailable = $state(false);
 	let abortController = $state<AbortController | null>(null);
 	let retryCount = $state(0);
 	let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const buttonState = $derived.by(() => {
 		if (isSummarizing) return "loading" as const;
+		if (summaryUnavailable) return "idle" as const;
 		if (summaryError) return "error" as const;
 		if (summary) return "success" as const;
 		return "idle" as const;
@@ -51,6 +56,8 @@ export function useSummarize(): UseSummarize {
 		forceRefresh = false,
 		isRetry = false,
 	) {
+		if (summaryUnavailable) return;
+
 		// Cancel previous request
 		abort();
 
@@ -95,6 +102,14 @@ export function useSummarize(): UseSummarize {
 						return;
 					}
 
+					if (isReadingOnlyRefusal(error)) {
+						summaryUnavailable = true;
+						summaryError = READING_ONLY_SUMMARY_MESSAGE;
+						isSummarizing = false;
+						abortController = null;
+						return;
+					}
+
 					// Auto-retry for transient errors (1 attempt only)
 					if (isTransientError(error) && retryCount < 1) {
 						retryCount++;
@@ -121,6 +136,13 @@ export function useSummarize(): UseSummarize {
 				if (err.message.includes("abort") || err.message.includes("cancel"))
 					return;
 			}
+			if (isReadingOnlyRefusal(err)) {
+				summaryUnavailable = true;
+				summaryError = READING_ONLY_SUMMARY_MESSAGE;
+				isSummarizing = false;
+				abortController = null;
+				return;
+			}
 			summaryError = summaryErrorMessage(err);
 			isSummarizing = false;
 			abortController = null;
@@ -142,6 +164,7 @@ export function useSummarize(): UseSummarize {
 		abort();
 		isSummarizing = false;
 		summaryError = null;
+		summaryUnavailable = false;
 		retryCount = 0;
 		summary = initialSummary?.trim() || null;
 	}
@@ -151,6 +174,7 @@ export function useSummarize(): UseSummarize {
 		isSummarizing = false;
 		summary = null;
 		summaryError = null;
+		summaryUnavailable = false;
 		retryCount = 0;
 	}
 
@@ -163,6 +187,9 @@ export function useSummarize(): UseSummarize {
 		},
 		get summaryError() {
 			return summaryError;
+		},
+		get summaryUnavailable() {
+			return summaryUnavailable;
 		},
 		get buttonState() {
 			return buttonState;

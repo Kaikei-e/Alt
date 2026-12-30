@@ -9,5 +9,5 @@ import (
 
 // RecapArticlesPort exposes the persistence boundary for fetching recap-ready articles.
 type RecapArticlesPort interface {
-	FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery) (*domain.RecapArticlesPage, error)
+	FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error)
 }

@@ -55,11 +55,20 @@ func articlePage() *string {
 	return &page
 }
 
+type allowSourceUse struct{}
+
+func (allowSourceUse) CheckRequestedSummary(_ context.Context, _ string) error { return nil }
+
+func (allowSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
 func TestFetchCompliantArticle_ARefusedPathDoesNotCloseTheWholeSite(t *testing.T) {
 	uc := NewArticleUsecaseWithScrapingPolicy(
-		fetcherFunc(func(context.Context) (*string, error) { return articlePage(), nil }), nil,
+		fetcherFunc(func(context.Context) (*string, error) { return articlePage(), nil }),
 		emptyRepo{},
-		policyFunc(func(articleURL string) (bool, error) { return !strings.Contains(articleURL, "/private/"), nil }))
+		policyFunc(func(articleURL string) (bool, error) { return !strings.Contains(articleURL, "/private/"), nil }),
+		allowSourceUse{})
 
 	_, _, _, err := uc.FetchCompliantArticle(t.Context(), mustURL(t, "https://example.com/private/a"), sharingReader)
 	var refused *domain.ComplianceError
@@ -87,7 +96,7 @@ func TestFetchCompliantArticle_OpeningAnArticleBeingWarmedJoinsTheWarm(t *testin
 		reader := NewArticleUsecaseWithScrapingPolicy(
 			fetcherFunc(func(context.Context) (*string, error) {
 				return nil, &domain.RateLimitedError{Message: "busy", RetryAfter: 7 * time.Second}
-			}), nil, emptyRepo{}, policy)
+			}), emptyRepo{}, policy, allowSourceUse{})
 		warm := NewPrefetchArticleUsecase(reader, fetcherFunc(func(context.Context) (*string, error) {
 			time.Sleep(time.Second)
 			return articlePage(), nil

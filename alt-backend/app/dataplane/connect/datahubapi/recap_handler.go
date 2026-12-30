@@ -45,6 +45,11 @@ func (h *Handler) ListRecapArticles(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("to must be RFC3339: %w", err))
 	}
 
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	var langHint *string
 	if msg.LangHint != nil {
 		lower := strings.ToLower(strings.TrimSpace(msg.GetLangHint()))
@@ -66,7 +71,7 @@ func (h *Handler) ListRecapArticles(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.recapArticlesUsecase.Execute(ctx, input)
+	page, err := h.recapArticlesUsecase.Execute(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -141,6 +146,11 @@ func (h *Handler) ListFeedsInWindow(
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("page must be >= 1"))
 	}
 
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	input := feeds_in_window_usecase.Input{
 		From: from.UTC(),
 		To:   to.UTC(),
@@ -152,7 +162,7 @@ func (h *Handler) ListFeedsInWindow(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.feedsInWindowUsecase.Execute(ctx, input)
+	page, err := h.feedsInWindowUsecase.Execute(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}

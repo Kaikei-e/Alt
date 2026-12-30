@@ -20,8 +20,25 @@ export function articleContentErrorMessage(err: unknown): string {
 		: "Source content unavailable.";
 }
 
+/** Header naming why the server refused a request outright. */
+export const REFUSAL_HEADER = "X-Alt-Refusal";
+export const READING_ONLY_REFUSAL = "reading-only";
+export const READING_ONLY_SUMMARY_MESSAGE = "This source is for reading only.";
+
+/** Whether the server refused summarization because the source is reading-only. */
+export function isReadingOnlyRefusal(err: unknown): boolean {
+	const connectErr = ConnectError.from(err);
+	return (
+		connectErr.code === Code.PermissionDenied &&
+		connectErr.metadata.get(REFUSAL_HEADER) === READING_ONLY_REFUSAL
+	);
+}
+
 /** User-facing message for a failed summary. The server's own is dropped, as above. */
 export function summaryErrorMessage(err: unknown): string {
+	if (isReadingOnlyRefusal(err)) {
+		return READING_ONLY_SUMMARY_MESSAGE;
+	}
 	const { code } = ConnectError.from(err);
 	if (code === Code.InvalidArgument) {
 		return "This article has no text to summarize.";

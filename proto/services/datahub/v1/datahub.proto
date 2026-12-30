@@ -227,6 +227,8 @@ message GetArticleContentResponse {
   // When the source published the article, decided by the same rule as
   // ArticleWithTags.published_at. Unset means the date is unknown.
   google.protobuf.Timestamp published_at = 6;
+  // Automatic AI features skip this article.
+  bool reading_only = 7;
 }
 
 // =============================================================================
@@ -918,6 +920,8 @@ message ScrapingDomain {
   repeated string robots_disallow_paths = 13;
   google.protobuf.Timestamp created_at = 14;
   google.protobuf.Timestamp updated_at = 15;
+  // One of follow_site, on_request, off.
+  string ai_use = 16;
 }
 
 message GetScrapingDomainByDomainRequest {
@@ -959,6 +963,13 @@ message ListScrapingDomainsResponse {
   repeated ScrapingDomain scraping_domains = 1;
 }
 
+message ListAIMaterialHostsRequest {}
+
+message ListAIMaterialHostsResponse {
+  // Hosts whose text may be used by automatic AI features.
+  repeated string hosts = 1;
+}
+
 // ScrapingPolicyUpdate is a partial update: an absent field leaves the stored
 // value alone (COALESCE), it does not clear it.
 message ScrapingPolicyUpdate {
@@ -966,6 +977,7 @@ message ScrapingPolicyUpdate {
   optional bool allow_ml_training = 2;
   optional int32 allow_cache_days = 3;
   optional bool force_respect_robots = 4;
+  optional string ai_use = 5;
 }
 
 message UpdateScrapingDomainPolicyRequest {
@@ -1481,7 +1493,10 @@ message ResolveFeedLinkIDByURLResponse {
   optional string feed_link_id = 1;
 }
 
-message ListFeedLinkDomainsRequest {}
+message ListFeedLinkDomainsRequest {
+  // Also return the hosts of all saved articles and of feed items from the last 30 days.
+  bool include_recent_content = 1;
+}
 
 message ListFeedLinkDomainsResponse {
   repeated FeedLinkDomain domains = 1;
@@ -2744,6 +2759,9 @@ service DataHubService {
 
   // ListScrapingDomains pages through the recorded policies.
   rpc ListScrapingDomains(ListScrapingDomainsRequest) returns (ListScrapingDomainsResponse);
+
+  // ListAIMaterialHosts returns hosts whose text may be used by automatic AI features.
+  rpc ListAIMaterialHosts(ListAIMaterialHostsRequest) returns (ListAIMaterialHostsResponse);
 
   // UpdateScrapingDomainPolicy applies a partial policy update. Unknown id is
   // NotFound rather than a silent zero-row update.
