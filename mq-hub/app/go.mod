@@ -7,7 +7,7 @@ require (
 	connectrpc.com/otelconnect v0.12.1
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/google/uuid v1.6.0
-	github.com/pact-foundation/pact-go/v2 v2.9.1
+	github.com/pact-foundation/pact-go/v2 v2.9.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
@@ -26,7 +26,7 @@ require (
 require (
 	connectrpc.com/connect/v2 v2.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.16 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
