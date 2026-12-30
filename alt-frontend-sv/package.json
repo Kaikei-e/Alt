@@ -46,7 +46,7 @@
 		"valibot": "^1.6.0"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.11",
+		"@biomejs/biome": "2.6.12",
 		"@bufbuild/protoc-gen-es": "^2.17.0",
 		"@internationalized/date": "^3.12.4",
 		"@lucide/svelte": "^1.91.0",
