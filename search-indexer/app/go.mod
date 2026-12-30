@@ -6,13 +6,13 @@ require (
 	connectrpc.com/connect v1.21.1
 	connectrpc.com/otelconnect v0.12.1
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.0
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/ikawaha/kagome-dict/ipa v1.2.7
 	github.com/ikawaha/kagome/v2 v2.11.1
-	github.com/meilisearch/meilisearch-go v0.37.0
-	github.com/pact-foundation/pact-go/v2 v2.9.1
+	github.com/meilisearch/meilisearch-go v0.38.1
+	github.com/pact-foundation/pact-go/v2 v2.9.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/redis/go-redis/v9 v9.24.1
