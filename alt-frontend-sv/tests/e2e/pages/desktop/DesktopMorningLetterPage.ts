@@ -14,7 +14,7 @@ export class DesktopMorningLetterPage extends BasePage {
 	readonly chatContainer: Locator;
 
 	// Messages
-	readonly welcomeMessage: Locator;
+	readonly chatReady: Locator;
 	readonly thinkingIndicator: Locator;
 
 	// Metadata display
@@ -32,12 +32,12 @@ export class DesktopMorningLetterPage extends BasePage {
 		this.pageTitle = page.locator(".a-screen").first();
 
 		// Chat container
-		this.chatContainer = page.locator(".letter-chat");
+		this.chatContainer = page.getByRole("region", {
+			name: "Develop from here",
+		});
 
 		// Messages — scope to .entry-prose to avoid matching the h1 dateline
-		this.welcomeMessage = page
-			.locator(".entry-prose")
-			.getByText(/follow-up questions about this edition/i);
+		this.chatReady = page.getByPlaceholder("Ask about this letter");
 		this.thinkingIndicator = page.getByText(
 			/searching recent news|searching\.\.\./i,
 		);
@@ -48,7 +48,7 @@ export class DesktopMorningLetterPage extends BasePage {
 
 		// Input - uses textarea
 		this.chatInput = page.getByRole("textbox");
-		this.sendButton = page.getByRole("button", { name: /send|submit/i });
+		this.sendButton = page.getByRole("button", { name: "Ask", exact: true });
 	}
 
 	get url(): string {
@@ -111,21 +111,21 @@ export class DesktopMorningLetterPage extends BasePage {
 	 * Check if the chat input is disabled (during loading)
 	 */
 	async isInputDisabled(): Promise<boolean> {
-		const disabled = await this.chatInput.getAttribute("disabled");
+		const disabled = await this.chatInput.getAttribute("readonly");
 		return disabled !== null;
 	}
 
 	/**
-	 * Wait for welcome message to appear
+	 * Wait for the question box to appear
 	 */
-	async waitForWelcomeMessage(): Promise<void> {
-		await expect(this.welcomeMessage).toBeVisible({ timeout: 10000 });
+	async waitForChatReady(): Promise<void> {
+		await expect(this.chatReady).toBeVisible({ timeout: 10000 });
 	}
 
 	/**
 	 * Get citations from the last response
 	 */
 	getCitations(): Locator {
-		return this.page.locator(".entry-sources").getByRole("link");
+		return this.chatContainer.locator(".a-src a");
 	}
 }

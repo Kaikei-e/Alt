@@ -1,10 +1,6 @@
 <script lang="ts">
 import { tick, untrack } from "svelte";
-// Desktop
-import DesktopChat from "#lib/components/desktop/morning-letter/MorningLetterChat.svelte";
-// Mobile
-import MobileChat from "#lib/components/mobile/morning-letter/MorningLetterChat.svelte";
-// Shared components
+import MorningLetterChat from "#lib/components/morning-letter/MorningLetterChat.svelte";
 import MorningLetterDocumentCore from "#lib/components/morning-letter/MorningLetterDocumentCore.svelte";
 import MorningLetterEmpty from "#lib/components/morning-letter/MorningLetterEmpty.svelte";
 import {
@@ -12,7 +8,6 @@ import {
 	deriveWithinHours,
 } from "#lib/components/morning-letter/morning-letter-document.js";
 import { useMorningLetter } from "#lib/hooks/useMorningLetter.svelte.js";
-import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { formatScreenDate } from "#lib/ui/format.js";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
@@ -114,11 +109,7 @@ function handlePreviousLetterSelected(targetDate: string) {
 		{/if}
 
 		{#if canAsk}
-			{#if isDesktop()}
-				<DesktopChat {withinHours} {targetDate} />
-			{:else}
-				<MobileChat {withinHours} {targetDate} />
-			{/if}
+			<MorningLetterChat {withinHours} {targetDate} secondary={!ml.letter} />
 		{/if}
 	</div>
 </div>

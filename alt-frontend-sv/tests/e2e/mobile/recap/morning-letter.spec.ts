@@ -34,12 +34,6 @@ test.describe("Mobile Morning Letter", () => {
 		await expect(mobileMorningLetterPage.chatInput).toBeVisible();
 	});
 
-	test("welcome message is visible", async ({ mobileMorningLetterPage }) => {
-		await mobileMorningLetterPage.goto();
-		await mobileMorningLetterPage.waitForChatReady();
-		await expect(mobileMorningLetterPage.welcomeMessage).toBeVisible();
-	});
-
 	test("opens the previous edition from the Since yesterday band", async ({
 		page,
 		mobileMorningLetterPage,
