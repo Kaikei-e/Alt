@@ -64,8 +64,7 @@ afterNavigate(({ shallow }) => {
 		bind:this={mainEl}
 		class={cn(
 			"min-w-0 lg:flex-1",
-			// The margins of the wide layout; on a phone each screen brings its own
-			// (`.a-page`). An explicit `class` prop replaces them outright.
+			// On a phone each screen brings its own margins (`.a-page`); an explicit `class` replaces these.
 			!className && !isFullBleed && !isImmersive && "lg:px-10 lg:pt-2 lg:pb-10",
 			// Mobile clearance for the fixed bottom nav; immersive routes drop
 			// the bar, so they drop the reservation with it.

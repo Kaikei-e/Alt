@@ -13,11 +13,7 @@ vi.mock("$app/navigation", () => ({
 
 import ResponsiveLayout from "./ResponsiveLayout.svelte";
 
-// 820 x 1180 is a tablet held upright; turning it makes the viewport 1180 wide,
-// which is past the 64rem desktop breakpoint. A reader who opens the app in
-// landscape, or turns the tablet while reading, must get the layout that matches
-// the width they actually have — not the one that happened to be true when the
-// component first ran.
+// A tablet turned on its side crosses the 64rem breakpoint, and must get the layout of the width it has now.
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
 

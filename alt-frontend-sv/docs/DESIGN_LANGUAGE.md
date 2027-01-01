@@ -1,561 +1,125 @@
-# Alt Design Language — Alt-Paper
+# Alt のデザインシステム
 
-Alt's unified design language. Newspaper-inspired editorial aesthetic applied across every surface.
+Altは、記事を読み、考えを残し、次の1本へ進むための道具。紙面の組み方（Alt-Paper）を、入口から監視画面まで同じ決まりで使う。
 
-> **Mobile First**: Touch interactions first, desktop hover/density second.
-> **Responsibility-Driven**: Each UI's visual expression must reflect its unique purpose. Shared philosophy, unique execution.
+画面の文言は英語で書く。記事の題名と本文、自分のメモは、元の言語のまま出す。
 
----
+## 6つの決まり
 
-## Design Philosophy
+1. **1画面に、主役は1つ。** いちばん大きい文字は1か所だけにする。迷ったら、開いた人が次にすることを主役にする。
+2. **書いた人で、書体を分ける。** 記事は明朝とPlayfair Display、AltはSource Sans 3、自分のメモは青いラベルと太いゴシック。読む前に、誰の言葉かが分かる。
+3. **色は、意味があるときだけ使う。** 緑は押せるもの、青は自分の書き込み、赤は失敗と消す操作。飾りには使わない。
+4. **線で分け、箱に入れない。** 角は丸めず、影と地色で浮かせない。余白で足りなければ細い線を引く。
+5. **読めない文字を作らない。** 12px未満と、コントラスト4.5:1未満の文字は置かない。
+6. **理由と出どころを見せる。** 記事がそこにある理由は、自分のメモか記事の一節で示す。AIの文には出どころの番号を付ける。理由の文をAIに書かせない。
 
-### Core Principles
+## 値の置き場所
 
-1. **Editorial Clarity** — Inspired by newspaper and magazine layouts. Readability and content hierarchy above all.
-2. **Responsibility-Driven Design** — Design philosophy is shared, visual patterns are NOT copied between pages. A report listing (Acolyte) earns a masthead. A knowledge consultation (Ask Augur) earns an avatar byline. Each UI must justify its own visual expression.
-3. **Mobile First** — Design for mobile screens first, enhance for desktop.
-4. **Scoped Styles** — Editorial styling lives in scoped `<style>` blocks with CSS custom properties, not Tailwind utility classes. Tailwind for layout only (flex, gap, padding).
-5. **Component Composition** — Small, composable primitives over monolithic components.
-6. **Progressive Enhancement** — Core functionality works without JavaScript; enhanced with interactivity.
+色・間隔・大きさ・線・書体は [`src/app.css`](../src/app.css) のトークン、見た目のクラスは [`src/lib/ui/ui.css`](../src/lib/ui/ui.css)、部品は [`src/lib/ui/`](../src/lib/ui) にある。画面はこの3つを使い、自前のボタンや一覧の行の CSS を持たない。
 
-### Visual Identity
+| 部品 | 使う所 |
+| --- | --- |
+| `ScreenHeader`、`BackHeader` | 画面名、読む画面の戻る道 |
+| `Section` | 線と見出しで始まる節 |
+| `Lead` | 入口の画面の主役 |
+| `ArticleRow` | 記事の行 |
+| `Passage`、`SourceList`、`Cite` | 記事の一節、出どころの一覧、文中の番号 |
+| `TakeawayEntry`（`src/lib/reading/`） | 読者が残した疑問やメモ |
+| `Button`、`Segmented`、`TextField`、`Switch` | 押すもの、選ぶもの、書くもの |
+| `StateBlock`、`Notice`、`Toast`、`Confirm` | 読み込み中・空・失敗、一部の失敗、取り消せる操作の返事、取り消せない操作の確認 |
+| `Status`、`Figure` | 状態（形・色・言葉）、数と線 |
 
-Alt-Paper is the **sole** design language. There are no alternative themes.
+- `Toast` は6秒で消え、1度に1つだけ出す。失敗には `Notice` を使う。
+- `Confirm` は押したボタンと入れ替わりに出る。やめたときにフォーカスを戻す先を `returnTo` で渡す。
 
-- **Sharp edges** — No border-radius on containers, cards, inputs, buttons
-- **Serif headings** — Playfair Display for all display text
-- **High contrast** — Charcoal text on cream backgrounds
-- **Thin structural rules** — 1-2px lines as separators, not decoration
-- **Minimal shadows** — Almost none in Alt-Paper; depth through typography hierarchy
-- **Monochromatic + semantic accents** — No gradients, no glass effects
+画面の型は [design/screens.md](design/screens.md)、文言と日付は [design/writing.md](design/writing.md) に書く。
 
-### Responsibility-Driven Examples
+## 検査
 
-| UI Surface | Responsibility | Visual Expression |
-|------------|---------------|-------------------|
-| **Acolyte** (report listing) | Publication of intelligence briefings | Masthead with double rules, date, serif title |
-| **Acolyte** (report detail) | Reading an analytical report | Section tabs, editorial prose, citation footnotes |
-| **Ask Augur** (empty) | Inviting a knowledge consultation | Avatar presence, italic serif prompt, centered input |
-| **Ask Augur** (active) | Evidence-based Q&A thread | User question as serif heading, Augur avatar byline on answers |
-| **Knowledge Home** | Daily knowledge stream | Card-based stream with why-badges, TodayBar |
-| **Feeds** | RSS article browsing | Swipeable cards, touch-optimized density |
+[`src/lib/ui/design-rules.test.ts`](../src/lib/ui/design-rules.test.ts) が、`.svelte` の中の直に書いた色、12px未満の文字、型に無い大きさ、斜体、角丸、左の太い帯、大文字の変換、影、48rem と 64rem 以外の切り替え、代わりの輪が無い `outline: none`、宣言の無いトークンを落とす。`src/lib/ui/design-rules.pending/` の一覧は減らすことだけができる。
 
-**Anti-pattern**: Copying Acolyte's masthead onto Ask Augur because "it looks editorial." The masthead is Acolyte's expression of its publishing responsibility. Ask Augur's responsibility is consultation — its expression is the avatar byline and the question-as-heading pattern.
+## 色
 
----
+地は `surface-bg`、文字は `alt-charcoal` と `alt-slate` の2段だけ。3段目の薄い灰色は持たない。
 
-## Color System
+| 色 | 意味 | 例 |
+| --- | --- | --- |
+| `alt-primary` | 押せる | Readボタン、See all、いまいるタブ |
+| `alt-pencil` | 自分が書いた、自分がいる | Your question、選んだInsight、本文に引いた線、フォーカスの輪 |
+| `alt-error` | 失敗、消す | Could not save、Delete report |
+| `alt-warning` | 古い、遅い、一部だけ | Slow、Tags are unavailable |
+| `alt-success` | 正常、終わった | OK、Feed added |
 
-### Alt-Paper Palette
+- 青は編集者の青鉛筆から取った。エラーの赤と重ならないので、自分の疑問と失敗を見間違えない。
+- 状態は色だけで示さない。形と言葉を必ず添える（`Status`）。
+- `surface-border` は行の区切りだけ。ボタンと入力欄の枠は `alt-charcoal` にする。
+- グラフは `alt-charcoal` と `alt-slate` だけで描く。線が3本以上になるなら、小さいグラフを並べる。
+- 部品の中に色の値を直接書かない。
 
-All colors defined as CSS custom properties in `src/app.css`.
+## 文字
 
-#### Text Colors
+大きさは15種類の型から選ぶ。間の値は作らない。
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--alt-charcoal` | `#1a1a1a` | Primary text, headings, high-emphasis elements |
-| `--alt-slate` | `#666666` | Secondary text, subtitles, byline names |
-| `--alt-ash` | `#999999` | Tertiary text, timestamps, labels, hints |
+- `lead` は1画面に1つ。題名が24字を超えたら `title` にする。Todayだけは、PCで `lead-wide`（60px）にする（`Lead` の `wide`）。
+- `row` は18px。Today、Tag Trail、Ask Augurの主な一覧だけ、PCで20pxにする（一覧を囲む要素に `wide`）。
+- 斜体は使わない。日本語の書体に斜体が無く、機械的に傾いた字になるため。
+- 見出し（`section`）は先頭だけ大文字にする。全部大文字と、広げた字間は使わない。日本語の題名と並ぶと、そこだけ記号のように見えるため。
+- 日付、件数、時間は `meta` で、等幅数字にする。`code` はIDとコマンドだけ。
+- `title`、`row`、`passage` の数字は `lining-nums` にする。指定しないとPlayfair Displayの数字が上下に揺れ、「3つの方法」の3が沈んで見える。
 
-#### Surface Colors
+**日本語を混ぜるとき**
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--surface-bg` | `#faf9f7` | Page background, card backgrounds |
-| `--surface-2` | `#f5f4f1` | Code blocks, subtle alternation |
-| `--surface-border` | `#c8c8c8` | Borders, rules, separators |
-| `--surface-hover` | `#f3f1ed` | Hover state background |
+- 記事の題名、本文、メモの要素に `lang="ja"` を付ける。ページ全体は `lang="en"` なので、付けないと漢字が中国語の字形で出る端末がある。
+- 言語は、ひらがなかカタカナを含めば日本語と判定すれば足りる。
+- `lang="ja"` には `word-break: auto-phrase` を当て、題名を文節で折り返す。対応しないブラウザでは、ふつうの折り返しになる。
+- `title` より大きい題名には `text-wrap: balance` を当てる。
 
-#### Accent Colors
+## 余白と幅
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--alt-primary` | `#2f4f4f` | Links, primary actions (dark teal) |
+左右の余白はスマホで `space-5`、PCで `space-10`。一覧の行の上下は `space-4`、節と節の間は `space-7`。
 
-#### Status Colors (Acolyte-specific)
+読む本文の幅は `measure`（36rem）まで。17pxで全角およそ34字になる。PCで幅が余っても、本文は広げない。
 
-| Token | Value | Semantics |
-|-------|-------|-----------|
-| `--alt-sage` | `#7c9070` | Success / Completed |
-| `--alt-sand` | `#d4a574` | Running / In-progress |
-| `--alt-terracotta` | `#b85450` | Failed / Error |
-
-#### Knowledge Home Accent System (3 tiers)
+画面の幅は2か所だけで切り替える。48rem未満はスマホ、64rem以上で左に `Sidebar` を出す。
 
-Knowledge Home collapses every reason-driven badge (why / recall / supersede)
-to three semantic ink tones. This keeps the feed monochromatic-with-accents
-instead of a grab-bag of saturated Tailwind hues. Status banners
-(`degraded` / `fallback`) reuse `--alt-warning` / `--alt-error` per the Phase 0
-canonical contract — no new tokens needed there.
+## 線と角
 
-| Token | Value | Role | Contrast on cream |
-|-------|-------|------|------------------|
-| `--accent-emphasis-text` | `#8c1d1d` (oxblood) | Urgent: `pulse_need_to_know`, `pulse_followup_needed` | 8.29:1 |
-| `--accent-info-text` | `#1e3a5f` (ink navy) | Fresh: `new_unread`, `summary_completed`, supersede updates | 9.8:1 |
-| `--accent-muted-text` | `#4b5563` (slate) | Contextual: `tag_hotspot`, `in_weekly_recap`, `recent_interest_match`, etc. | 6.8:1 |
+| 線 | 太さと色 | 場所 |
+| --- | --- | --- |
+| `rule-head` | 1px `alt-charcoal` | 画面名の下、節の上 |
+| `rule-row` | 1px `surface-border` | 一覧の行の間 |
+| `rule-control` | 1.5px `alt-charcoal` | ボタン、入力欄 |
+| `rule-pencil` | 2px `alt-pencil` | 本文に引く線 |
 
-Background / border variants (`--accent-*-bg`, `--accent-*-border`) are
-derived via `color-mix()` so they harmonize with `--surface-bg`.
+左だけの太い色帯は使わない。角はすべて `radius-none`。丸いのは、状態の丸と読み込み中の点だけ。影は使わない。
 
-**Retired from Knowledge Home**: the legacy badge palette
-(`--badge-blue-*`, `--badge-purple-*`, `--badge-green-*`, `--badge-orange-*`,
-`--badge-amber-*`, `--badge-teal-*`, `--badge-yellow-*`, `--badge-sky-*`,
-`--badge-indigo-*`) still exists in `app.css` for surfaces outside Knowledge
-Home. Do not introduce new Knowledge Home usages — collapse to the 3-tier
-accent system above.
-
-#### Semantic Tokens (OKLCH, Tailwind v4)
+## 動き
 
-```css
---background: oklch(1 0 0)              /* White */
---foreground: oklch(0.147 0.004 49.25)  /* Charcoal */
---primary: oklch(0.216 0.006 56.043)    /* Dark teal */
---border: oklch(0.923 0.003 48.717)     /* Light gray */
-```
+- 押した返事は120msで、色だけ変える。
+- 行が抜ける、欄が開くといった変化は200ms（ease-out）で、どこへ動いたかが分かるようにする。
+- 画面を開いたときに、中身を順番に浮き上がらせない。
+- マウスを重ねたときの色は、重ねられる機器だけに出す（`@media (hover: hover)`）。電話では、触った後に色が残って選ばれたように見える。
+- 読み込み中は点1つと言葉。回る輪と、光が流れる灰色の箱は使わない。
+- `prefers-reduced-motion` では、すべて止める。
 
-### Shadow System
+## 押せるもの
 
-Shadows are minimal in Alt-Paper. Use typography hierarchy for depth, not drop shadows.
+指で触るものは44px以上、主なボタンは48px。マウスで使うPCでは40pxまで詰めてよい。
 
-```css
---shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05)   /* Rare — only on floating elements */
---shadow-md: 0 2px 4px rgba(0, 0, 0, 0.08)    /* FloatingMenu only */
-```
+フォーカスの輪は `rule-focus`（3px、`alt-pencil`、2px離す）。`outline: none` を書くなら、必ず代わりの輪を付ける。
 
----
+記事の行は `a` か `button` で作る。`div` に `role="button"` を付けて代用しない。
 
-## Typography
+## アイコンとロゴ
 
-### Three-Font Architecture
+アイコンはlucide（線の太さ1.8、20px）。必ず言葉を添える。言葉なしで使ってよいのは、閉じる、戻る、検索だけで、そのときも `aria-label` を付ける。
 
-| Role | Family | Weights | Usage |
-|------|--------|---------|-------|
-| **Display** | `Playfair Display`, Georgia, serif | 400, 600, 700, 800, italic | Headings, titles, question text, mastheads |
-| **Body** | `Source Sans 3`, system-ui, sans-serif | 300, 400, 500, 600, 700 | Body text, labels, UI text, buttons |
-| **Mono** | `IBM Plex Mono`, Source Code Pro, monospace | 400, 500, 600 | Timestamps, version numbers, citation IDs, code |
+ロゴの画像はそのまま使う。色を変えたり、描き直したりしない。ロゴの緑は画面の色には使わない。Augurの顔は、Ask Augurの画面だけに出す。
 
-Loaded via Google Fonts in `src/app.html`. Applied globally in `src/app.css`:
-```css
-html, body { font-family: var(--font-body); }
-h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); }
-code, kbd, samp, pre { font-family: var(--font-mono); }
-```
+## テーマ
 
-### Editorial Typography Patterns
+紙の地の1種類だけ。暗い配色は持たない。
 
-#### Labels (metadata, categories)
-```css
-font-family: var(--font-body);
-font-size: 0.65rem; font-weight: 600;
-letter-spacing: 0.08em; text-transform: uppercase;
-color: var(--alt-ash);
-```
+## 根拠
 
-#### Prose Body (article text, answers)
-```css
-font-family: var(--font-body);
-font-size: 0.95rem; line-height: 1.72;
-color: var(--alt-charcoal);
-max-width: 65ch;
-```
-
-#### Serif Heading (questions, section titles)
-```css
-font-family: var(--font-display);
-font-size: 1.15rem; font-weight: 700; line-height: 1.3;
-color: var(--alt-charcoal);
-```
-
-#### Masthead Title (Acolyte only)
-```css
-font-family: var(--font-display);
-font-size: clamp(2rem, 5vw, 3rem); font-weight: 900;
-letter-spacing: -0.02em; line-height: 1.1;
-color: var(--alt-charcoal);
-```
-
-#### Monospace Metadata
-```css
-font-family: var(--font-mono);
-font-size: 0.65rem; color: var(--alt-ash);
-```
-
-### iOS Mobile Constraint
-
-**Input/textarea font-size must be >= 16px (1rem) on mobile.** iOS Safari auto-zooms when focusing on fields with smaller text. Always use `font-size: 1rem` for mobile input fields.
-
----
-
-## Editorial Patterns
-
-### Thin Rules
-
-Structural separators, not decoration. Always 1px `--surface-border` unless a heavier rule (2px `--alt-charcoal`) serves a specific framing purpose (e.g., Acolyte masthead).
-
-```css
-/* Standard separator between content blocks */
-.entry-rule { height: 1px; background: var(--surface-border); }
-
-/* Heavy frame rule (Acolyte masthead only) */
-.masthead-rule { height: 2px; background: var(--alt-charcoal); }
-```
-
-### Avatar Byline (Ask Augur)
-
-Columnist-style attribution on Augur answers. Square, not circular — editorial, not chat.
-
-```css
-.entry-byline { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.4rem; }
-.byline-avatar { width: 24px; height: 24px; object-fit: cover; border: 1px solid var(--surface-border); }
-.byline-name { font-size: 0.65rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--alt-ash); }
-```
-
-Mobile: 20px avatar. Desktop: 24px.
-
-### Citation Footnotes
-
-Numbered sources with monospace IDs and linked titles.
-
-```css
-.sources-heading { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--alt-ash); }
-.source-id { font-family: var(--font-mono); font-size: 0.65rem; font-weight: 600; color: var(--alt-charcoal); }
-.source-title { color: var(--alt-primary); text-decoration: underline; text-underline-offset: 2px; }
-```
-
-### Status Stripe (Acolyte cards)
-
-3px left border indicating report status. Color from status tokens.
-
-```css
-.card-stripe { width: 3px; flex-shrink: 0; }
-.card-stripe--succeeded { background: var(--alt-sage); }
-.card-stripe--running { background: var(--alt-sand); }
-.card-stripe--failed { background: var(--alt-terracotta); }
-```
-
-### Loading States
-
-Single pulsing dot + italic stage text. Never bouncing dots or spinners.
-
-```css
-.loading-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--alt-ash); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
-```
-
-### Page Reveal Animation
-
-Staggered entrance for content lists.
-
-```css
-/* Page container */
-.page { opacity: 0; transform: translateY(6px); transition: opacity 0.4s ease, transform 0.4s ease; }
-.page.revealed { opacity: 1; transform: translateY(0); }
-
-/* List items */
-.item { opacity: 0; animation: entry-in 0.3s ease forwards; animation-delay: calc(var(--stagger) * 60ms); }
-@keyframes entry-in { to { opacity: 1; } }
-```
-
-Desktop: 60ms stagger. Mobile: 40ms stagger.
-
----
-
-## CSS Convention
-
-### Scoped Styles over Tailwind
-
-All editorial visual styling belongs in scoped `<style>` blocks referencing CSS custom properties. Tailwind is used only for structural layout (flex, grid, gap, padding).
-
-**Correct (editorial in scoped styles):**
-```svelte
-<h2 class="section-title">{title}</h2>
-
-<style>
-  .section-title {
-    font-family: var(--font-display);
-    font-size: 1.15rem; font-weight: 700;
-    color: var(--alt-charcoal);
-  }
-</style>
-```
-
-**Incorrect (editorial in Tailwind):**
-```svelte
-<h2 class="font-serif text-lg font-bold text-gray-900">{title}</h2>
-```
-
-This convention ensures:
-- Design tokens are the single source of truth
-- Editorial aesthetics are self-contained and maintainable
-- Theme changes propagate through CSS variables without touching markup
-
-### `data-role` Attributes for Test Stability
-
-Interactive content entries use `data-role` for E2E test selectors. Never use class-based selectors (`[class*="bg-primary"]`) — they break on style changes.
-
-```svelte
-<article class="thread-entry" data-role={role}>
-```
-
----
-
-## Components
-
-### Button
-
-Sharp-edged with charcoal border. Hover inverts to charcoal background.
-
-```css
-border: 1.5px solid var(--alt-charcoal);
-background: transparent; color: var(--alt-charcoal);
-font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-min-height: 44px; /* touch target */
-```
-
-Hover: `background: var(--alt-charcoal); color: var(--surface-bg);`
-
-### Card
-
-No shadows. Thin border. No rounded corners.
-
-```css
-border: 1px solid var(--surface-border);
-background: var(--surface-bg);
-border-radius: 0;
-```
-
-### Input / Textarea
-
-Sharp-edged. Focus state changes border to charcoal.
-
-```css
-border: 1px solid var(--surface-border); border-radius: 0;
-background: transparent; font-size: 1rem; /* >= 16px for iOS */
-min-height: 44px;
-```
-
-Focus: `border-color: var(--alt-charcoal); outline: none;`
-
----
-
-## Layout
-
-### Mobile-First Architecture
-
-Separate component trees for mobile and desktop:
-
-```
-src/lib/components/
-├── mobile/           # Touch-optimized (primary)
-├── desktop/          # Pointer-optimized (enhanced)
-└── ui/               # Shared primitives
-```
-
-Breakpoint: **768px** (`md:`). Detection via `isDesktop()` / `isMobile()` from
-`#lib/stores/viewport.svelte.js`. Call them where the branch is written —
-`{#if isDesktop()}`, `$derived(isDesktop() ? … : …)`. Assigning the result to a
-plain `const` snapshots it and the layout stops following the viewport, which is
-how a phone in landscape (851 CSS px) used to get stuck on the desktop layout.
-
-A `{#if isDesktop()}` mounts and destroys, so it is for **navigation chrome**,
-not for a screen that holds state. `AugurChat` is one component at every width —
-the 720px column, the ≥1280px citation rail and the phone's full-bleed shell are
-media queries inside it. It used to be two components swapped on that branch, and
-once the branch became reactive, turning the phone threw away the conversation
-and re-asked the question in `?q=`: one question, three answers billed. When a
-layout really does differ per viewport, express it in CSS and let the component
-instance live.
-
-### Mobile Layout
-
-```
-.augur-shell (flex column, height: 100%)
-  ├── .augur-thread (flex: 1, overflow-y: auto)
-  └── .augur-input-area (flex-shrink: 0)
-```
-
-- Use **flexbox layout** for full-height pages (thread + input)
-- **Never** use `position: fixed` on `html`/`body` — it breaks layout on iOS Safari
-- Use `touchmove` event prevention for iOS bounce control
-- `height: 100dvh` on shell (dynamic viewport height for iOS)
-- `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` for notch/home indicator
-- Bottom input: `flex-shrink: 0`, NOT `position: fixed/absolute`
-
-### Desktop Layout
-
-Sidebar (240px) + main content. Max-width constraints per page type:
-- Report/consultation pages: `max-width: 720px`
-- Detail pages with sidebar: `max-width: 1080px`
-- Dashboard/admin: `max-width: 1400px`
-
----
-
-## Touch & Accessibility
-
-### Touch Targets
-
-Minimum **44×44 CSS px** (Apple HIG) / **48dp** (Material Design 3) / **24×24 CSS px** (WCAG 2.2 SC 2.5.8 — with 24px spacing exception). Alt's baseline is 44px; never go below.
-
-### Safe Area
-
-```css
-padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
-padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
-```
-
-### Reduced Motion
-
-```css
-@media (prefers-reduced-motion: reduce) {
-  .animated { animation: none; opacity: 1; }
-  .page { transition: none; opacity: 1; transform: none; }
-}
-```
-
-### Color Contrast (WCAG AA)
-
-- `--alt-charcoal` (#1a1a1a) on `--surface-bg` (#faf9f7): **16.1:1**
-- `--alt-slate` (#666666) on `--surface-bg` (#faf9f7): **5.7:1**
-- `--alt-ash` (#999999) on `--surface-bg` (#faf9f7): **3.0:1** (decorative only)
-
-### Semantic HTML
-
-- `<article>` for thread entries
-- `<footer>` for citation sections
-- `<nav>` for section tabs and navigation
-- `<h3>` for user questions (heading hierarchy)
-- `aria-label` on icon-only buttons
-
----
-
-## Flex Overflow Patterns
-
-Flex children default to `min-width: auto` (resolves to `min-content`), which prevents them from shrinking below their intrinsic content width. On narrow Android viewports this is the single most common cause of horizontal overflow. **Always set `min-width: 0` on shrinkable flex children** (`min-height: 0` for column flex).
-
-Reference: [MDN — min-width: auto for flex/grid items](https://developer.mozilla.org/en-US/docs/Web/CSS/min-width).
-
-### Row with input + button (input shrinks, button fixed)
-
-```css
-.row {
-  display: flex;
-  gap: 0.5rem;
-}
-.row > .input {
-  flex: 1 1 auto;
-  min-width: 0; /* required — overrides min-width: auto */
-}
-.row > .button {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-```
-
-### Truncating title next to absolute close button
-
-```css
-/* Reserve X-button region on the header, not the title */
-.sheet-header {
-  padding-inline-end: 2.5rem; /* = pe-10 (absolute end-4 top-4 size-4) */
-}
-.sheet-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  /* Two-line clamp for long article titles */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-```
-
-### Bottom sheet max height on Android
-
-```css
-.bottom-sheet {
-  max-height: 90dvh; /* follows toolbar expand/retract */
-  min-height: 70svh; /* safe even when toolbar is expanded */
-}
-```
-
-### Narrow-viewport wrap (< 380px)
-
-```css
-@media (max-width: 380px) {
-  .row { flex-wrap: wrap; }
-  .row > .input { flex: 1 1 100%; }
-  .row > .button { flex: 1 1 0; }
-}
-```
-
----
-
-## iOS Safari Considerations
-
-Lessons from production. These are mandatory, not optional.
-
-| Issue | Fix |
-|-------|-----|
-| Auto-zoom on input focus | `font-size >= 1rem` (16px) on all mobile inputs |
-| Elastic bounce scroll | `touchmove` prevention on non-scroll areas, NOT `position: fixed` on body |
-| `100vh` / `90vh` includes URL bar (iOS/Android both) | Use `100dvh` for fullscreen. Bottom sheets: `max: 90dvh` + `min: 70svh` |
-| Safe area clipping | `env(safe-area-inset-top)` padding on scroll containers |
-| Nested fixed positioning | Never nest `position: fixed` inside `position: fixed` — use flexbox |
-| `overscroll-behavior` | Not reliable on iOS Safari alone — combine with JS `touchmove` |
-
----
-
-## Android Chrome Considerations
-
-Lessons from production (2026-04). These are mandatory, not optional.
-
-| Issue | Fix |
-|-------|-----|
-| `100vh` / `90vh` exceeds viewport on toolbar expand, clipping top of content | Use `dvh` (dynamic) / `svh` (small = toolbar-expanded) / `lvh` (large = toolbar-retracted). Bottom sheets: `max-h: 90dvh`, `min-h: 70svh`. Fullscreen pages: `h: 100dvh` |
-| Flex child overflows parent on narrow viewport | Set `min-width: 0` on the shrinkable flex child. Default `min-width: auto` resolves to `min-content` which refuses to shrink |
-| Button label overflows inline with input | Input gets `min-width: 0`, buttons get `flex-shrink: 0; white-space: nowrap`. Wrap at `< 380px` with `flex-wrap: wrap` |
-| Absolute close button overlaps with title | Reserve 2.5rem on the header via `padding-inline-end: 2.5rem` (= `pe-10`). Title gets `min-width: 0` + `-webkit-line-clamp: 2` |
-| Soft keyboard hides fixed bottom bar | Chrome 108+ defaults to `interactive-widget=resizes-visual` (Layout Viewport unchanged). `dvh`/`svh` do not shift when keyboard opens — prefer them over `vh` |
-| Viewport unit support | `dvh`/`svh`/`lvh`: Chrome 108+, Firefox 101+, Safari 15.4+. All supported Android Chrome versions have them |
-
-Reference: [web.dev — Viewport Units](https://web.dev/blog/viewport-units), [Chrome Developers — interactive-widget](https://developer.chrome.com/blog/viewport-resize-behavior).
-
----
-
-## Animation Vocabulary
-
-All motion is **editorial** — deliberate, restrained, purposeful. No playful bouncing.
-
-| Pattern | Duration | Use |
-|---------|----------|-----|
-| Page reveal | 0.4s ease | Container fade-in + translateY |
-| Entry stagger | 0.3s ease, 40-60ms delay | List items appearing |
-| Pulse indicator | 1.2s ease-in-out infinite | Loading dot |
-| Color transition | 0.15-0.2s | Hover/focus state changes |
-| Border transition | 0.15s | Input focus |
-
----
-
-## File References
-
-| File | Purpose |
-|------|---------|
-| `src/app.css` | All design tokens, CSS variables, Tailwind v4 config |
-| `src/app.html` | Google Fonts import (Playfair Display, Source Sans 3, IBM Plex Mono) |
-| `src/lib/components/ui/` | Shared primitives (button, card, input, sheet) |
-| `src/lib/components/mobile/` | Mobile components (105+) |
-| `src/lib/components/desktop/` | Desktop components (80+) |
-| `src/lib/stores/viewport.svelte.ts` | `isDesktop()` / `isMobile()` — 768px breakpoint detection |
-| `src/lib/utils.ts` | `cn()` — clsx + tailwind-merge |
-
----
-
-## Version
-
-- **SvelteKit**: 2.x
-- **Svelte**: 5 (Runes — `$state`, `$derived`, `$effect`, `$props`)
-- **TailwindCSS**: v4 (CSS-first, no tailwind.config.js)
-- **TypeScript**: 6 (tsc — TS7 は `svelte-check` 非対応。`CLAUDE.md` 参照)
-- **UI Primitives**: bits-ui / shadcn-svelte
-- **Icons**: @lucide/svelte
+[ADR-001285](../../docs/ADR/001285.md)

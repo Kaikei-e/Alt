@@ -66,7 +66,7 @@ function clearSearch() {
 	<title>{gs.query ? `Search: ${gs.query}` : "Search"} - Alt</title>
 </svelte:head>
 
-<div class="ref-page px-4 md:px-0" class:revealed data-role="reference-desk-page">
+<div class="ref-page px-4 lg:px-0" class:revealed data-role="reference-desk-page">
 	<header class="ref-header">
 		<span class="ref-date">{dateStr}</span>
 		{#if isDesktop()}

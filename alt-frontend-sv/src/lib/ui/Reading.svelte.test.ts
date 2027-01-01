@@ -35,6 +35,19 @@ describe("Lead", () => {
 		expect(size()).toBe("26px");
 	});
 
+	it("fills a desktop only where it is told to", async () => {
+		await page.viewport(1280, 800);
+		const view = await render(Lead, { props: { title: "止まるまでを測る" } });
+		expect(size()).toBe("34px");
+		await view.rerender({ wide: true });
+		expect(size()).toBe("60px");
+		await view.rerender({ title: LONG_JA });
+		expect(size()).toBe("26px");
+		await page.viewport(390, 800);
+		await view.rerender({ title: "止まるまでを測る" });
+		expect(size()).toBe("34px");
+	});
+
 	it("carries its source, reason and actions", async () => {
 		await render(Lead, {
 			props: {
@@ -147,9 +160,11 @@ describe("SourceList and Cite", () => {
 		const item = document.getElementById(target);
 		expect(item?.textContent).toContain("止まるまでを測る");
 		expect(item?.textContent).toContain("not read yet");
-		await expect
-			.element(page.getByRole("link", { name: "Compaction" }))
-			.toHaveAttribute("href", "/a");
+		const title = page.getByRole("link", { name: "Compaction" });
+		await expect.element(title).toHaveAttribute("href", "/a");
+		const style = getComputedStyle(title.element());
+		expect(style.fontSize).toBe("16px");
+		expect(style.textDecorationLine).toBe("none");
 	});
 
 	it("can open a source in place", async () => {

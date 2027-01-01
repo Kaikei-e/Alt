@@ -57,6 +57,19 @@ describe("Button", () => {
 		expect(onclick).not.toHaveBeenCalled();
 	});
 
+	it("leads nowhere while it works", async () => {
+		const onclick = vi.fn();
+		await render(Button, {
+			props: { children, href: "#elsewhere", busy: true, onclick },
+		});
+		const link = page.getByRole("link").element() as HTMLAnchorElement;
+		expect(link.getAttribute("aria-busy")).toBe("true");
+		const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+		link.dispatchEvent(click);
+		expect(click.defaultPrevented).toBe(true);
+		expect(onclick).not.toHaveBeenCalled();
+	});
+
 	it("is painted only by its tokens", async () => {
 		await render(Button, { props: { children } });
 		const style = getComputedStyle(page.getByRole("button").element());

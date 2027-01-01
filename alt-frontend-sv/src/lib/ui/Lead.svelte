@@ -10,9 +10,18 @@ interface Props {
 	children?: Snippet;
 	actions?: Snippet;
 	level?: 1 | 2;
+	/** Sets it across a desktop screen, as Today does. */
+	wide?: boolean;
 }
 
-const { title, source, children, actions, level = 2 }: Props = $props();
+const {
+	title,
+	source,
+	children,
+	actions,
+	level = 2,
+	wide = false,
+}: Props = $props();
 
 const lang = $derived(langOf(title));
 const isLong = $derived([...title].length > (lang ? 24 : 60));
@@ -20,7 +29,7 @@ const isLong = $derived([...title].length > (lang ? 24 : 60));
 
 <article class="a-lead">
 	{#if source}<p class="t-meta slate" lang={langOf(source)}>{source}</p>{/if}
-	<svelte:element this={`h${level}`} class={isLong ? "t-title" : "t-lead"} {lang}>{title}</svelte:element>
+	<svelte:element this={`h${level}`} class={isLong ? "t-title" : ["t-lead", wide && "t-lead--wide"]} {lang}>{title}</svelte:element>
 	{#if children}<div class="a-reasons">{@render children()}</div>{/if}
 	{#if actions}<div class="a-lead__acts">{@render actions()}</div>{/if}
 </article>
