@@ -380,9 +380,6 @@
 .a-screen .t-screen {
 	min-width: 0;
 }
-.a-screen--plain .t-screen {
-	font-family: var(--font-body);
-}
 .a-screen .a-btn--quiet,
 .a-section__head .a-btn--quiet {
 	margin: -12px 0;

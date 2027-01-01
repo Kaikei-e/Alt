@@ -7,7 +7,6 @@ import { BasePage } from "../BasePage";
  */
 export class DesktopJobStatusPage extends BasePage {
 	readonly pageTitle: Locator;
-	readonly pageKicker: Locator;
 
 	readonly successRateCard: Locator;
 	readonly avgDurationCard: Locator;
@@ -34,13 +33,16 @@ export class DesktopJobStatusPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageTitle = page.getByRole("heading", { name: "Job Status" });
-		this.pageKicker = page.locator('[data-role="page-kicker"]');
+		this.pageTitle = page.getByRole("heading", {
+			level: 1,
+			name: "Job Status",
+		});
 
-		this.successRateCard = page.getByText("Success rate", { exact: true });
-		this.avgDurationCard = page.getByText("Avg duration", { exact: true });
-		this.jobsTodayCard = page.getByText("Jobs today", { exact: true });
-		this.failedJobsCard = page.getByText("Failed jobs", { exact: true });
+		const ledger = page.locator('[data-role="ledger"]');
+		this.successRateCard = ledger.getByText("Success rate", { exact: true });
+		this.avgDurationCard = ledger.getByText("Average time", { exact: true });
+		this.jobsTodayCard = ledger.getByText("Jobs today", { exact: true });
+		this.failedJobsCard = ledger.getByText("Failed", { exact: true });
 
 		this.recentJobsHeading = page.getByRole("heading", { name: "Recent jobs" });
 		this.jobList = page.locator('[data-role="recent-jobs"]');
@@ -52,14 +54,16 @@ export class DesktopJobStatusPage extends BasePage {
 		this.refreshButton = page.locator('[data-role="refresh"]');
 		this.autoRefreshButton = page.locator('[data-role="auto-refresh"]');
 
-		this.timeWindow24h = page.locator('[data-testid="time-window-24h"]');
-		this.timeWindow7d = page.locator('[data-testid="time-window-7d"]');
+		this.timeWindow24h = page.getByRole("button", { name: "24 h" });
+		this.timeWindow7d = page.getByRole("button", { name: "7 d" });
 
 		this.activeJob = page.locator('[data-role="active-job"]');
-		this.noJobRunning = page.getByText("No active job.");
+		this.noJobRunning = page.getByRole("heading", {
+			name: /no recap is running/i,
+		});
 
 		this.emptyState = page.getByText("No jobs in this window.");
-		this.errorMessage = page.getByText(/error loading job data/i);
+		this.errorMessage = page.getByText("Could not load the job status.");
 	}
 
 	get url(): string {
@@ -87,8 +91,8 @@ export class DesktopJobStatusPage extends BasePage {
 	}
 
 	async disableAutoRefresh(): Promise<void> {
-		const active = await this.autoRefreshButton.getAttribute("data-active");
-		if (active === "true") {
+		const label = await this.autoRefreshButton.textContent();
+		if (label?.includes("Stop")) {
 			await this.autoRefreshButton.click();
 		}
 	}

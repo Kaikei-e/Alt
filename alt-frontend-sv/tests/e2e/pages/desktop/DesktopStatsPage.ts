@@ -4,7 +4,6 @@ import { BasePage } from "../BasePage";
 
 /**
  * Page Object for Desktop Statistics page (/stats)
- * Alt-Paper "Circulation Ledger" editorial layout
  */
 export class DesktopStatsPage extends BasePage {
 	readonly pageTitle: Locator;
@@ -25,29 +24,24 @@ export class DesktopStatsPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageTitle = page
-			.getByRole("heading", { name: /circulation ledger/i })
-			.first();
-
-		this.feedsLabel = page
-			.locator(".figure-label")
-			.filter({ hasText: "FEEDS" });
-		this.articlesLabel = page
-			.locator(".figure-label")
-			.filter({ hasText: "ARTICLES" });
-		this.unsummarizedLabel = page
-			.locator(".figure-label")
-			.filter({ hasText: "UNSUMMARIZED" });
-
-		this.statusLabel = page.locator(".status-label");
-		this.reconnectButton = page.getByRole("button", {
-			name: /reconnect/i,
+		this.pageTitle = page.getByRole("heading", {
+			level: 1,
+			name: "Statistics",
 		});
+
+		this.feedsLabel = page.getByTestId("stat-total-feeds");
+		this.articlesLabel = page.getByTestId("stat-total-articles");
+		this.unsummarizedLabel = page.getByTestId("stat-unsummarized");
+
+		this.statusLabel = page.locator(".a-screen .a-status");
+		this.reconnectButton = page
+			.locator(".a-screen")
+			.getByRole("button", { name: "Retry", exact: true });
 
 		this.activityLogHeading = page.getByRole("heading", {
-			name: /activity log/i,
+			name: /^articles per (hour|day)$/i,
 		});
-		this.trendError = page.getByText(/error loading trends/i);
+		this.trendError = page.getByText("Could not load trends.");
 	}
 
 	get url(): string {

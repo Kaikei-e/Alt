@@ -26,13 +26,6 @@ describe("ScreenHeader", () => {
 		expect(style.fontFamily).toContain("Playfair Display");
 		expect(style.fontSize).toBe("22px");
 	});
-
-	it("sets the name of a screen without reading matter in the plain face", async () => {
-		await render(ScreenHeader, { props: { title: "Statistics", plain: true } });
-		expect(
-			getComputedStyle(page.getByRole("heading").element()).fontFamily,
-		).toMatch(/^"?Source Sans 3/);
-	});
 });
 
 describe("BackHeader", () => {
