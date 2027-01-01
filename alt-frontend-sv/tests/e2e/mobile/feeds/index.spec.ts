@@ -63,7 +63,9 @@ test.describe("mobile feeds routes", () => {
 
 		// The excerpt is part of the same target as the title.
 		const excerpt = page.getByText("Deep dive into the ecosystem.");
-		await excerpt.click({ force: true });
+		const box = await excerpt.boundingBox();
+		if (!box) throw new Error("the excerpt is not on screen");
+		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
 		await expect(page.getByTestId("reader-overlay")).toBeVisible();
 	});

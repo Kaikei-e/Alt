@@ -29,6 +29,7 @@ import {
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { CONNECTION_RECOVERY_KEY } from "#lib/stores/connection-recovery.svelte.js";
 import { createRenderFeed } from "../../../../tests/fixtures/feeds";
 
 vi.mock("#lib/api/client/feeds.js", { spy: true });
@@ -44,7 +45,17 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 	resetReaderOverlaySessions: vi.fn(),
 }));
 
+vi.mock("$app/navigation", () => ({
+	goto: vi.fn(),
+	afterNavigate: vi.fn(),
+	beforeNavigate: vi.fn(),
+	snapshot: vi.fn(),
+	pushState: vi.fn(),
+	replaceState: vi.fn(),
+}));
+
 import Page from "./+page.svelte";
+import "../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -546,5 +557,161 @@ describe("Library", () => {
 		await expect
 			.poll(() => vi.mocked(getAllFeedsWithCursorClient).mock.lastCall?.[2])
 			.toBeUndefined();
+	});
+});
+
+describe("Library marks that cross another event", () => {
+	const ARTICLE: RenderFeed = { ...FIRST, articleId: "article-1" };
+	let recover: () => void = () => {};
+	const recovery = {
+		subscribe(callback: (info: { reason: string }) => void) {
+			recover = () => callback({ reason: "test" });
+			return () => {};
+		},
+	};
+	const serve = (data: RenderFeed[]) => {
+		for (const fn of [getFeedsWithCursorClient, getAllFeedsWithCursorClient]) {
+			vi.mocked(fn).mockReset();
+			vi.mocked(fn).mockResolvedValue({
+				data,
+				next_cursor: undefined,
+				has_more: false,
+			} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
+		}
+	};
+	const desk = async () => {
+		await page.viewport(1280, 800);
+		await render(Page, {
+			props: { data: { initialFeeds: [] } },
+			context: new Map([[CONNECTION_RECOVERY_KEY, recovery]]),
+		});
+		await settle(400);
+	};
+	const mark = () =>
+		page.getByRole("button", {
+			name: `Mark as read: ${FIRST.title}`,
+			exact: true,
+		});
+
+	beforeEach(() => {
+		readTodayQueue.reset();
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [],
+			cap: 7,
+			readCountSince: 0,
+		});
+		vi.mocked(listSubscriptionsClient).mockResolvedValue([]);
+		vi.mocked(updateFeedReadStatusClient).mockReset();
+		vi.mocked(updateFeedReadStatusClient).mockResolvedValue(
+			undefined as unknown as Awaited<
+				ReturnType<typeof updateFeedReadStatusClient>
+			>,
+		);
+		vi.mocked(openReaderOverlay).mockReset();
+		vi.mocked(replaceReaderOverlayItems).mockReset();
+		serve([ARTICLE, ...WIRE.slice(1)]);
+	});
+
+	it("does not bring a marked row back as unread, and shows it once the server says read", async () => {
+		await desk();
+		await mark().click();
+		window.dispatchEvent(new Event("pagehide"));
+
+		recover();
+		await settle(400);
+		expect(cardTitles()).not.toContain(FIRST.title);
+		expect(cardTitles()).toHaveLength(WIRE.length - 1);
+
+		serve([{ ...ARTICLE, isRead: true }, ...WIRE.slice(1)]);
+		recover();
+		await expect.poll(cardTitles).toContain(FIRST.title);
+		expect(mark().query()).toBeNull();
+	});
+
+	it.each(["the reader's button", "reading it in the reader"])(
+		"stops saying a row is unread after %s marked it",
+		async (how) => {
+			vi.mocked(updateFeedReadStatusClient).mockRejectedValueOnce(
+				new Error("offline"),
+			);
+			await desk();
+			await mark().click();
+			window.dispatchEvent(new Event("pagehide"));
+			await expect.element(page.getByRole("alert")).toBeInTheDocument();
+			await settle(600);
+
+			await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
+			const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
+			if (how === "the reader's button") {
+				const item = ctx?.items?.[0];
+				if (item) await ctx?.onMarkAsRead?.(item);
+			} else {
+				ctx?.onArticlesRead?.(["article-1"]);
+			}
+
+			await expect.poll(() => page.getByRole("alert").query()).toBeNull();
+		},
+	);
+
+	it("takes Undo away once a hidden tab has sent the mark", async () => {
+		await desk();
+		await mark().click();
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
+			.toBeInTheDocument();
+
+		const state = vi
+			.spyOn(document, "visibilityState", "get")
+			.mockReturnValue("hidden");
+		document.dispatchEvent(new Event("visibilitychange"));
+		state.mockRestore();
+
+		expect(updateFeedReadStatusClient).toHaveBeenCalledWith(
+			FIRST.normalizedUrl,
+			{ keepalive: true },
+		);
+		await expect
+			.poll(() => page.getByRole("button", { name: "Undo" }).query())
+			.toBeNull();
+	});
+
+	it("lets the keyboard go before the Filter panel closes", async () => {
+		await page.viewport(393, 852);
+		await renderPage();
+		await settle(400);
+		await page.getByRole("button", { name: "Filter" }).click();
+		const panel = page.getByRole("dialog", { name: "Filter" });
+		const field = panel
+			.getByRole("textbox", { name: "Hide a source" })
+			.element() as HTMLInputElement;
+		field.focus();
+
+		(
+			panel
+				.getByRole("button", { name: "Show articles" })
+				.element() as HTMLElement
+		).click();
+		await settle(100);
+
+		expect(document.activeElement).not.toBe(field);
+		expect(field.readOnly).toBe(true);
+		expect(panel.query()).not.toBeNull();
+		await expect.element(panel).not.toBeInTheDocument();
+	});
+
+	it("centres the screen's name on the desk's filters", async () => {
+		await desk();
+		const middle = (el: Element) => {
+			const box = el.getBoundingClientRect();
+			return box.top + box.height / 2;
+		};
+		const name = page.getByRole("heading", { level: 1 }).element();
+
+		for (const control of [
+			page.getByRole("group", { name: "Show" }).element(),
+			page.getByRole("combobox", { name: "Hide a source" }).element(),
+		]) {
+			expect(Math.abs(middle(control) - middle(name))).toBeLessThanOrEqual(2);
+		}
 	});
 });

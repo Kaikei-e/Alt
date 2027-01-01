@@ -9,6 +9,7 @@ const SIZES = [
 const PATHS = [
 	"feeds",
 	"feeds/favorites",
+	"feeds/visual-preview",
 	"feeds/viewed",
 	"search",
 	"today",

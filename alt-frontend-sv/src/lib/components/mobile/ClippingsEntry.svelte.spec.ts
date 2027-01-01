@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
-import { formatDate } from "#lib/ui/format.js";
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
 import ClippingsEntry from "./ClippingsEntry.svelte";
 
@@ -10,7 +9,7 @@ const readFeed = { ...renderFeedFixture, isRead: true };
 const unreadFeed = { ...renderFeedFixture, isRead: false };
 
 describe("ClippingsEntry", () => {
-	it("shows the title, source, author and date", async () => {
+	it("shows the title, source and author, and no date", async () => {
 		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect
@@ -20,15 +19,8 @@ describe("ClippingsEntry", () => {
 		await expect
 			.element(page.getByText(`${host} · ${renderFeedFixture.author}`))
 			.toBeInTheDocument();
-		await expect
-			.element(
-				page.getByText(
-					formatDate(
-						renderFeedFixture.created_at || renderFeedFixture.published,
-					),
-				),
-			)
-			.toBeInTheDocument();
+		// The lists run in saved and read order, which the article's date would seem to break.
+		expect(page.getByText(/2025/).query()).toBeNull();
 	});
 
 	it("says Read only for a read article", async () => {

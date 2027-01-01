@@ -19,7 +19,6 @@ import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { assertDefined } from "#lib/test-utils/assert.js";
-import { formatDate } from "#lib/ui/format.js";
 import { createRenderFeed } from "../../../../../tests/fixtures/feeds";
 
 vi.mock("#lib/api/client/feeds.js", { spy: true });
@@ -138,7 +137,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 			.toBeInTheDocument();
 	});
 
-	it("is called Viewed and dates each row", async () => {
+	it("is called Viewed and puts no date on a row", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle(400);
@@ -151,7 +150,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 		expect(
 			page.getByRole("button", { name: `Open ${filed.title}` }).element()
 				.textContent,
-		).toContain(formatDate(filed.created_at || filed.published));
+		).not.toMatch(/Dec|2025/);
 	});
 
 	it("rules one row off from the next", async () => {

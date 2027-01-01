@@ -27,6 +27,7 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 }));
 
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -309,13 +310,86 @@ describe("Clippings File continuity across a rotation", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toMatchTextContent("Could not put the article back.");
+			.toMatchTextContent("Could not put “Clipping 1” back.");
 		expect(cardCount()).toBe(MANY.length - 1);
 
 		vi.mocked(registerFavoriteFeedClient).mockResolvedValue({ message: "ok" });
 		await settle(600);
 		await page.getByRole("button", { name: "Retry" }).click();
 		await expect.poll(cardCount).toBe(MANY.length);
+	});
+
+	const remove = (n: number) =>
+		page.getByRole("button", {
+			name: `Remove from Favorites: Clipping ${n}`,
+		});
+
+	it("waits for the add back before removing the same article again", async () => {
+		const adding = Promise.withResolvers<{ message: string }>();
+		vi.mocked(registerFavoriteFeedClient).mockReturnValue(adding.promise);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await remove(1).click();
+		await page.getByRole("button", { name: "Undo" }).click();
+		await settle(600);
+		await remove(1).click();
+		await settle(100);
+		expect(removeFavoriteFeedClient).toHaveBeenCalledTimes(1);
+
+		adding.resolve({ message: "ok" });
+		await expect
+			.poll(() => vi.mocked(removeFavoriteFeedClient).mock.calls.length)
+			.toBe(2);
+		expect(cardCount()).toBe(MANY.length - 1);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("names every article that could not be put back", async () => {
+		vi.mocked(registerFavoriteFeedClient).mockRejectedValue(new Error("boom"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		for (const n of [1, 2]) {
+			await remove(n).click();
+			await page.getByRole("button", { name: "Undo" }).click();
+			await settle(600);
+		}
+
+		expect(
+			page
+				.getByRole("alert")
+				.elements()
+				.map((el) => el.textContent),
+		).toEqual([
+			expect.stringContaining("Could not put “Clipping 1” back."),
+			expect.stringContaining("Could not put “Clipping 2” back."),
+		]);
+	});
+
+	it("keeps the source close under the title, with a row's worth to press", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		const box = (el: Element) => el.getBoundingClientRect();
+		const row = document.querySelector(".entry");
+		const title = row?.querySelector(".t-row");
+		const source = row?.querySelector(".from");
+		if (!row || !title || !source) throw new Error("no row");
+
+		expect(box(source).top - box(title).bottom).toBeLessThanOrEqual(12);
+		expect(box(remove(1).element()).height).toBeGreaterThanOrEqual(44);
+		expect(box(row).height).toBeGreaterThanOrEqual(48);
+		// Pressing the source line opens the article too.
+		const at = box(source);
+		expect(
+			document
+				.elementFromPoint(at.left + 4, at.top + at.height / 2)
+				?.getAttribute("aria-label"),
+		).toBe("Open Clipping 1");
 	});
 
 	it("moves focus to the next row when the removed one had it", async () => {
