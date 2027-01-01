@@ -280,4 +280,18 @@ describe("Topic Cards Page (+page.svelte)", () => {
 		await expect.element(page.getByTestId("recap-cards-list")).toBeVisible();
 		expect(page.getByTestId("recap-cards-skeleton").elements()).toEqual([]);
 	});
+
+	it("moves the focus to the screen's name when a retry finds nothing", async () => {
+		mockGetTopicCards
+			.mockRejectedValueOnce(new Error("BFF Connection Failed"))
+			.mockResolvedValueOnce(buildMockEmptyRecapCardsResponse());
+
+		await render(TopicCardsPage);
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect
+			.element(page.getByTestId("recap-cards-empty"))
+			.toBeInTheDocument();
+		await expect.poll(() => document.activeElement?.tagName).toBe("H1");
+	});
 });

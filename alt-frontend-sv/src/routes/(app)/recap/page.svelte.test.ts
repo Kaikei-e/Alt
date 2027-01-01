@@ -333,4 +333,58 @@ describe("Recap page", () => {
 			.toBeVisible();
 		expect(page.getByRole("status").elements()).toEqual([]);
 	});
+
+	it("tells apart the topics that share a name", async () => {
+		const [first] = RECAP.genres;
+		vi.mocked(getThreeDayRecap).mockResolvedValue({
+			...RECAP,
+			genres: [
+				{ ...first, genre: "software_dev_001", summary: "Compilers\nA." },
+				{ ...first, genre: "software_dev_002", summary: "Databases\nB." },
+				{ ...first, genre: "science", summary: "Towers\nC." },
+			],
+		});
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("button", { name: /^Software dev Compilers/ }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: /^Software dev Databases/ }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: /^Science/ }))
+			.not.toHaveTextContent("Towers");
+	});
+
+	it("leaves the focus ring room inside the topic list", async () => {
+		vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		const row = page.getByRole("button", { name: /^Science/ });
+		await expect.element(row).toBeVisible();
+		const button = row.element().getBoundingClientRect();
+		const column = row.element().closest(".index")?.getBoundingClientRect();
+
+		expect(button.left - (column?.left ?? 0)).toBeGreaterThanOrEqual(4);
+		expect((column?.right ?? 0) - button.right).toBeGreaterThanOrEqual(4);
+	});
+
+	it.each(VIEWPORTS)(
+		"moves the focus to the screen's name when a retry finds nothing on $name",
+		async ({ width, height }) => {
+			vi.mocked(getThreeDayRecap)
+				.mockRejectedValueOnce(new ConnectError("upstream", Code.Internal))
+				.mockRejectedValueOnce(new ConnectError("none", Code.NotFound));
+			await page.viewport(width, height);
+			await render(Page);
+
+			await page.getByRole("button", { name: "Retry" }).click();
+
+			await expect.element(page.getByText("No recap yet.")).toBeVisible();
+			await expect.poll(() => document.activeElement?.tagName).toBe("H1");
+		},
+	);
 });

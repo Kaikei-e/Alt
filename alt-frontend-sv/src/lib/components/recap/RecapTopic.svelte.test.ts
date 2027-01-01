@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import "../../../routes/layout.css";
 import RecapTopic from "./RecapTopic.svelte";
+
+const { openReaderOverlay } = vi.hoisted(() => ({
+	openReaderOverlay: vi.fn(),
+}));
+vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({ openReaderOverlay }));
 
 const POINTS = [1, 2, 3, 4].map(
 	(n) => `要点${n}では、${"長い説明が続く。".repeat(60)}[${n > 2 ? 9 : n}]`,
@@ -30,6 +35,10 @@ const GENRE = {
 };
 
 describe("RecapTopic", () => {
+	beforeEach(() => {
+		openReaderOverlay.mockReset();
+	});
+
 	it("leads with the headline under a readable genre and lists every source", async () => {
 		await render(RecapTopic, { props: { genre: GENRE } });
 
@@ -41,8 +50,8 @@ describe("RecapTopic", () => {
 			.toBeVisible();
 		await expect.element(page.getByText("wasm, runtime")).toBeVisible();
 		await expect
-			.element(page.getByRole("link", { name: "記事その2" }))
-			.toHaveAttribute("href", "https://example.com/2");
+			.element(page.getByRole("button", { name: "記事その2" }))
+			.toBeVisible();
 		expect(
 			page.getByRole("link", { name: "Source 1" }).elements(),
 		).toHaveLength(1);
@@ -52,21 +61,23 @@ describe("RecapTopic", () => {
 
 	it("holds the sources back until they are asked for, when it can collapse", async () => {
 		await render(RecapTopic, { props: { genre: GENRE, collapsible: true } });
-		expect(page.getByRole("link", { name: "記事その1" }).elements()).toEqual(
+		expect(page.getByRole("button", { name: "記事その1" }).elements()).toEqual(
 			[],
 		);
 		expect(page.getByRole("listitem").elements()).toHaveLength(3);
 
-		const toggle = page.getByRole("button", { name: "See the 2 sources" });
+		const toggle = page.getByRole("button", {
+			name: "Show all points and 2 sources",
+		});
 		await toggle.click();
 
 		await expect
-			.element(page.getByRole("link", { name: "記事その1" }))
+			.element(page.getByRole("button", { name: "記事その1" }))
 			.toBeVisible();
 		await expect.element(page.getByText("要点4では")).toBeVisible();
 
-		await page.getByRole("button", { name: "Hide sources" }).click();
-		expect(page.getByRole("link", { name: "記事その1" }).elements()).toEqual(
+		await page.getByRole("button", { name: "Show less" }).click();
+		expect(page.getByRole("button", { name: "記事その1" }).elements()).toEqual(
 			[],
 		);
 	});
@@ -80,5 +91,47 @@ describe("RecapTopic", () => {
 			.poll(() => document.activeElement?.textContent)
 			.toBe("記事その2");
 		expect(location.hash).toBe("");
+	});
+
+	it("opens a source in the app's reader, among the topic's other sources", async () => {
+		await render(RecapTopic, { props: { genre: GENRE } });
+
+		await page.getByRole("button", { name: "記事その2" }).click();
+
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({
+				currentIndex: 1,
+				items: [
+					expect.objectContaining({
+						articleId: "art-1",
+						url: "https://example.com/1",
+						title: "記事その1",
+					}),
+					expect.objectContaining({ articleId: "art-2" }),
+				],
+			}),
+		);
+	});
+
+	it("reads the first source from under the headline where nothing is held back", async () => {
+		await render(RecapTopic, { props: { genre: GENRE } });
+
+		await page.getByRole("button", { name: "Read this article" }).click();
+
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({ currentIndex: 0 }),
+		);
+	});
+
+	it("puts no links inside the points it has cut short", async () => {
+		await render(RecapTopic, { props: { genre: GENRE, collapsible: true } });
+
+		expect(page.getByRole("link", { name: /^Source/ }).elements()).toEqual([]);
+		await page
+			.getByRole("button", { name: "Show all points and 2 sources" })
+			.click();
+		await expect
+			.element(page.getByRole("link", { name: "Source 1" }))
+			.toBeVisible();
 	});
 });

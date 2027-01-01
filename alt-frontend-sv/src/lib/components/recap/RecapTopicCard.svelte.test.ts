@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapCard } from "#lib/connect/recap.js";
 import "../../../routes/layout.css";
 import RecapTopicCard from "./RecapTopicCard.svelte";
+
+const { openReaderOverlay } = vi.hoisted(() => ({
+	openReaderOverlay: vi.fn(),
+}));
+vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({ openReaderOverlay }));
 
 function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
 	return {
@@ -40,6 +45,10 @@ function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
 }
 
 describe("RecapTopicCard", () => {
+	beforeEach(() => {
+		openReaderOverlay.mockReset();
+	});
+
 	it("renders rank, headline, what, why, genre, and sources", async () => {
 		const card = makeCard();
 		await render(RecapTopicCard, { props: { card } });
@@ -60,15 +69,19 @@ describe("RecapTopicCard", () => {
 			.toHaveTextContent("Technology");
 		await expect.element(page.getByText("1 · Technology")).toBeVisible();
 
-		// Sources rendered as numbered links with rel=noopener and target=_blank
-		const source1 = page.getByRole("link", {
-			name: "国内オープンソースAIの動向 1",
-		});
-		await expect.element(source1).toBeInTheDocument();
-		expect(source1.element().getAttribute("target")).toBe("_blank");
-		expect(source1.element().getAttribute("rel")).toContain("noopener");
-		expect(source1.element().getAttribute("href")).toBe(
-			"https://example.com/topic-1/1",
+		await page
+			.getByRole("button", { name: "国内オープンソースAIの動向 1" })
+			.click();
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({
+				currentIndex: 0,
+				items: [
+					expect.objectContaining({ url: "https://example.com/topic-1/1" }),
+					expect.objectContaining({
+						url: "https://example.jp/articles/1-2",
+					}),
+				],
+			}),
 		);
 	});
 
@@ -110,7 +123,7 @@ describe("RecapTopicCard", () => {
 		await expect.element(page.getByText("example.jp")).toBeInTheDocument();
 	});
 
-	it("renders https URL as an external anchor with rel=noopener", async () => {
+	it("keeps a safe address as a link when a sibling cannot be opened", async () => {
 		const card = makeCard({
 			sources: [
 				{
@@ -120,19 +133,23 @@ describe("RecapTopicCard", () => {
 					host: "example.com",
 					title: "Safe Article Link",
 				},
+				{
+					n: 2,
+					feedId: "feed-2",
+					url: "javascript:alert(1)",
+					host: "example.com",
+					title: "Malicious XSS Link",
+				},
 			],
 		});
 		await render(RecapTopicCard, { props: { card } });
 
-		const link = page.getByRole("link", {
-			name: /Safe Article Link/i,
-		});
-		await expect.element(link).toBeInTheDocument();
+		const link = page.getByRole("link", { name: "Safe Article Link" });
 		expect(link.element().getAttribute("target")).toBe("_blank");
 		expect(link.element().getAttribute("rel")).toContain("noopener");
-		expect(link.element().getAttribute("href")).toBe(
-			"https://example.com/safe-link",
-		);
+		expect(
+			page.getByRole("button", { name: "Malicious XSS Link" }).elements(),
+		).toEqual([]);
 	});
 
 	it("rejects javascript: URL and renders source as plain text without anchor", async () => {
