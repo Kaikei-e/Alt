@@ -1,5 +1,7 @@
 <script lang="ts">
 import { type Snippet, tick } from "svelte";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
 import Section from "#lib/ui/Section.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import { RANGE_WORDS } from "./records.svelte.js";
@@ -19,10 +21,21 @@ interface Props {
 	/** The one sentence the reader came for. */
 	summary: string;
 	children: Snippet;
+	action?: Snippet;
+	/** Added to the empty state: where these records come from. */
+	source?: string;
 }
 
-const { title, what, windowSeconds, records, summary, children }: Props =
-	$props();
+const {
+	title,
+	what,
+	windowSeconds,
+	records,
+	summary,
+	children,
+	action,
+	source = "",
+}: Props = $props();
 
 let heading = $state<HTMLElement | null>(null);
 
@@ -40,10 +53,10 @@ async function retry() {
 	</details>
 {/snippet}
 
-<Section {title} bind:heading>
+<Section {title} {action} bind:heading>
 	{#if records.loading}
 		<StateBlock state="loading" label="Loading {what}" />
-	{:else if records.error !== null}
+	{:else if records.error !== null && records.rows.length === 0}
 		<StateBlock
 			state="error"
 			title="Could not load {what}."
@@ -55,10 +68,19 @@ async function retry() {
 		<StateBlock
 			state="empty"
 			title="No {what} found."
-			text="Nothing was recorded in the last {RANGE_WORDS[windowSeconds]}. Try a longer time range."
+			text="Nothing was recorded in the last {RANGE_WORDS[windowSeconds]}. Try a longer time range. {source}"
 		/>
 	{:else}
 		<div class="body">
+			{#if records.error !== null}
+				<Notice tone="warn">
+					Could not refresh {what}. These are the last records received.
+					{#snippet action()}
+						<Button variant="quiet" busy={records.busy} onclick={retry}>Retry</Button>
+					{/snippet}
+				</Notice>
+				{@render details()}
+			{/if}
 			<p class="summary t-title">{summary}</p>
 			{@render children()}
 		</div>

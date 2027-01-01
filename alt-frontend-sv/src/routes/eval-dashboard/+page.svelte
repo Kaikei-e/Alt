@@ -55,14 +55,17 @@ const tabs = [
 				<option value={index}>{tab}, {index + 1} of {tabs.length}</option>
 			{/each}
 		</select>
-		<Segmented
-			label="Time range"
-			options={timeWindowOptions}
-			value={timeWindow}
-			onchange={(value) => {
-				timeWindow = value;
-			}}
-		/>
+		<!-- The system monitor is live: a range changes nothing there. -->
+		{#if selectedTab !== 4}
+			<Segmented
+				label="Time range"
+				options={timeWindowOptions}
+				value={timeWindow}
+				onchange={(value) => {
+					timeWindow = value;
+				}}
+			/>
+		{/if}
 	</div>
 
 	{#if selectedTab === 0}

@@ -30,6 +30,7 @@ export function useRecords<T>(fetchRecords: () => Promise<T[]>) {
 		if (!again) {
 			loading = true;
 			error = null;
+			rows = [];
 		}
 		try {
 			const result = await fetchRecords();
