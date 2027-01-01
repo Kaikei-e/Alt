@@ -220,4 +220,25 @@ describe("Morning Letter page when a request fails", () => {
 			.poll(() => document.activeElement?.textContent)
 			.toBe("Sources");
 	});
+
+	it("offers today's letter, and nothing else, under a date that has none", async () => {
+		pageState.data = { letter: null, requestedDate: "2026-04-03" };
+
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("button", { name: "Write today's letter" }))
+			.toBeVisible();
+		expect(page.getByText("While you wait").elements()).toEqual([]);
+		expect(page.getByRole("textbox").elements()).toEqual([]);
+	});
+
+	it("asks about a letter only where there is one", async () => {
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Today's letter is not written yet."))
+			.toBeInTheDocument();
+		expect(page.getByRole("textbox").elements()).toEqual([]);
+	});
 });

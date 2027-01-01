@@ -58,7 +58,7 @@ describe("MorningLetterDocumentCore sources", () => {
 
 		await expect.element(sourcesBlock()).toBeInTheDocument();
 		const link = sourcesBlock().getByRole("link", {
-			name: "Harbour gates open",
+			name: /^Harbour gates open/,
 		});
 		await expect.element(link).toHaveAttribute("href", "/articles/a1");
 		await expect
@@ -126,32 +126,53 @@ describe("MorningLetterDocumentCore sources", () => {
 			.toBeInTheDocument();
 	});
 
-	it("numbers the sources and cites them under the section that used them", async () => {
-		await render(MorningLetterDocumentCore, {
-			letter,
-			sources: [
-				{ ...source("a1", 0), sectionKey: "what_changed" },
-				{ ...source("a2", 1), sectionKey: "top3" },
-			],
+	it("lists the sources without numbers and leaves no marker in the words", async () => {
+		const { container } = await render(MorningLetterDocumentCore, {
+			letter: create(MorningLetterDocumentSchema, {
+				id: "letter-2",
+				targetDate: "2026-04-07",
+				body: {
+					throughLine: "Ships are back [1].",
+					lead: "The morning in brief [1][2].",
+					sections: [
+						{
+							key: "top3",
+							title: "Harbour reopens",
+							narrative: "Calm [3, 4].",
+							bullets: ["Ships return [2]."],
+						},
+					],
+				},
+			}),
+			sources: [source("a1", 0)],
 			sourcesLoading: false,
-			enrichments: [
-				article("a1", "Harbour gates open", "Example Gazette"),
-				article("a2", "Fog over the bay", "Example Gazette"),
-			],
+			enrichments: [article("a1", "Harbour gates open", "Example Gazette")],
 		});
 
-		await expect
-			.element(
-				page
-					.getByRole("region", { name: "Harbour reopens" })
-					.getByRole("link", { name: "Source 2" }),
-			)
-			.toBeVisible();
-		await page.getByRole("link", { name: "Source 1" }).click();
+		expect(container.textContent).not.toMatch(/\[\d/);
+		await expect.element(page.getByText("Ships return.")).toBeVisible();
+		await expect.element(sourcesBlock()).toBeVisible();
+		expect(container.querySelector(".a-src, .a-cite")).toBeNull();
+	});
+
+	it("shows three related stories until the rest are asked for", async () => {
+		await render(MorningLetterDocumentCore, {
+			letter,
+			sources: [],
+			sourcesLoading: false,
+			enrichments: [1, 2, 3, 4, 5].map((n) =>
+				article(`a${n}`, `Story number ${n}`, "Example Gazette"),
+			),
+		});
+		const stories = page.getByRole("region", { name: "Related stories" });
+		expect(stories.getByRole("article").elements()).toHaveLength(3);
+
+		await page.getByRole("button", { name: "Show all 5 stories" }).click();
+
+		expect(stories.getByRole("article").elements()).toHaveLength(5);
 		await expect
 			.poll(() => document.activeElement?.textContent)
-			.toBe("Harbour gates open");
-		expect(location.hash).toBe("");
+			.toBe("Story number 4");
 	});
 
 	it("names nothing that has no role to be named", async () => {

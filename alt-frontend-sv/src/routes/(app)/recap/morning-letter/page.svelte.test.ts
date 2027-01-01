@@ -44,6 +44,11 @@ const { pageState } = vi.hoisted(() => {
 
 vi.mock("$app/state", () => ({ page: pageState }));
 
+vi.mock("#lib/connect/index.js", () => ({
+	createClientTransport: vi.fn(() => ({})),
+	streamMorningLetterChat: vi.fn(() => ({ abort: vi.fn() })),
+}));
+
 let currentLetterState = $state({
 	letter: null as MorningLetterDocument | null,
 	sources: [],
@@ -206,5 +211,42 @@ describe("Morning Letter page freshness and wording", () => {
 		await page.viewport(393, 851);
 
 		await expect.element(box).toHaveValue("What changed?");
+	});
+
+	it("asks right after the sources, ahead of the related stories", async () => {
+		currentLetterState.enrichments = [
+			{
+				articleId: "a1",
+				sectionKey: "overnight",
+				articleTitle: "Linkers",
+				tags: [],
+				relatedArticles: [],
+			},
+		] as never;
+		await render(Page);
+
+		const at = (name: string) => page.getByRole("region", { name }).element();
+		await expect.element(page.getByRole("textbox")).toBeVisible();
+		expect(
+			at("Develop from here").compareDocumentPosition(at("Related stories")) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		currentLetterState.enrichments = [];
+	});
+
+	it("starts a new thread for another edition", async () => {
+		await render(Page);
+		const box = page.getByRole("textbox", { name: "Ask about this letter" });
+		await box.fill("What changed?");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		await expect
+			.element(page.getByRole("heading", { name: "What changed?" }))
+			.toBeVisible();
+
+		currentLetterState.letter = makeLetter({ id: "letter-002" });
+
+		await expect
+			.element(page.getByRole("heading", { name: "What changed?" }))
+			.not.toBeInTheDocument();
 	});
 });

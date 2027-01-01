@@ -24,6 +24,7 @@ const ask = () => page.getByRole("button", { name: "Ask" });
 
 type Done = (result: { answer: string; citations: object[] }) => void;
 type Failed = (error: Error) => void;
+type Noted = (meta: { citations: object[]; articlesScanned: number }) => void;
 
 describe("MorningLetterChat", () => {
 	beforeEach(() => {
@@ -96,5 +97,81 @@ describe("MorningLetterChat", () => {
 		await unmount();
 
 		expect(controller.abort).toHaveBeenCalled();
+	});
+
+	it("keeps the count of articles when a second note says none", async () => {
+		await render(MorningLetterChat);
+		await box().fill(QUESTION);
+		await ask().click();
+		const meta = streamMorningLetterChat.mock.calls[0]?.[3] as Noted;
+
+		meta({ citations: [], articlesScanned: 42 });
+		meta({ citations: [], articlesScanned: 0 });
+
+		await expect.element(page.getByText("42 articles scanned")).toBeVisible();
+	});
+
+	it("numbers each cited article once, and the answer's marks follow", async () => {
+		await render(MorningLetterChat);
+		await box().fill(QUESTION);
+		await ask().click();
+		const done = streamMorningLetterChat.mock.calls[0]?.[4] as Done;
+
+		done({
+			answer: "First [1][2]. Third [3].",
+			citations: [
+				{ url: "https://example.com/a", title: "Article A" },
+				{ url: "https://example.com/a", title: "Article A" },
+				{ url: "https://example.com/b", title: "Article B" },
+			],
+		});
+
+		await expect
+			.element(page.getByRole("link", { name: "Source 2" }))
+			.toBeVisible();
+		expect(
+			page.getByRole("link", { name: "Source 1" }).elements(),
+		).toHaveLength(1);
+		expect(page.getByRole("listitem").elements()).toHaveLength(2);
+		await page.getByRole("link", { name: "Source 2" }).click();
+		expect(document.activeElement?.textContent).toBe("Article B");
+		expect(location.hash).toBe("");
+	});
+
+	it("asks again on Retry", async () => {
+		await render(MorningLetterChat);
+		await box().fill(QUESTION);
+		await ask().click();
+		const failed = streamMorningLetterChat.mock.calls[0]?.[6] as Failed;
+		failed(new Error("closed"));
+
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.poll(() => streamMorningLetterChat.mock.calls.length).toBe(2);
+		expect(streamMorningLetterChat.mock.calls[1]?.[1]).toMatchObject({
+			messages: [{ role: "user", content: QUESTION }],
+		});
+		await expect.element(box()).toHaveValue("");
+		expect(page.getByRole("alert").elements()).toEqual([]);
+	});
+
+	it("leaves the reader where they are when they have scrolled away", async () => {
+		await page.viewport(393, 600);
+		await render(MorningLetterChat);
+		const room = document.createElement("div");
+		room.style.height = "3000px";
+		document.body.prepend(room);
+		await box().fill(QUESTION);
+		await ask().click();
+		const done = streamMorningLetterChat.mock.calls[0]?.[4] as Done;
+		window.scrollTo(0, 0);
+
+		done({ answer: "Compilers got faster.", citations: [] });
+		await expect
+			.element(page.getByText("Compilers got faster."))
+			.toBeInTheDocument();
+
+		expect(window.scrollY).toBe(0);
+		room.remove();
 	});
 });
