@@ -17,9 +17,15 @@ test.describe("Mobile Morning Letter", () => {
 			CONNECT_RPC_PATHS.morningLetterGetLatest,
 			async (route) => {
 				await route.fulfill({
-					status: 404,
+					status: 200,
 					contentType: "application/json",
-					body: JSON.stringify({ code: "not_found", message: "no letter" }),
+					body: JSON.stringify({
+						letter: {
+							id: "letter-1",
+							targetDate: "2026-04-07",
+							body: { lead: "Databases got smaller." },
+						},
+					}),
 				});
 			},
 		);
@@ -32,12 +38,6 @@ test.describe("Mobile Morning Letter", () => {
 		await mobileMorningLetterPage.goto();
 		await mobileMorningLetterPage.waitForChatReady();
 		await expect(mobileMorningLetterPage.chatInput).toBeVisible();
-	});
-
-	test("welcome message is visible", async ({ mobileMorningLetterPage }) => {
-		await mobileMorningLetterPage.goto();
-		await mobileMorningLetterPage.waitForChatReady();
-		await expect(mobileMorningLetterPage.welcomeMessage).toBeVisible();
 	});
 
 	test("opens the previous edition from the Since yesterday band", async ({
@@ -66,7 +66,7 @@ test.describe("Mobile Morning Letter", () => {
 			}),
 		);
 		await mobileMorningLetterPage.goto();
-		await page.getByRole("button", { name: /^2026-04-06/ }).click();
+		await page.getByRole("button", { name: /Mon, Apr 6/ }).click();
 
 		await expect(page.getByText("Linkers got quicker.")).toBeVisible();
 		await expect(page.getByText("Databases got smaller.")).toHaveCount(0);
@@ -79,9 +79,12 @@ test.describe("Mobile Morning Letter", () => {
 		await page.route(CONNECT_RPC_PATHS.morningLetterRegenerate, (route) =>
 			fulfillConnectError(route, "upstream"),
 		);
+		await page.route(CONNECT_RPC_PATHS.morningLetterGetLatest, (route) =>
+			fulfillConnectError(route, "no letter", "not_found", 404),
+		);
 		await mobileMorningLetterPage.goto();
 		const generate = page.getByRole("button", {
-			name: "Generate today's letter",
+			name: "Write it now",
 		});
 		await generate.click();
 

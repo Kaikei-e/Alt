@@ -44,6 +44,11 @@ const { pageState } = vi.hoisted(() => {
 
 vi.mock("$app/state", () => ({ page: pageState }));
 
+vi.mock("#lib/connect/index.js", () => ({
+	createClientTransport: vi.fn(() => ({})),
+	streamMorningLetterChat: vi.fn(() => ({ abort: vi.fn() })),
+}));
+
 let currentLetterState = $state({
 	letter: null as MorningLetterDocument | null,
 	sources: [],
@@ -64,6 +69,7 @@ vi.mock("#lib/hooks/useMorningLetter.svelte.js", () => ({
 	useMorningLetter: () => currentLetterState,
 }));
 
+import "../../../layout.css";
 import Page from "./+page.svelte";
 
 function makeLetter(
@@ -116,7 +122,7 @@ describe("Morning Letter page freshness and wording", () => {
 		currentLetterState.letter = makeLetter();
 	});
 
-	it("shows Today's Edition alongside the target date in the dateline when surfaceStatus is current", async () => {
+	it("names the screen and the edition's day", async () => {
 		currentLetterState.letter = makeLetter({
 			surfaceStatus: {
 				$typeName: "alt.recap.v2.RecapSurfaceStatus",
@@ -129,20 +135,16 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = await render(Page);
+		await render(Page);
 
-		const dateline = container.querySelector(".edition-dateline");
-		expect(dateline?.textContent?.trim()).toBe("Today's Edition · 2026-4-7");
-		expect(container.querySelector(".edition-badge--stale")).toBeNull();
-		expect(container.textContent).toContain(
-			"Ask follow-up questions about this edition.",
-		);
-		expect(container.textContent).not.toContain(
-			"Ask follow-up questions about today's edition.",
-		);
+		await expect
+			.element(page.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("Morning Letter");
+		await expect.element(page.getByText("Tue, Apr 7")).toBeVisible();
+		expect(page.getByRole("alert").elements()).toHaveLength(0);
 	});
 
-	it("replaces Today's Edition with dated heading and renders SurfaceStatusBanner when stale", async () => {
+	it("says what is old and why when the letter is stale", async () => {
 		currentLetterState.letter = makeLetter({
 			surfaceStatus: {
 				$typeName: "alt.recap.v2.RecapSurfaceStatus",
@@ -161,12 +163,9 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = await render(Page);
+		await render(Page);
 
-		const dateline = container.querySelector(".edition-dateline");
-		expect(dateline?.textContent?.trim()).toBe("2026-4-7");
-		expect(dateline?.textContent).not.toContain("Today's Edition");
-		expect(container.querySelector(".edition-badge--stale")).toBeNull();
+		await expect.element(page.getByText("Tue, Apr 7")).toBeVisible();
 
 		const alertEl = page.getByRole("alert");
 		await expect.element(alertEl).toMatchTextContent("This was last updated");
@@ -188,7 +187,9 @@ describe("Morning Letter page freshness and wording", () => {
 			currentLetterState.error = null;
 			const data = { letter: null, requestedDate: null, error: null };
 			const chat = () =>
-				document.querySelector(".letter-input-area, .disclosure-toggle");
+				page
+					.getByRole("textbox", { name: "Ask about this letter" })
+					.elements()[0] ?? null;
 
 			pageState.data = data;
 			const first = await render(Page);
@@ -200,4 +201,52 @@ describe("Morning Letter page freshness and wording", () => {
 			expect(chat()).toBeNull();
 		});
 	}
+
+	it("keeps one thread when the screen is turned", async () => {
+		await page.viewport(1280, 800);
+		await render(Page);
+		const box = page.getByRole("textbox", { name: "Ask about this letter" });
+		await box.fill("What changed?");
+
+		await page.viewport(393, 851);
+
+		await expect.element(box).toHaveValue("What changed?");
+	});
+
+	it("asks right after the sources, ahead of the related stories", async () => {
+		currentLetterState.enrichments = [
+			{
+				articleId: "a1",
+				sectionKey: "overnight",
+				articleTitle: "Linkers",
+				tags: [],
+				relatedArticles: [],
+			},
+		] as never;
+		await render(Page);
+
+		const at = (name: string) => page.getByRole("region", { name }).element();
+		await expect.element(page.getByRole("textbox")).toBeVisible();
+		expect(
+			at("Develop from here").compareDocumentPosition(at("Related stories")) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		currentLetterState.enrichments = [];
+	});
+
+	it("starts a new thread for another edition", async () => {
+		await render(Page);
+		const box = page.getByRole("textbox", { name: "Ask about this letter" });
+		await box.fill("What changed?");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		await expect
+			.element(page.getByRole("heading", { name: "What changed?" }))
+			.toBeVisible();
+
+		currentLetterState.letter = makeLetter({ id: "letter-002" });
+
+		await expect
+			.element(page.getByRole("heading", { name: "What changed?" }))
+			.not.toBeInTheDocument();
+	});
 });

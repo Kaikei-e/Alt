@@ -9,24 +9,15 @@ export class MobileMorningLetterPage extends BasePage {
 	readonly pageHeader: Locator;
 	readonly chatInput: Locator;
 	readonly sendButton: Locator;
-	readonly welcomeMessage: Locator;
 	readonly thinkingIndicator: Locator;
 	readonly messageList: Locator;
-
-	readonly chatToggle: Locator;
 
 	constructor(page: Page) {
 		super(page);
 
-		this.pageHeader = page.locator(".mobile-edition-dateline").first();
-		this.chatToggle = page.getByRole("button", { name: /follow-up/i });
-		this.chatInput = page.getByPlaceholder(
-			/ask about the briefing|ask about this edition/i,
-		);
-		this.sendButton = page.getByLabel("Send");
-		this.welcomeMessage = page
-			.locator(".entry-prose")
-			.getByText(/follow-up questions about this edition/i);
+		this.pageHeader = page.locator(".a-screen").first();
+		this.chatInput = page.getByPlaceholder("Ask about this letter");
+		this.sendButton = page.getByRole("button", { name: "Ask", exact: true });
 		this.thinkingIndicator = page.getByText(/searching/i);
 		this.messageList = page.locator('[role="log"]');
 	}
@@ -35,27 +26,7 @@ export class MobileMorningLetterPage extends BasePage {
 		return "./recap/morning-letter";
 	}
 
-	/**
-	 * Wait for chat to be ready — opens the disclosure toggle if needed.
-	 */
 	async waitForChatReady(): Promise<void> {
-		// Wait for page to load first
-		await expect(this.chatToggle.or(this.chatInput)).toBeVisible({
-			timeout: 15000,
-		});
-
-		// Mobile layout uses disclosure pattern — try to open it
-		const toggle = this.chatToggle;
-		try {
-			await toggle.waitFor({ state: "visible", timeout: 5000 });
-			const expanded = await toggle.getAttribute("aria-expanded");
-			if (expanded !== "true") {
-				await toggle.click();
-			}
-		} catch {
-			// No toggle found — may be in desktop layout or legacy layout
-		}
-
 		await expect(this.chatInput).toBeVisible({ timeout: 15000 });
 	}
 

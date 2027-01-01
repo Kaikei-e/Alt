@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapCard } from "#lib/connect/recap.js";
+import "../../../routes/layout.css";
 import RecapTopicCard from "./RecapTopicCard.svelte";
+
+const { openReaderOverlay } = vi.hoisted(() => ({
+	openReaderOverlay: vi.fn(),
+}));
+vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({ openReaderOverlay }));
 
 function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
 	return {
@@ -39,6 +45,10 @@ function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
 }
 
 describe("RecapTopicCard", () => {
+	beforeEach(() => {
+		openReaderOverlay.mockReset();
+	});
+
 	it("renders rank, headline, what, why, genre, and sources", async () => {
 		const card = makeCard();
 		await render(RecapTopicCard, { props: { card } });
@@ -54,18 +64,24 @@ describe("RecapTopicCard", () => {
 		await expect
 			.element(page.getByText("機密データ保護と低遅延運用の両立が期待される。"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("Technology")).toBeInTheDocument();
-		await expect.element(page.getByText("#1")).toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("card-genre"))
+			.toHaveTextContent("Technology");
+		await expect.element(page.getByText("1 · Technology")).toBeVisible();
 
-		// Sources rendered as numbered links with rel=noopener and target=_blank
-		const source1 = page.getByRole("link", {
-			name: /\[1\] 国内オープンソースAIの動向 1/i,
-		});
-		await expect.element(source1).toBeInTheDocument();
-		expect(source1.element().getAttribute("target")).toBe("_blank");
-		expect(source1.element().getAttribute("rel")).toContain("noopener");
-		expect(source1.element().getAttribute("href")).toBe(
-			"https://example.com/topic-1/1",
+		await page
+			.getByRole("button", { name: "国内オープンソースAIの動向 1" })
+			.click();
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({
+				currentIndex: 0,
+				items: [
+					expect.objectContaining({ url: "https://example.com/topic-1/1" }),
+					expect.objectContaining({
+						url: "https://example.jp/articles/1-2",
+					}),
+				],
+			}),
 		);
 	});
 
@@ -107,7 +123,7 @@ describe("RecapTopicCard", () => {
 		await expect.element(page.getByText("example.jp")).toBeInTheDocument();
 	});
 
-	it("renders https URL as an external anchor with rel=noopener", async () => {
+	it("keeps only the row the reader cannot take as an outside link", async () => {
 		const card = makeCard({
 			sources: [
 				{
@@ -117,18 +133,31 @@ describe("RecapTopicCard", () => {
 					host: "example.com",
 					title: "Safe Article Link",
 				},
+				{
+					n: 2,
+					feedId: "feed-2",
+					url: "http://localhost/notes",
+					host: "localhost",
+					title: "Notes On This Machine",
+				},
 			],
 		});
 		await render(RecapTopicCard, { props: { card } });
 
-		const link = page.getByRole("link", {
-			name: /Safe Article Link/i,
-		});
-		await expect.element(link).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Safe Article Link" }))
+			.toBeVisible();
+		const link = page.getByRole("link", { name: "Notes On This Machine" });
 		expect(link.element().getAttribute("target")).toBe("_blank");
 		expect(link.element().getAttribute("rel")).toContain("noopener");
-		expect(link.element().getAttribute("href")).toBe(
-			"https://example.com/safe-link",
+		await page.getByRole("button", { name: "Safe Article Link" }).click();
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({
+				currentIndex: 0,
+				items: [
+					expect.objectContaining({ url: "https://example.com/safe-link" }),
+				],
+			}),
 		);
 	});
 
@@ -146,10 +175,9 @@ describe("RecapTopicCard", () => {
 		});
 		const { container } = await render(RecapTopicCard, { props: { card } });
 
-		// Assert no anchor exists with the title or javascript href
+		// The only links left are the numbers that point within the card.
 		expect(container.querySelector('a[href*="javascript"]')).toBeNull();
-		const links = container.querySelectorAll("a");
-		expect(links.length).toBe(0);
+		expect(container.querySelector(".a-src a")).toBeNull();
 
 		// But the source text is still visible as plain text
 		await expect
@@ -185,12 +213,33 @@ describe("RecapTopicCard", () => {
 		});
 		const { container } = await render(RecapTopicCard, { props: { card } });
 
-		const sourceElements = container.querySelectorAll(
-			'[data-testid="card-source"]',
+		const rows = [...container.querySelectorAll(".a-src > li")];
+		expect(rows.map((row) => row.textContent?.replace(/\s+/g, " "))).toEqual([
+			expect.stringContaining("First Source"),
+			expect.stringContaining("Second Source"),
+			expect.stringContaining("Third Source"),
+		]);
+	});
+
+	it("turns the markers into numbers that go to their source", async () => {
+		await render(RecapTopicCard, { props: { card: makeCard() } });
+
+		await page.getByRole("link", { name: "Source 2" }).click();
+
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toBe("研究機関による評価基準の策定 1");
+		expect(location.hash).toBe("");
+	});
+
+	it("is set apart by space and rules, with no box of its own", async () => {
+		await render(RecapTopicCard, { props: { card: makeCard() } });
+
+		const look = getComputedStyle(
+			page.getByTestId("recap-topic-card").element(),
 		);
-		expect(sourceElements).toHaveLength(3);
-		expect(sourceElements[0]?.textContent).toContain("[1]");
-		expect(sourceElements[1]?.textContent).toContain("[2]");
-		expect(sourceElements[2]?.textContent).toContain("[3]");
+		expect(look.borderLeftWidth).toBe("0px");
+		expect(look.boxShadow).toBe("none");
+		expect(look.borderRadius).toBe("0px");
 	});
 });

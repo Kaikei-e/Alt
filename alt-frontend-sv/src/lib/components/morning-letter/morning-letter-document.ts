@@ -6,6 +6,8 @@
  * (MorningLetterSection, Timestamp).
  */
 
+import { genreLabel } from "#lib/reading/recap-summary.js";
+
 interface Section {
 	key: string;
 	title: string;
@@ -48,42 +50,10 @@ export function orderSections<T extends Section>(sections: T[]): T[] {
 	});
 }
 
-export function formatLetterDate(
-	targetDate: string,
-	_editionTimezone?: string,
-): string {
-	// Decompose civil date string directly — no new Date() to avoid timezone off-by-one
-	const parts = targetDate.split("-");
-	if (parts.length !== 3) return targetDate;
-
-	const [year, monthStr, dayStr] = parts;
-	if (year === undefined || monthStr === undefined || dayStr === undefined) {
-		return targetDate;
-	}
-	const month = parseInt(monthStr, 10);
-	const day = parseInt(dayStr, 10);
-
-	return `${year}-${month}-${day}`;
-}
-
-export function formatEditionDateline({
-	targetDate,
-	editionTimezone,
-	isCurrent,
-}: {
-	targetDate?: string;
-	editionTimezone?: string;
-	isCurrent: boolean;
-}): string {
-	const formattedDate = targetDate
-		? formatLetterDate(targetDate, editionTimezone)
-		: "";
-	if (isCurrent) {
-		return formattedDate
-			? `Today's Edition · ${formattedDate}`
-			: "Today's Edition";
-	}
-	return formattedDate || "Latest Edition";
+/** The edition's civil date, as that day in the reader's own zone. */
+export function civilDate(targetDate: string | undefined): Date | undefined {
+	const [year, month, day] = (targetDate ?? "").split("-").map(Number);
+	return year && month && day ? new Date(year, month - 1, day) : undefined;
 }
 
 export function getSectionDisplayTitle(
@@ -94,8 +64,7 @@ export function getSectionDisplayTitle(
 	// by_genre:<genre> and by_theme:<slug> → derive from key.
 	let derived = "";
 	if (section.key.startsWith("by_genre:")) {
-		const genre = section.key.slice("by_genre:".length);
-		derived = genre.charAt(0).toUpperCase() + genre.slice(1);
+		derived = genreLabel(section.key.slice("by_genre:".length));
 	} else if (section.key.startsWith("by_theme:")) {
 		const theme = section.key.slice("by_theme:".length);
 		derived = theme
@@ -141,4 +110,51 @@ export function deriveWithinHours(targetDate: string | undefined): number {
 	const clamped = Math.max(24, Math.min(168, Math.round(hoursSinceTarget)));
 
 	return clamped;
+}
+
+// Nothing maps a number in the letter to a source; `x[1]`, `[9001]` and lists are the text's own.
+export function stripMarkers(text: string): string {
+	return text.replace(/\s*(?<![A-Za-z0-9_\]])(?:\[[1-9]\d?\])+(?!\()/g, "");
+}
+
+/** One entry per address; `numberOf[i]` is the entry the i-th citation stands in. */
+export function groupCitations<T extends { url: string }>(
+	citations: readonly T[],
+): { cited: T[]; numberOf: number[] } {
+	const cited: T[] = [];
+	const numberOf = citations.map((citation) => {
+		const found = cited.findIndex((c) => c.url && c.url === citation.url);
+		return found >= 0 ? found + 1 : cited.push(citation);
+	});
+	return { cited, numberOf };
+}
+
+const VERBATIM = /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]*>)/;
+const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+const REPEATED = /(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g;
+
+/** Runs on sanitised HTML and adds nothing but numbers and `prefix`, which the caller makes up. */
+export function linkMarkers(
+	html: string,
+	numberOf: readonly number[],
+	prefix: string,
+): string {
+	const anchor = (n: number) =>
+		`<a class="a-cite" href="#${prefix}-${n}" data-cite="${n}" aria-label="Source ${n}">${n}</a>`;
+	return html
+		.split(VERBATIM)
+		.map((part, index) =>
+			index % 2
+				? part
+				: part.replace(MARKER, (marker, list: string) => {
+						const found = list
+							.split(",")
+							.flatMap((n) => numberOf[Number(n) - 1] ?? []);
+						return found.length > 0
+							? [...new Set(found)].map(anchor).join(" ")
+							: marker;
+					}),
+		)
+		.join("")
+		.replace(REPEATED, "$1");
 }

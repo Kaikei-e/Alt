@@ -63,6 +63,6 @@ export class DesktopRecapCardsPage extends BasePage {
 	}
 
 	getCardSources(rank: number): Locator {
-		return this.getCardByRank(rank).getByTestId("card-source");
+		return this.getCardByRank(rank).locator(".a-src > li");
 	}
 }
