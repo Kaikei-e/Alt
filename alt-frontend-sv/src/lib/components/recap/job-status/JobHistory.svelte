@@ -1,0 +1,175 @@
+<script lang="ts">
+import * as Sheet from "#lib/components/ui/sheet/index.js";
+import type { JobStats, RecentJobSummary } from "#lib/schema/dashboard.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { formatDate, formatTime } from "#lib/ui/format.js";
+import StateBlock from "#lib/ui/StateBlock.svelte";
+import Status from "#lib/ui/Status.svelte";
+import JobDetail from "./JobDetail.svelte";
+import { span, stageName, stagesDone, startedBy, stateOf } from "./jobView";
+
+interface Props {
+	jobs: RecentJobSummary[];
+	stats: JobStats;
+}
+
+const { jobs, stats }: Props = $props();
+
+// Kept as it was opened, so a poll that drops the job leaves what is being read.
+let opened = $state<RecentJobSummary>();
+const current = $derived(
+	jobs.find((j) => j.job_id === opened?.job_id) ?? opened,
+);
+
+function toggle(job: RecentJobSummary) {
+	opened = opened?.job_id === job.job_id ? undefined : job;
+}
+
+function stages(job: RecentJobSummary): string {
+	return job.status === "failed" && job.last_stage
+		? `stopped at ${stageName(job.last_stage)}`
+		: `${stagesDone(job)} of 8`;
+}
+</script>
+
+{#if jobs.length === 0}
+	<StateBlock state="empty" title="No jobs in this window." />
+{:else}
+	<div class="head t-micro slate" aria-hidden="true">
+		<span>State</span><span>Started</span><span>Time</span><span>Stages</span><span>Started by</span><span>Job</span>
+	</div>
+	<ul>
+		{#each jobs as job (job.job_id)}
+			{@const open = opened?.job_id === job.job_id}
+			<li data-status={job.status}>
+				<button
+					type="button"
+					class="row t-ui"
+					data-testid="job-row"
+					aria-expanded={isDesktop() ? open : undefined}
+					onclick={() => toggle(job)}
+				>
+					<span class="state"><Status {...stateOf(job.status)} /></span>
+					<span class="when num">{formatDate(job.kicked_at)}, {formatTime(job.kicked_at)}</span>
+					<span class="time num">{span(job.duration_secs)}</span>
+					<span class="stages">{stages(job)}</span>
+					<span class="by">{startedBy(job.trigger_source)}</span>
+					<span class="id t-code" title={job.job_id}>{job.job_id.slice(0, 12)}</span>
+				</button>
+				{#if open && isDesktop()}
+					<div class="under"><JobDetail job={current ?? job} {stats} /></div>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/if}
+
+<Sheet.Root
+	open={!isDesktop() && current !== undefined}
+	onOpenChange={(value) => {
+		if (!value) opened = undefined;
+	}}
+>
+	<Sheet.Content
+		side="bottom"
+		class="max-h-[85dvh] gap-0 overflow-y-auto p-5"
+		data-testid="mobile-job-detail-sheet"
+	>
+		<Sheet.Title class="t-section mb-3">Job details</Sheet.Title>
+		{#if current}
+			<Sheet.Description class="sr-only">{stateOf(current.status).label}</Sheet.Description>
+			<Status {...stateOf(current.status)} />
+			<JobDetail job={current} {stats} />
+		{/if}
+	</Sheet.Content>
+</Sheet.Root>
+
+<style>
+	.head {
+		display: none;
+	}
+	li {
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+	.row {
+		display: grid;
+		width: 100%;
+		grid-template-columns: 6rem auto minmax(0, 1fr) auto;
+		grid-template-areas:
+			"state when when time"
+			"state by stages time";
+		align-items: center;
+		column-gap: var(--space-2);
+		padding: var(--space-2) 0;
+		min-height: var(--target);
+		text-align: left;
+		touch-action: manipulation;
+	}
+	.row:active {
+		background: var(--surface-2);
+	}
+	@media (hover: hover) {
+		.row:hover {
+			background: var(--surface-2);
+		}
+	}
+	.state {
+		grid-area: state;
+	}
+	.when {
+		grid-area: when;
+	}
+	.time {
+		grid-area: time;
+	}
+	.by,
+	.stages {
+		color: var(--alt-slate);
+		font-size: var(--text-meta);
+		font-weight: 400;
+	}
+	.by {
+		grid-area: by;
+	}
+	.stages {
+		grid-area: stages;
+	}
+	.stages::before {
+		content: "· ";
+	}
+	.id {
+		display: none;
+	}
+	.under {
+		padding: var(--space-3) 0 var(--space-5);
+	}
+	@media (width >= 64rem) {
+		.head,
+		.row {
+			display: grid;
+			grid-template-columns: 8rem 9rem 6rem minmax(0, 1fr) 8rem 8rem;
+			grid-template-areas: "state when time stages by id";
+			column-gap: var(--space-3);
+		}
+		.head {
+			padding-bottom: var(--space-2);
+			border-bottom: var(--rule-head) solid var(--alt-charcoal);
+		}
+		.row {
+			min-height: var(--target-wide);
+		}
+		.by,
+		.stages {
+			color: inherit;
+			font-size: inherit;
+			font-weight: inherit;
+		}
+		.stages::before {
+			content: none;
+		}
+		.id {
+			display: inline;
+			grid-area: id;
+		}
+	}
+</style>
