@@ -1,3 +1,0 @@
-lib/components/desktop/articles/ArticleCard.svelte
-lib/components/desktop/articles/DesktopTagArticlesScreen.svelte
-lib/components/mobile/articles/MobileTagArticlesScreen.svelte
