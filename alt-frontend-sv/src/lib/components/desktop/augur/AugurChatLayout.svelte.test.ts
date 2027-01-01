@@ -32,6 +32,28 @@ describe("AugurChat spacing", () => {
 		expect(gap).toBe(28);
 	});
 
+	it("shows History in a notice as something to press", async () => {
+		await page.viewport(390, 844);
+		await render(AugurChat, {
+			props: {
+				initialMessages: [
+					{
+						id: "u",
+						role: "user" as const,
+						message: "Why?",
+						createdAt: new Date(),
+					},
+				],
+			},
+		});
+
+		const link = page.getByRole("link", { name: "History" }).last();
+		await expect.element(link).toBeInTheDocument();
+		const style = getComputedStyle(link.element());
+		expect(style.color).toBe("rgb(47, 79, 79)");
+		expect(style.textDecorationLine).toBe("underline");
+	});
+
 	it("keeps 84px between the columns and the field as wide as the text", async () => {
 		await page.viewport(1440, 900);
 		await render(AugurChat, {

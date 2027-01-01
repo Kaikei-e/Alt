@@ -821,17 +821,60 @@ describe("AugurChat after the first review", () => {
 			.toHaveAttribute("href", "/augur/history");
 	});
 
-	it("says a stored question without an answer is still being written", async () => {
-		await render(AugurChat, {
-			props: {
-				initialMessages: [turn("user", "Why?", 0)],
-				initialConversationId: "conv-1",
-			},
-		});
+	// The server gives an answer ten minutes; until then it is still on its way, and would be filed after a follow-up.
+	it.each([
+		["a minute", 60_000, /The answer is still being written/, "", 1],
+		["an hour", 3_600_000, /No answer was saved/, "conv-1", 2],
+	])(
+		"treats a question left unanswered for %s accordingly",
+		async (_, age, notice, conversationId, turns) => {
+			await render(AugurChat, {
+				props: {
+					initialMessages: [
+						{
+							...turn("user", "Why?", 0),
+							createdAt: new Date(Date.now() - age),
+						},
+					],
+					initialConversationId: "conv-1",
+				},
+			});
+			await expect.element(page.getByText(notice)).toBeInTheDocument();
+
+			await input().fill("And now?");
+			await submit().click();
+
+			expect(calls()[0]?.options.conversationId).toBe(conversationId);
+			expect(calls()[0]?.options.messages).toHaveLength(turns);
+		},
+	);
+
+	it("names the field for a new question after Stop", async () => {
+		await render(AugurChat);
+		await input().fill("First");
+		await submit().click();
+		await page.getByRole("button", { name: "Stop" }).click();
 
 		await expect
-			.element(page.getByText(/The answer is still being written/))
+			.element(page.getByRole("textbox", { name: "Ask a new question" }))
 			.toBeInTheDocument();
+	});
+
+	it("keeps to the saved question when a stopped one is retried", async () => {
+		const onConversationIdChange = vi.fn();
+		await render(AugurChat, {
+			props: {
+				initialQuestion:
+					"Regarding the article: Plugins [articleId: 11111111-1111-4111-8111-111111111111]\n\nQuestion:\nWhy?",
+				onConversationIdChange,
+			},
+		});
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		await page.getByRole("button", { name: "Retry" }).click();
+		calls()[1]?.onConversationId?.("conv-2");
+
+		expect(onConversationIdChange.mock.calls).toEqual([["conv-2"]]);
 	});
 
 	it("puts the reason of a refusal where it can be seen", async () => {

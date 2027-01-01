@@ -30,6 +30,7 @@ type StreamCall = {
 		citations: never[];
 		relatedCitations: never[];
 	}) => void;
+	onConversationId?: (id: string) => void;
 };
 
 const { getAugurConversation, streamCalls, streamAugurChat } = vi.hoisted(
@@ -46,8 +47,12 @@ const { getAugurConversation, streamCalls, streamAugurChat } = vi.hoisted(
 					_onThinking?: unknown,
 					_onMeta?: unknown,
 					onComplete?: unknown,
+					_onFallback?: unknown,
+					_onError?: unknown,
+					_onProgress?: unknown,
+					onConversationId?: unknown,
 				) => {
-					streamCalls.push({ options, onComplete });
+					streamCalls.push({ options, onComplete, onConversationId });
 					return new AbortController();
 				},
 			),
@@ -237,5 +242,20 @@ describe("Augur conversation page", () => {
 		await expect
 			.element(page.getByText("Quantum chips use qubits."))
 			.toBeInTheDocument();
+	});
+
+	it("leaves the old title behind when a new conversation takes the screen", async () => {
+		await render(Page);
+		const input = page.getByRole("textbox");
+		await input.fill("Slow one");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		await page.getByRole("button", { name: "Stop" }).click();
+		expect(document.title).toContain("quantum chips");
+
+		await input.fill("Another matter");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		calls()[1]?.onConversationId?.("conv-99");
+
+		await expect.poll(() => document.title).toBe("Ask Augur - Alt");
 	});
 });
