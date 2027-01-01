@@ -295,7 +295,7 @@ test.describe("a tab that stays open past the end of the session", () => {
 		await page.goto("/search");
 		await started(page);
 		await page.route("**/api/**", refuse(401));
-		const box = page.getByPlaceholder("Search everything...");
+		const box = page.getByRole("searchbox");
 		await box.fill("example");
 
 		await box.press("Enter");
