@@ -6,8 +6,18 @@ const SIZES = [
 	{ width: 851, height: 393 },
 ];
 
+const PATHS = [
+	"feeds",
+	"feeds/favorites",
+	"feeds/viewed",
+	"search",
+	"today",
+	"menu",
+	"dashboard",
+];
+
 for (const viewport of SIZES) {
-	for (const path of ["feeds", "feeds/favorites", "feeds/viewed", "search"]) {
+	for (const path of PATHS) {
 		test(`/${path} keeps its margins without the sidebar at ${viewport.width}px`, async ({
 			page,
 		}) => {

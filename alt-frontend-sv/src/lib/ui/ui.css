@@ -384,6 +384,10 @@
 .a-section__head .a-btn--quiet {
 	margin: -12px 0;
 }
+.a-section__head .a-btn--quiet {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
 .a-back {
 	display: flex;
 	align-items: center;

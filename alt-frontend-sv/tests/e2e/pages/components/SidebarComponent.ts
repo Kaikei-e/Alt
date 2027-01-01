@@ -12,7 +12,7 @@ export class SidebarComponent {
 	constructor(page: Page) {
 		this.page = page;
 		this.root = page.locator("aside");
-		this.brandTitle = this.root.getByRole("heading", { name: /Alt Reader/i });
+		this.brandTitle = this.root.getByText("Alt", { exact: true });
 		this.nav = this.root.getByRole("navigation");
 	}
 
@@ -20,7 +20,7 @@ export class SidebarComponent {
 	 * Get a nav link by its label text.
 	 */
 	getLink(label: string | RegExp): Locator {
-		return this.nav.getByRole("link", { name: label });
+		return this.nav.getByRole("link", { name: label, exact: true });
 	}
 
 	/**
@@ -28,21 +28,6 @@ export class SidebarComponent {
 	 */
 	async navigateTo(label: string | RegExp): Promise<void> {
 		await this.getLink(label).click();
-	}
-
-	/**
-	 * Check if a link is active (has active CSS class).
-	 */
-	isLinkActive(label: string | RegExp): Locator {
-		return this.getLink(label);
-	}
-
-	/**
-	 * Toggle a collapsible section by its heading text.
-	 */
-	async toggleSection(label: string | RegExp): Promise<void> {
-		const section = this.root.getByRole("button", { name: label });
-		await section.click();
 	}
 
 	/**

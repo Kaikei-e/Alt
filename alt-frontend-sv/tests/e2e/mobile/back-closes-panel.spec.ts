@@ -366,6 +366,10 @@ test.describe("back with a panel open", () => {
 		await page.reload();
 		await expect(frontCard(page)).toBeVisible();
 		await expect(filter.panel(page)).toBeHidden();
+		// The entry the panel left behind goes once the page runs; a back before that would only undo it.
+		await expect
+			.poll(() => page.evaluate(() => JSON.stringify(history.state)))
+			.not.toContain("panels");
 		expect(page.url()).toBe(url);
 
 		await page.goBack();

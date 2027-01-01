@@ -1,16 +1,19 @@
 const HOLD_MS = 500;
 
-/** Drops presses for a moment after a row left the list, because the row below slides under the finger of a double press. */
+/** A moment after the layout moved, when a press may land on something other than what the finger aimed at. */
 export function createPressHold() {
 	let heldUntil = 0;
+	const held = () => performance.now() < heldUntil;
 	return {
-		/** Call it when the row leaves the screen. */
+		/** Call it when something on screen moves. */
 		start() {
 			heldUntil = performance.now() + HOLD_MS;
 		},
+		/** For a handler that guards only itself. */
+		held,
 		/** For `onclickcapture` on whatever encloses everything that can slide. */
 		drop(event: MouseEvent) {
-			if (performance.now() >= heldUntil) return;
+			if (!held()) return;
 			event.preventDefault();
 			event.stopPropagation();
 		},

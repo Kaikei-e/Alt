@@ -17,7 +17,8 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		await expect(section).toBeVisible();
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(3);
 		await expect(section.getByText("saved 10 days ago")).toBeVisible();
-		await expect(section.getByText("Open question")).toBeVisible();
+		await expect(section.getByText("Question", { exact: true })).toBeVisible();
+		await expect(section.getByText("open question")).toHaveCount(0);
 		await expect(
 			section.getByText('Related to "Chip supply chains"'),
 		).toBeVisible();
@@ -28,16 +29,21 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 	});
 
 	test("Hide removes the row once the call succeeds", async ({ page }) => {
+		await page.clock.install();
 		const state = await mockRevisitRpcs(page);
 		await gotoMobileRoute(page, "today");
 
 		const rows = page.getByTestId("today-recall-row");
 		await expect(rows).toHaveCount(3);
+		await expect(
+			page.getByRole("heading", { name: "From the last 3 days" }),
+		).toBeVisible();
+		// Hide is held back on purpose for half a second after the recap arrives.
+		await page.clock.fastForward(600);
 		await rows
 			.first()
 			.getByRole("button", { name: /^Hide / })
 			.click();
-
 		await expect(rows).toHaveCount(2);
 		expect(state.hideCalls).toEqual(["01938e82-7c00-7a7b-9b20-000000000001"]);
 	});
@@ -52,7 +58,7 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		await expect(section).toBeVisible();
 		await expect(section.getByText("Nothing to revisit today.")).toBeVisible();
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(0);
-		await expect(page.getByTestId("today-recall-count")).toHaveText("42");
+		await expect(page.getByTestId("today-recall-count")).toHaveText("All 42");
 	});
 
 	test("opening a revisit row and going back returns to /today", async ({

@@ -1,8 +1,0 @@
-lib/components/desktop/dashboard/RecapSummaryWidget.svelte
-lib/components/desktop/dashboard/StatsBarWidget.svelte
-lib/components/desktop/dashboard/UnreadFeedsWidget.svelte
-lib/components/desktop/layout/Sidebar.svelte
-lib/components/mobile/MobileMenuPage.svelte
-routes/(app)/dashboard/+page.svelte
-routes/(app)/today/+page.svelte
-routes/+page.svelte

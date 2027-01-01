@@ -80,4 +80,21 @@ describe("Section heading", () => {
 		heading.focus();
 		expect(document.activeElement).toBe(heading);
 	});
+
+	it("keeps its action on one line in a narrow column", async () => {
+		const { container } = await render(Section, {
+			props: {
+				title: "Revisit your takeaways",
+				action: html(
+					'<a class="a-btn a-btn--quiet" href="/knowledge/takeaways">All 23</a>',
+				),
+				children: html("<p>x</p>"),
+			},
+		});
+		(container as HTMLElement).style.width = "216px";
+		const action = page.getByRole("link", { name: "All 23" }).element();
+		const range = document.createRange();
+		range.selectNodeContents(action);
+		expect(range.getClientRects()).toHaveLength(1);
+	});
 });
