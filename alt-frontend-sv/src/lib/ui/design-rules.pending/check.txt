@@ -12,15 +12,4 @@ lib/components/admin/monitor/SLOBurnPanel.svelte
 lib/components/admin/monitor/ServiceDrilldown.svelte
 lib/components/admin/monitor/ServiceREDTable.svelte
 lib/components/admin/monitor/TimeRangePicker.svelte
-lib/components/desktop/recap/job-status/ActiveJobCard.svelte
-lib/components/desktop/recap/job-status/GenreProgressList.svelte
-lib/components/desktop/recap/job-status/JobDetailMetrics.svelte
-lib/components/desktop/recap/job-status/JobHistoryTable.svelte
-lib/components/desktop/recap/job-status/PipelineProgress.svelte
-lib/components/desktop/recap/job-status/StageDurationBar.svelte
-lib/components/desktop/recap/job-status/StatusBadge.svelte
-lib/components/desktop/recap/job-status/StatusTransitionTimeline.svelte
-lib/components/recap/job-status/LedgerFigure.svelte
-lib/components/recap/job-status/PageKicker.svelte
-lib/components/recap/job-status/StatusGlyph.svelte
 routes/(app)/admin/monitor/+page.svelte
