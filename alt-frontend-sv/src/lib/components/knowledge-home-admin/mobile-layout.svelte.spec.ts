@@ -125,7 +125,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		expect(getComputedStyle(header).flexWrap).toBe("wrap");
 	});
 
-	it("DiffSummaryPanel stacks why-distribution columns cleanly on 375px", async () => {
+	it("DiffSummaryPanel lays the reasons out as rows within 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const { container } = await render(DiffSummaryPanel, {
 			props: {
@@ -147,11 +147,12 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-		const dist = container.querySelector<HTMLElement>(".diff-dist");
-		expect(dist).not.toBeNull();
-		if (!dist) throw new Error("expected diff-dist");
-		const cols = getComputedStyle(dist).gridTemplateColumns.split(" ");
-		expect(cols).toHaveLength(1);
+		await expect
+			.element(page.getByRole("row", { name: /new_unread_very_long_key_name/ }))
+			.toBeVisible();
+		expect(container.scrollWidth).toBeLessThanOrEqual(
+			container.clientWidth + 1,
+		);
 	});
 
 	it("Observability ServiceHealthTable and MetricRow do not overflow 375px", async () => {
