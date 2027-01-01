@@ -1,4 +1,3 @@
-lib/components/feeds/OpmlSection.svelte
 lib/components/mobile/acolyte/MobileAcolyteNew.svelte
 lib/components/ui/card/card-content.svelte
 lib/components/ui/card/card-description.svelte
