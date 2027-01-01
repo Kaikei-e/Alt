@@ -66,7 +66,40 @@ vi.mock("#lib/connect/index.js", () => ({
 	streamAugurChat,
 }));
 
+const { listTakeaways, resolveTakeawayQuestion } = vi.hoisted(() => ({
+	listTakeaways: vi.fn(),
+	resolveTakeawayQuestion: vi.fn(),
+}));
+
+vi.mock("#lib/connect/reading.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/connect/reading.js")>()),
+	listTakeaways,
+	resolveTakeawayQuestion,
+}));
+
+import { AnnotationStance } from "#lib/connect/reading.js";
 import AugurChat from "./AugurChat.svelte";
+
+const takeaway = (annotationId: string, note: string, extra = {}) => ({
+	annotationId,
+	articleId: "11111111-1111-4111-8111-111111111111",
+	stance: AnnotationStance.QUESTION,
+	excerpt: "",
+	note,
+	createdAt: new Date(),
+	articleTitle: "Stopping plugins",
+	articleUrl: "",
+	themeIds: [],
+	hiddenAt: null,
+	resolvedAt: null,
+	resolutionNote: "",
+	...extra,
+});
+
+beforeEach(() => {
+	listTakeaways.mockReset().mockResolvedValue({ items: [], nextPageToken: "" });
+	resolveTakeawayQuestion.mockReset().mockResolvedValue(undefined);
+});
 
 const PHONE = { width: 393, height: 851 };
 const DESKTOP = { width: 1280, height: 900 };
@@ -594,5 +627,81 @@ describe("AugurChat and the text that was not sent", () => {
 			]);
 			await expect.element(input()).toHaveValue("");
 		});
+	});
+});
+
+describe("AugurChat and the reader's open questions", () => {
+	const answer = () =>
+		calls()[0]?.onComplete?.({
+			answer: "Because.",
+			citations: [],
+			relatedCitations: [],
+		});
+
+	beforeEach(async () => {
+		streamCalls.length = 0;
+		await page.viewport(PHONE.width, PHONE.height);
+		listTakeaways.mockResolvedValue({
+			items: [
+				takeaway("q-1", "Why both?"),
+				takeaway("q-2", "Settled already", { resolvedAt: new Date() }),
+				takeaway("n-1", "Just a note", {
+					stance: AnnotationStance.INSIGHT,
+				}),
+			],
+			nextPageToken: "",
+		});
+	});
+
+	it("offers only the questions still open, on the start screen", async () => {
+		await render(AugurChat);
+
+		await expect
+			.element(page.getByRole("link", { name: /Why both/ }))
+			.toBeInTheDocument();
+		expect(document.body.textContent).not.toContain("Settled already");
+		expect(document.body.textContent).not.toContain("Just a note");
+	});
+
+	it("resolves the question the thread was opened from", async () => {
+		await render(AugurChat, {
+			props: { initialQuestion: "Why both?", resolvesId: "q-1" },
+		});
+		answer();
+
+		await page.getByRole("button", { name: "Resolve question" }).click();
+		await page.getByRole("button", { name: "Save" }).click();
+
+		await expect
+			.element(page.getByText("Question resolved."))
+			.toBeInTheDocument();
+		await expect.element(input()).toHaveFocus();
+		expect(
+			page.getByRole("button", { name: "Resolve question" }).elements(),
+		).toHaveLength(0);
+	});
+
+	it("offers no Resolve for a question that is no longer open", async () => {
+		await render(AugurChat, {
+			props: { initialQuestion: "Why both?", resolvesId: "q-2" },
+		});
+		answer();
+
+		await expect.element(page.getByText("Because.")).toBeInTheDocument();
+		await expect.element(input()).toBeEnabled();
+		expect(
+			page.getByRole("button", { name: "Resolve question" }).elements(),
+		).toHaveLength(0);
+	});
+
+	it("never sends a question from the address into a stored conversation", async () => {
+		const view = await render(AugurChat, {
+			props: { initialConversationId: "conv-1" },
+		});
+
+		await view.rerender({ initialQuestion: "Why both?" });
+		await settle();
+
+		expect(calls()).toHaveLength(0);
 	});
 });

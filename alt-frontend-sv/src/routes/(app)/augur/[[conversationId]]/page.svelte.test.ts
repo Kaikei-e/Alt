@@ -82,6 +82,7 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 	return {
 		...actual,
 		curateThemeItem,
+		listTakeaways: async () => ({ items: [], nextPageToken: "" }),
 	};
 });
 

@@ -61,6 +61,11 @@ vi.mock("#lib/connect/index.js", () => ({
 	streamAugurChat,
 }));
 
+vi.mock("#lib/connect/reading.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/connect/reading.js")>()),
+	listTakeaways: async () => ({ items: [], nextPageToken: "" }),
+}));
+
 import Page from "./+page.svelte";
 
 const PORTRAIT = { width: 820, height: 1180 };
