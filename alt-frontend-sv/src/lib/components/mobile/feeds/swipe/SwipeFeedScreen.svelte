@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import {
 	batchPrefetchImagesClient,
 	getFeedContentOnTheFlyClient,
@@ -20,6 +20,9 @@ import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { RenderFeed, SanitizedFeed } from "#lib/schema/feed.js";
 import { toRenderFeed } from "#lib/schema/feed.js";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { canonicalize } from "#lib/utils/feed.js";
 import { browser } from "$app/env";
@@ -69,6 +72,8 @@ let activeIndex = $state(0);
 let isInitialLoading = $state((initialFeeds ?? []).length === 0);
 let liveRegionMessage = $state("");
 let noticeMessage = $state<string | null>(null);
+let passButton = $state<HTMLElement | null>(null);
+let queueButton = $state<HTMLElement | null>(null);
 let inFlightQueueCount = 0;
 let isMounted = true;
 let loadGeneration = 0;
@@ -88,7 +93,6 @@ const presses = createPressHold();
 // Filter & sort state
 let excludedFeedLinkIds = $state<string[]>([]);
 let feedSources = $state<ConnectFeedSource[]>([]);
-let sortOrder = $state<"newest" | "oldest">("newest");
 let isFilterSheetOpen = $state(false);
 
 function syncPendingQueueCount(hasPendingQueueSlot: boolean) {
@@ -287,6 +291,9 @@ async function commitQueue(
 			failDeferredQueue(link, queueFailureNotice(title));
 			return;
 		}
+
+		// The reader may have added it while the card could still be taken back.
+		if (readTodayQueue.isQueued(articleId)) return;
 
 		const result = await readTodayQueue.queue({
 			articleId,
@@ -561,14 +568,14 @@ async function loadMore() {
 				break;
 			}
 			if (emptyPages >= MAX_EMPTY_FILTERED_PAGES) {
-				error = "No new feeds found after checking several pages";
+				error = "Could not find new articles in several pages.";
 				break;
 			}
 		}
 	} catch (err) {
 		if (generation !== loadGeneration) return;
-		console.warn("Error loading feeds:", err);
-		error = "Failed to load feeds";
+		console.warn("Failed to load feeds:", err);
+		error = "Could not load feeds.";
 	} finally {
 		if (generation === loadGeneration) {
 			isLoading = false;
@@ -673,7 +680,19 @@ function handleDismiss(direction: number, cardId?: string): boolean {
 	return true;
 }
 
-function handleUndo() {
+/** Retry goes away while it loads, so the filter takes the focus. */
+async function retryLoad() {
+	const loading = loadMore();
+	await tick();
+	if (document.activeElement === document.body) {
+		document
+			.querySelector<HTMLElement>('[data-testid="swipe-filter-trigger"]')
+			?.focus();
+	}
+	await loading;
+}
+
+async function handleUndo() {
 	noticeMessage = null;
 	const restored = session.undo();
 	if (!restored) return;
@@ -687,12 +706,34 @@ function handleUndo() {
 		readFeeds.delete(restored.link);
 		readFeeds = new Set(readFeeds);
 	}
-	activeIndex = Math.max(0, activeIndex - 1);
+	// A changed filter reloads the pile, and then there is no card to bring back.
+	const behind = feeds[activeIndex - 1];
+	const inPile =
+		behind !== undefined && canonicalize(behind.link) === restored.link;
+	// The reader may have added it meanwhile, and the pile leaves those out.
+	const stays = inPile && restored.kind === "queue" && isFeedQueued(behind);
+	const returns = inPile && !stays;
+	if (returns) activeIndex--;
 
-	liveRegionMessage = "Returned card to the pile";
+	liveRegionMessage = returns
+		? "Returned card to the pile"
+		: stays
+			? "It is already in Read today."
+			: restored.kind === "queue"
+				? "Adding it to Read today was cancelled."
+				: "Marking it as read was cancelled.";
 	setTimeout(() => {
 		liveRegionMessage = "";
 	}, 1000);
+
+	// Undo leaves the page with the pending action; focus goes back to the button it undid.
+	await tick();
+	const pressed = restored.kind === "queue" ? queueButton : passButton;
+	const filter = '[data-testid="swipe-filter-trigger"]';
+	(pressed?.isConnected
+		? pressed
+		: document.querySelector<HTMLElement>(filter)
+	)?.focus();
 }
 
 function handleArticleIdResolved(feedLink: string, articleId: string) {
@@ -742,21 +783,19 @@ function handleOpenArticle() {
 }
 </script>
 
-<div class="swipe-screen">
+<div class="a-page swipe-screen">
 	<!-- Live Region -->
 	<div
 		aria-live="polite"
 		aria-atomic="true"
 		class="sr-only"
-  >
-    {liveRegionMessage}
-  </div>
+	>
+		{liveRegionMessage}
+	</div>
 
 	<DispatchHeader
-		mode={mode}
-		readCount={session.readCount}
-		canUndo={session.canUndo}
-		onUndo={handleUndo}
+		readToday={readTodayQueue.readCountSince}
+		swiped={session.readCount}
 		onOpenFilter={() => {
 			isFilterSheetOpen = true;
 		}}
@@ -764,36 +803,28 @@ function handleOpenArticle() {
 	/>
 
 	{#if noticeMessage}
-		<p class="swipe-notice" role="alert" data-testid="swipe-notice">
-			{noticeMessage}
-		</p>
+		<Notice
+			tone={noticeMessage.startsWith("Could not") ? "bad" : "warn"}
+			data-testid="swipe-notice"
+		>{noticeMessage}</Notice>
 	{/if}
 
 	{#if isInitialLoading}
-		<div class="initial-loading">
-			<div class="loading-dot" aria-hidden="true"></div>
-			<p class="loading-text">Loading feeds...</p>
-		</div>
+		<div class="deck-state"><StateBlock state="loading" label="Loading feeds" /></div>
 	{:else if error && !activeFeed}
-		<div class="empty-state">
-			<p class="error-title">Error loading feeds</p>
-			<p class="error-message">{error}</p>
-			<button
-				type="button"
-				class="action-btn"
-				onclick={() => void loadMore()}
-      >
-        Retry
-      </button>
+		<div class="deck-state">
+			<StateBlock
+				state="error"
+				title={error}
+				text="What you sorted is kept."
+				onretry={() => void retryLoad()}
+			/>
 		</div>
 	{:else if activeFeed}
 		<div class="card-container">
 			<!-- Next card (background) -->
 			{#if nextFeed}
-        <div
-          class="background-card"
-          aria-hidden="true"
-        ></div>
+				<div class="background-card" aria-hidden="true"></div>
 			{/if}
 
 			<!-- Active card -->
@@ -808,251 +839,138 @@ function handleOpenArticle() {
 					isLcp={activeIndex === 0}
 				/>
 			{/key}
-		</div>
 
-		<div
-			class="swipe-actions"
-			data-testid="swipe-actions"
-			onclickcapture={presses.drop}
-		>
-			<button
-				type="button"
-				class="swipe-action-btn swipe-action-btn--pass"
-				data-testid="swipe-pass-button"
-				onclick={() => handleDismiss(-1)}
-			>
-				Pass
-			</button>
-			<button
-				type="button"
-				class="swipe-action-btn swipe-action-btn--queue"
-				aria-disabled={!canQueue ? "true" : undefined}
-				data-testid="swipe-queue-button"
-				onclick={() => handleDismiss(1)}
-			>
-				Read today
-			</button>
+			<SwipeLoadingOverlay isVisible={isLoading} />
 		</div>
+	{:else if isLoading}
+		<div class="deck-state"><StateBlock state="loading" label="Loading feeds" /></div>
 	{:else}
-		<div class="empty-state">
-			<p class="empty-text">No more feeds</p>
-			<button
-				type="button"
-				class="action-btn"
-				onclick={() => resetAndReload()}
-      >
-        Refresh
-      </button>
+		<div class="deck-state">
+			<StateBlock state="empty" title="No more feeds." text="New articles appear here after your feeds are fetched.">
+				{#snippet actions()}
+					<Button variant="secondary" onclick={() => resetAndReload()}>Refresh</Button>
+				{/snippet}
+			</StateBlock>
 		</div>
 	{/if}
 
-	<SwipeLoadingOverlay isVisible={isLoading} />
+	<div class="swipe-foot">
+		<!-- The row is kept while empty, so the buttons never move under a finger. -->
+		<div class="a-btnrow undo-row">
+			{#if session.pending}
+				<Button
+					variant="quiet"
+					class={["undo", session.pending.kind === "queue" && "undo--queue"]}
+					onclick={() => void handleUndo()}
+					data-testid="dispatch-undo"
+				>Undo</Button>
+			{/if}
+		</div>
+
+		{#if !isInitialLoading && activeFeed}
+			<div
+				class="a-btnrow"
+				data-testid="swipe-actions"
+				onclickcapture={presses.drop}
+			>
+				<Button
+					variant="secondary"
+					bind:element={passButton}
+					data-testid="swipe-pass-button"
+					onclick={() => handleDismiss(-1)}
+				>Pass</Button>
+				<Button
+					bind:element={queueButton}
+					aria-disabled={!canQueue ? "true" : undefined}
+					data-testid="swipe-queue-button"
+					onclick={() => handleDismiss(1)}
+				>Read today</Button>
+			</div>
+		{/if}
+	</div>
+
 	<SwipeFilterSortSheet
 		bind:open={isFilterSheetOpen}
 		sources={feedSources}
 		excludedFeedLinkIds={excludedFeedLinkIds}
-		sortOrder={sortOrder}
 		onExclude={handleExclude}
 		onClearExclusion={handleClearExclusion}
-    onSortChange={(order) => { sortOrder = order; }}
 	/>
 </div>
 
 <style>
-  .swipe-screen {
-    height: 100dvh;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    overflow: hidden;
-    background: var(--surface-bg);
-  }
-
-  .sr-only {
-    position: absolute;
-    left: -10000px;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-
-  .swipe-notice {
-    width: 100%;
-    max-width: 30rem;
-    margin: 0.5rem 0 0;
-    padding: 0.5rem 0.75rem;
-    font-family: var(--font-body);
-    font-size: 0.8rem;
-    line-height: 1.4;
-    color: var(--alt-charcoal);
-    background: var(--surface-2, #f5f4f1);
-    border-top: 1px solid var(--surface-border);
-    border-bottom: 1px solid var(--surface-border);
-    flex-shrink: 0;
-  }
-
-  .card-container {
-    position: relative;
-    width: 100%;
-    max-width: 30rem;
-    flex: 1;
-    min-height: 0;
-    padding: 0 0.5rem;
-    overflow: hidden;
-  }
-
-  .background-card {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    max-width: calc(100% - 1rem);
-    background: var(--surface-bg);
-    border: 1px solid var(--surface-border);
-    opacity: 0.35;
-    pointer-events: none;
-  }
-
-  .swipe-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-    width: 100%;
-    max-width: 30rem;
-    padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
-    background: var(--surface-bg);
-    flex-shrink: 0;
-  }
-
-  .swipe-action-btn {
-    min-height: 48px;
-    padding: 0.5rem 0.75rem;
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    font-weight: 600;
-    border: 1.5px solid var(--alt-charcoal);
-    background: transparent;
-    color: var(--alt-charcoal);
-    cursor: pointer;
-    touch-action: manipulation;
-    transition: background 0.15s, color 0.15s;
-  }
-
-  .swipe-action-btn--queue {
-    border-color: var(--alt-primary);
-    background: var(--alt-primary);
-    color: var(--surface-bg);
-  }
-
-  .swipe-action-btn--pass:active {
-    background: var(--alt-charcoal);
-    color: var(--surface-bg);
-  }
-
-  .swipe-action-btn--queue:active:not([aria-disabled="true"]) {
-    background: var(--interactive-text-hover, #223b3b);
-  }
-
-  .swipe-action-btn--queue[aria-disabled="true"] {
-    border-color: var(--surface-border);
-    background: transparent;
-    color: var(--alt-ash);
-  }
-
-	/* ── Loading ── */
-	.initial-loading {
+	.swipe-screen {
+		height: 100dvh;
+		width: 100%;
+		max-width: 34rem;
+		margin-inline: auto;
 		display: flex;
 		flex-direction: column;
-		align-items: center;
+		overflow: hidden;
+		background: var(--surface-bg);
+		padding-bottom: 0;
+	}
+
+	@media (width >= 64rem) {
+		.swipe-screen {
+			padding-inline: var(--space-10);
+		}
+	}
+
+	.deck-state {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	/* Reaches past the page's margins, so a flicked card is cut at the edge of the screen. */
+	.card-container {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		margin-inline: calc(-1 * var(--space-5));
+		padding-inline: var(--space-5);
+		overflow: hidden;
+	}
+
+	.background-card {
+		position: absolute;
+		width: calc(100% - 2 * var(--space-5));
+		height: 100%;
+		background: var(--surface-bg);
+		border: var(--rule-row) solid var(--surface-border);
+		opacity: 0.35;
+		pointer-events: none;
+	}
+
+	.swipe-foot {
+		flex-shrink: 0;
+		margin-top: auto;
+		padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+	}
+
+	.undo-row {
+		min-height: var(--target-min);
+		margin-block: var(--space-1);
+	}
+
+	@media (height < 500px) {
+		.undo-row {
+			margin-block: 0;
+		}
+
+		.swipe-foot {
+			padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+		}
+	}
+
+	.undo-row :global(.undo) {
+		grid-column: 1;
 		justify-content: center;
-		gap: 0.75rem;
-		margin: auto 0;
-	}
-
-	.loading-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.loading-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-slate);
-		margin: 0;
-	}
-
-	/* ── Empty / Error ── */
-	.empty-state {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		padding: 1.5rem;
 		text-align: center;
-		gap: 0.5rem;
-		margin: auto 0;
 	}
 
-	.empty-text {
-		font-family: var(--font-body);
-		font-size: 0.9rem;
-		color: var(--alt-slate);
-		margin: 0 0 0.75rem;
-	}
-
-	.error-title {
-		font-family: var(--font-body);
-		font-size: 0.9rem;
-		font-weight: 600;
-		color: var(--alt-terracotta);
-		margin: 0;
-	}
-
-	.error-message {
-		font-family: var(--font-body);
-		font-size: 0.82rem;
-		color: var(--alt-slate);
-		margin: 0 0 0.75rem;
-	}
-
-	.action-btn {
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		padding: 0.5rem 1.5rem;
-		min-height: 44px;
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.action-btn:active {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.loading-dot {
-			animation: none;
-			opacity: 0.6;
-		}
+	.undo-row :global(.undo--queue) {
+		grid-column: 2;
 	}
 </style>

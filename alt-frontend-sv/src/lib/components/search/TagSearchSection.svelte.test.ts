@@ -10,55 +10,47 @@ vi.mock("$app/navigation", () => ({
 
 const sectionFixture: TagSectionData = {
 	hits: [
-		{ tagName: "artificial-intelligence", articleCount: 128 },
-		{ tagName: "machine-learning", articleCount: 64 },
-		{ tagName: "svelte", articleCount: 32 },
+		{ tagName: "artificial intelligence", articleCount: 1280 },
+		{ tagName: "svelte", articleCount: 1 },
 	],
-	total: 3,
+	total: 2,
 };
 
-describe("TagSearchSection Alt-Paper compliance", () => {
-	it("renders section with data-role attribute", async () => {
-		await render(TagSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
+const show = (section: TagSectionData) =>
+	render(TagSearchSection, { props: { section, query: "AI" } });
 
-		const section = document.querySelector(
-			"[data-role='reference-tags-section']",
-		);
-		expect(section).not.toBeNull();
-	});
-
-	it("renders TAGS section label", async () => {
-		await render(TagSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
-
-		await expect.element(page.getByText(/TAGS/)).toBeInTheDocument();
-		await expect.element(page.getByText("(3)")).toBeInTheDocument();
-	});
-
-	it("renders tag buttons with name and count", async () => {
-		await render(TagSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
+describe("TagSearchSection", () => {
+	it("is a section headed Tags", async () => {
+		await show(sectionFixture);
 
 		await expect
-			.element(page.getByText("artificial-intelligence"))
+			.element(page.getByRole("heading", { name: "Tags" }))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("(128)")).toBeInTheDocument();
-		await expect.element(page.getByText("svelte")).toBeInTheDocument();
+		expect(
+			document.querySelector("[data-role='reference-tags-section']"),
+		).not.toBeNull();
 	});
 
-	it("shows empty state for no tags", async () => {
-		const empty: TagSectionData = { hits: [], total: 0 };
-
-		await render(TagSearchSection, {
-			props: { section: empty, query: "AI" },
-		});
+	it("links each tag to its articles, with the count in words", async () => {
+		await show(sectionFixture);
 
 		await expect
-			.element(page.getByText(/No matching tags/))
+			.element(page.getByRole("link", { name: /artificial intelligence/ }))
+			.toHaveAttribute(
+				"href",
+				"/articles/by-tag?tag=artificial%20intelligence",
+			);
+		await expect.element(page.getByText("1,280 articles")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("1 article", { exact: true }))
+			.toBeInTheDocument();
+	});
+
+	it("says so when no tag matches", async () => {
+		await show({ hits: [], total: 0 });
+
+		await expect
+			.element(page.getByText("No matching tags."))
 			.toBeInTheDocument();
 	});
 });

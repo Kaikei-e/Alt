@@ -1,363 +1,188 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import ArticleSearchSection from "#lib/components/search/ArticleSearchSection.svelte";
 import RecapSearchSection from "#lib/components/search/RecapSearchSection.svelte";
-import SearchSectionSkeleton from "#lib/components/search/SearchSectionSkeleton.svelte";
 import TagSearchSection from "#lib/components/search/TagSearchSection.svelte";
 import { useGlobalSearch } from "#lib/hooks/useGlobalSearch.svelte.js";
-import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
+import TextField from "#lib/ui/TextField.svelte";
 import { serverMessage } from "#lib/utils/errorClassification.js";
 import { isImeKey } from "#lib/utils/ime.js";
-import { browser } from "$app/env";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
 const gs = useGlobalSearch();
+const SECTIONS = ["articles", "recaps", "tags"];
 
-let inputQuery = $state("");
-let revealed = $state(false);
+let inputValue = $state("");
+let retrying = $state(false);
+let input = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
-const dateStr = $derived(
-	new Date().toLocaleDateString("en-US", {
-		weekday: "long",
-		year: "numeric",
-		month: "long",
-		day: "numeric",
-	}),
-);
+const sentence = (names: string[]) =>
+	names.length > 1
+		? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+		: (names[0] ?? "");
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-onMount(() => {
-	requestAnimationFrame(() => {
-		revealed = true;
-	});
-	if (browser) {
-		const q = page.url.searchParams.get("q");
-		if (q) {
-			inputQuery = q;
-			gs.search(q);
-		}
-	}
+const missing = $derived(gs.degradedSections);
+const unavailable = $derived.by(() => {
+	const complete = SECTIONS.filter((name) => !missing.includes(name));
+	const rest = complete.length
+		? ` ${capital(sentence(complete))} are complete.`
+		: "";
+	return `${capital(sentence(missing))} are unavailable.${rest}`;
 });
+const nothing = $derived(
+	gs.result !== null && !gs.hasResults && missing.length === 0,
+);
+const shown = $derived(!gs.loading || (retrying && gs.result !== null));
+/** A section that could not be asked has nothing to say about what matches. */
+const answers = (name: string, hits: unknown[]) =>
+	hits.length > 0 || !missing.includes(name);
 
-function handleKeydown(e: KeyboardEvent) {
-	if (e.key === "Enter" && !isImeKey(e)) {
-		handleSearch();
-	}
-}
-
-function handleSearch() {
-	const trimmed = inputQuery.trim();
-	if (!trimmed) return;
-	goto(`/search?q=${encodeURIComponent(trimmed)}`, {
+async function run() {
+	const words = inputValue.trim();
+	if (!words) return;
+	retrying = false;
+	void goto(`/search?q=${encodeURIComponent(words)}`, {
 		replace: true,
 		reset: false,
 	});
-	gs.search(trimmed);
+	await gs.search(words);
 }
 
-function clearSearch() {
-	inputQuery = "";
-	gs.clear();
-	goto("/search", { replace: true, reset: false });
+/** The control that asked is gone while it waits or once the answer is in, so the box takes the focus. */
+async function retry() {
+	const keep = async () => {
+		await tick();
+		if (document.activeElement === document.body) input?.focus();
+	};
+	retrying = true;
+	const asked = gs.search(gs.query);
+	await keep();
+	await asked;
+	retrying = false;
+	await keep();
 }
+
+function submit(event: SubmitEvent) {
+	event.preventDefault();
+	void run();
+}
+
+// An Enter that ends a Japanese conversion must not send the form.
+function keydown(event: KeyboardEvent) {
+	if (event.key === "Enter" && isImeKey(event)) event.preventDefault();
+}
+
+function clear() {
+	inputValue = "";
+	gs.clear();
+	void goto("/search", { replace: true, reset: false });
+	input?.focus();
+}
+
+onMount(() => {
+	if (!readTodayQueue.hasLoaded) void readTodayQueue.refresh().catch(() => {});
+	const words = page.url.searchParams.get("q")?.trim();
+	if (words) {
+		inputValue = words;
+		void gs.search(words);
+	}
+});
 </script>
 
 <svelte:head>
-	<title>{gs.query ? `Search: ${gs.query}` : "Search"} - Alt</title>
+	<title>{gs.query ? `Search: ${gs.query} - Alt` : "Search - Alt"}</title>
 </svelte:head>
 
-<div class="ref-page px-4 lg:px-0" class:revealed data-role="reference-desk-page">
-	<header class="ref-header">
-		<span class="ref-date">{dateStr}</span>
-		{#if isDesktop()}
-			<h1 class="ref-title">Reference Desk</h1>
-		{:else}
-			<h1 class="ref-title-mobile">Reference Desk</h1>
-		{/if}
-		<div class="ref-rule" aria-hidden="true"></div>
-	</header>
+<div class="a-page" data-role="reference-desk-page">
+	<ScreenHeader title="Search">
+		{#snippet action()}
+			{#if inputValue || gs.loading || gs.result || gs.error}
+				<Button variant="quiet" onclick={clear}>Clear</Button>
+			{/if}
+		{/snippet}
+	</ScreenHeader>
 
-	<div class="ref-search-bar">
-		<input
-			type="text"
-			bind:value={inputQuery}
-			onkeydown={handleKeydown}
-			placeholder="Search everything..."
-			class="ref-input"
+	<form class="search-form" onsubmit={submit}>
+		<TextField
+			class="search-form__field"
+			label="Words to search for"
+			hideLabel
+			type="search"
+			placeholder="Search everything"
+			autocomplete="off"
+			bind:value={inputValue}
+			bind:element={input}
+			onkeydown={keydown}
 			data-role="ref-search-input"
 		/>
-		{#if inputQuery.trim()}
-			<button
-				type="button"
-				onclick={clearSearch}
-				class="ref-clear-btn"
-			>
-				CLEAR
-			</button>
-		{/if}
-		<button
-			type="button"
-			onclick={handleSearch}
-			class="ref-search-btn"
-		>
-			SEARCH
-		</button>
-	</div>
+		<Button type="submit">Search</Button>
+	</form>
 
-	{#if gs.degradedSections.length > 0}
-		<div class="ref-degraded-banner" role="status">
-			Some sections are unavailable: {gs.degradedSections.join(", ")}.
-			Results may be incomplete.
-		</div>
+	{#if missing.length > 0 && shown}
+		<Notice tone="warn">
+			{unavailable}
+			{#snippet action()}
+				<Button variant="quiet" busy={retrying} onclick={retry}>Retry</Button>
+			{/snippet}
+		</Notice>
 	{/if}
 
-	{#if gs.error}
-		<div class="error-stripe" role="alert">
-			<p class="error-stripe-title">Search failed</p>
-			<p>{serverMessage(gs.error)}</p>
-		</div>
+	{#if gs.error && shown}
+		<StateBlock
+			state="error"
+			title="Could not search."
+			text={`${serverMessage(gs.error)} Your words are kept.`}
+			onretry={retry}
+		/>
 	{/if}
 
-	<div class="ref-content">
-		{#if gs.loading}
-			<SearchSectionSkeleton label="Loading articles" rows={3} />
-			<SearchSectionSkeleton label="Loading recaps" rows={2} />
-			<SearchSectionSkeleton label="Loading tags" rows={1} />
-		{:else if gs.result}
-			{#if gs.result.articleSection && !gs.degradedSections.includes("articles")}
-				<ArticleSearchSection
-					section={gs.result.articleSection}
-					query={gs.query}
-				/>
-			{/if}
+	{#if retrying && gs.loading && gs.result && missing.length === 0}
+		<StateBlock state="loading" label="Searching" />
+	{/if}
 
-			{#if gs.result.recapSection && !gs.degradedSections.includes("recaps")}
-				<RecapSearchSection
-					section={gs.result.recapSection}
-					query={gs.query}
-				/>
-			{/if}
-
-			{#if gs.result.tagSection && !gs.degradedSections.includes("tags")}
-				<TagSearchSection
-					section={gs.result.tagSection}
-					query={gs.query}
-				/>
-			{/if}
-
-			{#if !gs.hasResults && gs.degradedSections.length === 0}
-				<div class="ref-empty">
-					<p class="ref-empty-title">No results found</p>
-					<p class="ref-empty-subtitle">
-						Try different keywords or broaden your search.
-					</p>
-				</div>
-			{/if}
-		{:else if !gs.query}
-			<div class="ref-empty">
-				<p class="ref-empty-title">Search your knowledge base</p>
-				<p class="ref-empty-subtitle">
-					Find articles, recaps, and tags across all your content.
-				</p>
-			</div>
+	{#if !shown}
+		<StateBlock state="loading" label="Searching" />
+	{:else if nothing}
+		<StateBlock state="empty" title={`Nothing matches “${gs.query}”.`}>
+			{#snippet actions()}
+				<Button variant="quiet" href={`/augur?q=${encodeURIComponent(gs.query)}`}>
+					Ask Augur instead
+				</Button>
+			{/snippet}
+		</StateBlock>
+	{:else if gs.result}
+		{@const result = gs.result}
+		{#if result.articleSection && answers("articles", result.articleSection.hits)}
+			<ArticleSearchSection section={result.articleSection} query={gs.query} />
 		{/if}
-	</div>
+		{#if result.recapSection && answers("recaps", result.recapSection.hits)}
+			<RecapSearchSection section={result.recapSection} query={gs.query} />
+		{/if}
+		{#if result.tagSection && answers("tags", result.tagSection.hits)}
+			<TagSearchSection section={result.tagSection} query={gs.query} />
+		{/if}
+	{:else if !gs.error}
+		<StateBlock state="empty" title="Search your articles, recaps and tags." />
+	{/if}
 </div>
 
 <style>
-	.ref-page {
-		opacity: 0;
-		transform: translateY(6px);
-		transition: opacity 0.4s ease, transform 0.4s ease;
-	}
-
-	.ref-page.revealed {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	.ref-header {
-		padding: 1.5rem 0 0;
-	}
-
-	.ref-date {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.06em;
-	}
-
-	.ref-title {
-		font-family: var(--font-display);
-		font-size: 1.6rem;
-		font-weight: 800;
-		color: var(--alt-charcoal);
-		letter-spacing: -0.01em;
-		margin: 0.15rem 0 0;
-		line-height: 1.2;
-	}
-
-	.ref-title-mobile {
-		font-family: var(--font-display);
-		font-size: 1.3rem;
-		font-weight: 700;
-		color: var(--alt-charcoal);
-		margin: 0.1rem 0 0;
-		line-height: 1.2;
-	}
-
-	.ref-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-top: 0.75rem;
-	}
-
-	.ref-search-bar {
+	.search-form {
 		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		margin-top: 1rem;
-		margin-bottom: 1.25rem;
+		align-items: flex-start;
+		gap: var(--space-3);
+		margin-block: var(--space-4);
 	}
 
-	.ref-input {
-		flex: 1 1 auto;
+	.search-form :global(.search-form__field) {
+		flex: 1;
 		min-width: 0;
-		padding: 0.625rem 0.75rem;
-		font-family: var(--font-body);
-		font-size: 1rem;
-		color: var(--alt-charcoal);
-		background: var(--surface-bg);
-		border: 1px solid var(--surface-border);
-		border-radius: 0;
-		outline: none;
-		transition: border-color 0.15s;
-	}
-
-	.ref-input:focus {
-		border-color: var(--alt-charcoal);
-	}
-
-	.ref-input::placeholder {
-		color: var(--alt-ash);
-	}
-
-	.ref-search-btn {
-		flex-shrink: 0;
-		white-space: nowrap;
-		min-height: 44px;
-		padding: 0 1.25rem;
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.ref-search-btn:hover {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	.ref-clear-btn {
-		flex-shrink: 0;
-		white-space: nowrap;
-		padding: 0 0.75rem;
-		min-height: 44px;
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-		background: transparent;
-		border: 1px solid var(--surface-border);
-		cursor: pointer;
-		transition: border-color 0.15s, color 0.15s;
-	}
-
-	.ref-clear-btn:hover {
-		border-color: var(--alt-charcoal);
-		color: var(--alt-charcoal);
-	}
-
-	@media (max-width: 380px) {
-		.ref-search-bar {
-			flex-wrap: wrap;
-		}
-		.ref-input {
-			flex: 1 1 100%;
-		}
-		.ref-search-btn,
-		.ref-clear-btn {
-			flex: 1 1 0;
-		}
-	}
-
-	.ref-degraded-banner {
-		padding: 0.5rem 0.75rem;
-		border-left: 3px solid var(--alt-terracotta);
-		font-family: var(--font-body);
-		font-size: 0.8rem;
-		color: var(--alt-terracotta);
-		margin-bottom: 1rem;
-	}
-
-	.ref-content {
-		display: flex;
-		flex-direction: column;
-		gap: 2rem;
-		padding-bottom: 2rem;
-	}
-
-	.ref-empty {
-		padding: 3rem 0;
-		text-align: center;
-	}
-
-	.ref-empty-title {
-		font-family: var(--font-display);
-		font-size: 1.1rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
-	.ref-empty-subtitle {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-ash);
-		font-style: italic;
-		margin: 0.3rem 0 0;
-	}
-
-	.error-stripe {
-		padding: 0.75rem 1rem;
-		border-left: 3px solid var(--alt-terracotta);
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-terracotta);
-		margin-bottom: 1rem;
-	}
-
-	.error-stripe-title {
-		font-weight: 600;
-		margin: 0 0 0.25rem;
-	}
-
-	.error-stripe p {
-		margin: 0;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.ref-page {
-			opacity: 1;
-			transform: none;
-			transition: none;
-		}
 	}
 </style>

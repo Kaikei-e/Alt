@@ -162,4 +162,32 @@ describe("TakeawayEntry", () => {
 		) as HTMLElement;
 		expect(source.textContent?.match(/example\.com/g)).toHaveLength(1);
 	});
+
+	it("puts the resolution note between the excerpt and the source", async () => {
+		const { container } = await render(TakeawayEntry, {
+			props: {
+				stance: AnnotationStance.QUESTION,
+				note: "Which table does a read see?",
+				excerpt: "Rename swaps the table.",
+				resolution: "新しい表を見る。",
+				title: "Three steps",
+			},
+		});
+		const resolution = container.querySelector(
+			'[data-testid="takeaway-resolution"]',
+		);
+		expect(resolution?.getAttribute("lang")).toBe("ja");
+		expect(
+			isBefore(
+				container.querySelector('[data-testid="takeaway-excerpt"]'),
+				resolution,
+			),
+		).toBe(true);
+		expect(
+			isBefore(
+				resolution,
+				container.querySelector('[data-testid="takeaway-source"]'),
+			),
+		).toBe(true);
+	});
 });

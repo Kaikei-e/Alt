@@ -18,7 +18,7 @@ test.describe("Reader controls on a narrow screen", () => {
 		await mobileViewedPage.goto();
 
 		const button = mobileViewedPage.feedList.getByRole("button", {
-			name: "Show details for Read Article",
+			name: "Open Read Article",
 		});
 		await expect(button).toBeVisible();
 		const overflow = await button.evaluate((el) => {

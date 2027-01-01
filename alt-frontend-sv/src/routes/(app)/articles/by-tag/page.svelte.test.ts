@@ -53,6 +53,7 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 }));
 
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -102,47 +103,50 @@ describe("/articles/by-tag page", () => {
 		expect(fetchArticlesByTagMock).not.toHaveBeenCalled();
 	});
 
-	it("rejects unsafe javascript: and data: URLs in mobile article links", async () => {
+	it("heads the list with the tag, a way back and a count", async () => {
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "AI" }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("link", { name: "Tag Trail" }))
+			.toHaveAttribute("href", "/feeds/tag-trail");
+		await expect.element(page.getByText("2 articles")).toBeVisible();
+		await expect.element(page.getByText("TechBlog")).toBeVisible();
+	});
+
+	it("rules off the list under the tag, and names where a tag comes from", async () => {
+		await render(Page);
+
+		await expect.element(page.getByTestId("article-list")).toBeVisible();
+		const list = document.querySelector('[data-testid="article-list"]');
+		expect(getComputedStyle(list as Element).borderTopStyle).toBe("solid");
+
+		pageState.url = new URL("http://localhost/articles/by-tag");
+		await render(Page);
+		await expect
+			.element(page.getByText("Pick a tag in Search to see its articles."))
+			.toBeInTheDocument();
+	});
+
+	it("never hands an unsafe address to a link or to the reader", async () => {
 		fetchArticlesByTagMock.mockResolvedValueOnce({
 			articles: [
-				{
-					id: "art-unsafe-js",
-					title: "Malicious JS Link",
-					link: "javascript:alert(1)",
-					publishedAt: "2026-04-01T12:00:00Z",
-					feedTitle: "Untrusted Feed",
-				},
-				{
-					id: "art-unsafe-data",
-					title: "Malicious Data Link",
-					link: "data:text/html,<script>alert(1)</script>",
-					publishedAt: "2026-04-01T12:00:00Z",
-					feedTitle: "Untrusted Feed",
-				},
-				{
-					id: "art-safe",
-					title: "Safe HTTPS Link",
-					link: "https://example.com/safe",
-					publishedAt: "2026-04-01T12:00:00Z",
-					feedTitle: "Trusted Feed",
-				},
+				{ ...ARTICLES[0], id: "js", link: "javascript:alert(1)" },
+				{ ...ARTICLES[1], id: "data", link: "data:text/html,x" },
 			],
 			nextCursor: null,
 			hasMore: false,
 		});
-
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		const { container } = await render(Page);
-		await settle(300);
+
+		await page.getByTestId("tag-article-js").click();
 
 		expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
 		expect(container.querySelector('a[href^="data:"]')).toBeNull();
-
-		const safeLink = container.querySelector(
-			'a[href="https://example.com/safe"]',
-		);
-		expect(safeLink).not.toBeNull();
-		expect(safeLink?.textContent?.trim()).toBe("Safe HTTPS Link");
+		const items = vi.mocked(openReaderOverlay).mock.calls[0]?.[0].items;
+		expect(items?.map((item) => item.url)).toEqual(["", ""]);
 	});
 
 	it("preserves loaded articles without re-fetching across 820x1180 <-> 1180x820 viewport rotation", async () => {
@@ -181,10 +185,9 @@ describe("/articles/by-tag page", () => {
 		expect(fetchArticlesByTagMock).toHaveBeenCalledTimes(1);
 	});
 
-	it("opens the unified reader overlay on desktop article click without rendering ArticleDetailPanel", async () => {
-		await page.viewport(1280, 800);
+	it("opens the reader over the list when a row is pressed", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
-		await settle(350);
 
 		await page.getByTestId("tag-article-art-2").click();
 
@@ -194,27 +197,20 @@ describe("/articles/by-tag page", () => {
 		expect(ctx?.currentIndex).toBe(1);
 		expect(ctx?.items).toHaveLength(ARTICLES.length);
 		expect(ctx?.items?.[1]?.url).toBe(assertDefined(ARTICLES[1]).link);
-		expect(
-			document.querySelector('[data-testid="article-detail-panel"]'),
-		).toBeNull();
 	});
 
-	it("opens the unified reader overlay on mobile Details click", async () => {
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+	it("keeps the focus in the list when the last page takes Load more away", async () => {
+		fetchArticlesByTagMock
+			.mockReset()
+			.mockResolvedValueOnce(answer("First page", "cursor-2"))
+			.mockResolvedValueOnce(answer("Second page"));
 		await render(Page);
-		await settle(350);
 
-		await page
-			.getByRole("button", {
-				name: `Show details for ${assertDefined(ARTICLES[0]).title}`,
-			})
-			.click();
+		await page.getByRole("button", { name: "Load more" }).click();
 
-		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
-		const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
-		expect(ctx?.surface).toBe(ReadingSurface.OTHER);
-		expect(ctx?.currentIndex).toBe(0);
-		expect(ctx?.items).toHaveLength(ARTICLES.length);
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toContain("Second page");
 	});
 
 	const answer = (title: string, nextCursor: string | null = null) => ({
@@ -260,8 +256,8 @@ describe("/articles/by-tag page", () => {
 			await render(Page);
 
 			await expect
-				.element(page.getByText("The line dropped", { exact: true }))
-				.toBeVisible();
+				.element(page.getByRole("alert"))
+				.toMatchTextContent(/Could not load articles\.\s*The line dropped/);
 			await page.getByRole("button", { name: "Retry" }).click();
 			await expect.element(page.getByText("First page")).toBeVisible();
 		});

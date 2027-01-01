@@ -21,15 +21,13 @@ export class MobileFeedsPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageTitle = page.getByRole("heading", { name: /feeds/i }).first();
+		this.pageTitle = page.getByRole("heading", { name: "Library" }).first();
 		this.feedList = page.locator(
 			"[data-testid='virtual-feed-list'], [data-testid='feeds-scroll-container']",
 		);
-		this.loadingSpinner = page
-			.locator(".loading-pulse, .animate-spin, .skeleton-line")
-			.first();
-		this.emptyState = page.getByText(/no feeds yet/i);
-		this.errorMessage = page.getByText(/error loading feeds/i);
+		this.loadingSpinner = page.locator(".a-wait").first();
+		this.emptyState = page.getByRole("region", { name: /empty feed state/i });
+		this.errorMessage = page.getByRole("alert");
 		this.pullToRefresh = page.getByTestId("pull-to-refresh");
 
 		this.bottomNav = page.locator("nav").last();

@@ -39,13 +39,13 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 		const unopenedRow = rows.nth(0);
 		await expect(unopenedRow).toContainText("Compiler Toolchains");
 		await expect(unopenedRow).toContainText("3 articles · updated");
-		await expect(unopenedRow).toContainText("· new");
+		await expect(unopenedRow).toContainText("· New");
 
 		const openedRow = rows.nth(1);
 		await expect(openedRow).toContainText("Storage Engines");
 		await expect(openedRow).toContainText("2 articles · updated");
-		await expect(openedRow).not.toContainText("· new");
-		await expect(openedRow).not.toContainText("updated since you read it");
+		await expect(openedRow).not.toContainText("· New");
+		await expect(openedRow).not.toContainText("Updated since you read it");
 
 		// Open the unopened theme and confirm RecordThemeOpened fires
 		const recordPromise = page.waitForResponse(
@@ -126,7 +126,7 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 
 		const updatedFirstRow = page.getByTestId("theme-row").nth(0);
 		await expect(updatedFirstRow).toContainText("Compiler Toolchains");
-		await expect(updatedFirstRow).not.toContainText("· new");
+		await expect(updatedFirstRow).not.toContainText("· New");
 	});
 
 	test("has no horizontal overflow at 360px and tap targets are at least 44px", async ({

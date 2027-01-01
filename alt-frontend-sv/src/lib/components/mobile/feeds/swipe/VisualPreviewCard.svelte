@@ -1,12 +1,11 @@
 <script lang="ts">
-import { SquareArrowOutUpRight } from "@lucide/svelte";
 import { onDestroy } from "svelte";
 import { Spring } from "svelte/motion";
 import { type SwipeDirection, swipe } from "#lib/actions/swipe.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { createFling, slidBy } from "#lib/transitions/fling.js";
+import { formatDate, langOf } from "#lib/ui/format.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
-import { formatCompactDate } from "#lib/utils/feed.js";
 import {
 	type OgImageOutcome,
 	ogImageResolver,
@@ -83,9 +82,7 @@ const dragLabel = $derived.by(() => {
 const cardStyle = $derived(slidBy(x.current));
 
 const hasDescription = $derived(Boolean(feed.description));
-const publishedLabel = $derived(
-	formatCompactDate(feed.created_at || feed.published),
-);
+const publishedLabel = $derived(formatDate(feed.created_at || feed.published));
 
 $effect(() => {
 	if (!swipeElement) return;
@@ -164,7 +161,7 @@ function handleCardClick(event: MouseEvent) {
   <div class="card-inner">
     {#if dragLabel}
       <div
-        class="drag-label"
+        class="drag-label t-micro"
         class:drag-label--pass={dragDirection === "left"}
         class:drag-label--queue={dragDirection === "right"}
         data-testid="swipe-direction-label"
@@ -176,7 +173,7 @@ function handleCardClick(event: MouseEvent) {
     <div class="thumbnail-area" bind:this={thumbnailArea}>
       {#if image.state === "absent"}
         <div class="thumbnail-fallback" data-testid="thumbnail-fallback">
-          <span class="thumbnail-fallback-text">No preview</span>
+          <span class="t-micro slate">No preview</span>
         </div>
       {:else if image.state === "loaded" && image.src}
         <img
@@ -189,50 +186,30 @@ function handleCardClick(event: MouseEvent) {
           class="thumbnail-img"
         />
       {:else}
-        <div class="thumbnail-shimmer" data-testid="thumbnail-shimmer"></div>
+        <div class="thumbnail-pending" data-testid="thumbnail-pending"></div>
       {/if}
-      <div class="thumbnail-overlay"></div>
     </div>
 
-    <div class="content-area">
-      <div class="card-header-compact">
-        <div class="flex items-center gap-2">
-          <a
-            href={feed.link}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open article"
-            class="card-title-link"
-          >
-            <div class="flex-shrink-0">
-              <SquareArrowOutUpRight
-                class="title-icon"
-                size={16}
-              />
-            </div>
-            <h2 class="card-title">
-              {feed.title}
-            </h2>
-          </a>
+    <div
+      style="touch-action: pan-y; overflow-x: hidden;"
+      class="scroll-area"
+      data-testid="unified-scroll-area"
+    >
+      {#if publishedLabel}
+        <p class="t-meta slate card-dateline">{publishedLabel}</p>
+      {/if}
+      <h2 class="t-title card-title" lang={langOf(feed.title)}>{feed.title}</h2>
+      {#if hasDescription}
+        <div class="t-body summary-prose" lang={langOf(feed.description)}>
+          {feed.description}
         </div>
-        {#if publishedLabel}
-          <p class="card-dateline">{publishedLabel}</p>
-        {/if}
-      </div>
-
-      <div
-        style="touch-action: pan-y; overflow-x: hidden;"
-        class="scroll-area"
-        data-testid="unified-scroll-area"
-      >
-        {#if hasDescription}
-          <div class="content-block">
-            <div class="summary-prose summary-prose--clamp">
-              {feed.description}
-            </div>
-          </div>
-        {/if}
-      </div>
+      {/if}
+      <a
+        class="a-btn a-btn--quiet"
+        href={feed.link}
+        target="_blank"
+        rel="noopener noreferrer"
+      >Open original</a>
     </div>
   </div>
 </div>
@@ -242,9 +219,9 @@ function handleCardClick(event: MouseEvent) {
     position: absolute;
     width: 100%;
     height: 100%;
-    max-width: calc(100% - 1rem);
+    max-width: calc(100% - 2 * var(--space-5));
     background: var(--surface-bg);
-    border: 1px solid var(--surface-border);
+    border: var(--rule-row) solid var(--alt-charcoal);
     user-select: none;
     overflow: hidden;
     cursor: pointer;
@@ -259,36 +236,31 @@ function handleCardClick(event: MouseEvent) {
 
   .drag-label {
     position: absolute;
-    top: 0.75rem;
+    top: var(--space-3);
     z-index: 4;
-    padding: 0.25rem 0.65rem;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    padding: var(--space-1) var(--space-3);
     background: var(--surface-bg);
-    border: 1.5px solid var(--alt-charcoal);
+    border: var(--rule-control) solid var(--alt-charcoal);
     pointer-events: none;
   }
 
   .drag-label--pass {
-    right: 0.75rem;
+    right: var(--space-3);
     color: var(--alt-charcoal);
-    border-color: var(--alt-charcoal);
   }
 
   .drag-label--queue {
-    left: 0.75rem;
+    left: var(--space-3);
     color: var(--alt-primary);
     border-color: var(--alt-primary);
   }
 
   .thumbnail-area {
     position: relative;
-    width: 100%;
-    height: 38%;
-    min-height: 150px;
+    flex: 0 1 272px;
+    max-height: 45%;
     overflow: hidden;
+    background: var(--surface-2);
   }
 
   .thumbnail-img {
@@ -297,14 +269,7 @@ function handleCardClick(event: MouseEvent) {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    animation: thumbnail-reveal 0.3s ease-out;
-  }
-
-  .thumbnail-shimmer {
-    position: absolute;
-    inset: 0;
-    background: var(--surface-2);
-    animation: shimmer-pulse 1.5s ease-in-out 3;
+    animation: thumbnail-reveal 200ms ease-out;
   }
 
   @keyframes thumbnail-reveal {
@@ -316,136 +281,55 @@ function handleCardClick(event: MouseEvent) {
   .thumbnail-fallback {
     position: absolute;
     inset: 0;
-    background: var(--surface-2);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .thumbnail-fallback-text {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    color: var(--alt-ash);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  .thumbnail-overlay {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(to top, var(--surface-bg) 0%, transparent 50%);
-  }
-
-  .content-area {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    padding: 0 0.75rem 0.75rem;
-    margin-top: -1rem;
-    position: relative;
-    z-index: 1;
-  }
-
-  .card-header-compact {
-    margin-bottom: 0.5rem;
-  }
-
-  .card-title-link {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.4rem;
-    text-decoration: none;
-    min-width: 0;
-  }
-
-  .card-title-link :global(.title-icon) {
-    color: var(--alt-primary);
-    flex-shrink: 0;
-    margin-top: 0.15rem;
-  }
-
-  .card-title {
-    font-family: var(--font-display);
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--alt-primary);
-    line-height: 1.3;
-    margin: 0;
-    word-break: break-word;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .card-title-link:hover .card-title {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
-  .card-dateline {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    color: var(--alt-ash);
-    margin: 0.25rem 0 0;
-  }
-
   .scroll-area {
-    flex: 1;
+    flex: 1 1 0;
+    min-height: 40%;
+    padding: var(--space-4) var(--space-4) var(--space-5);
     overflow-y: auto;
-    overflow-x: hidden;
-    background: transparent;
-    scroll-behavior: smooth;
     overscroll-behavior: contain;
-    user-select: none;
   }
 
-  .scroll-area::-webkit-scrollbar { width: 3px; }
-  .scroll-area::-webkit-scrollbar-track { background: transparent; }
-  .scroll-area::-webkit-scrollbar-thumb { background: var(--surface-border); }
+  .scroll-area > * + * {
+    margin-top: var(--space-2);
+  }
 
   .scroll-area,
   .scroll-area :global(*) {
     -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
     user-select: none;
   }
 
-  .content-block {
-    margin-bottom: 0.75rem;
-  }
-
+  .card-title,
   .summary-prose {
-    font-family: var(--font-body);
-    font-size: 0.85rem;
-    line-height: 1.6;
-    color: var(--alt-charcoal);
-    word-break: break-word;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
     overflow-wrap: anywhere;
   }
 
-  .summary-prose--clamp {
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .card-title {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
   }
 
-  @keyframes shimmer-pulse {
-    0%, 100% { opacity: 0.5; }
-    50% { opacity: 1; }
+  .summary-prose {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+
+  /* A phone on its side: the words need the height more than the picture does. */
+  @media (height < 500px) {
+    .thumbnail-area {
+      max-height: 30%;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .thumbnail-shimmer {
-      animation: none;
-      opacity: 0.7;
-    }
     .thumbnail-img {
       animation: none;
     }

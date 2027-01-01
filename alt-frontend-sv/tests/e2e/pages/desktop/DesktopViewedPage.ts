@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import { BasePage } from "../BasePage";
 
 /**
- * Page Object for Desktop Viewed/Morgue Desk page (/feeds/viewed)
+ * Page Object for the Viewed page (/feeds/viewed)
  */
 export class DesktopViewedPage extends BasePage {
 	readonly pageContainer: Locator;
@@ -25,15 +25,13 @@ export class DesktopViewedPage extends BasePage {
 
 		this.pageContainer = page.locator('[data-role="morgue-desk-page"]');
 		this.pageTitle = this.pageContainer
-			.getByRole("heading", { name: /the morgue desk/i })
+			.getByRole("heading", { name: "Viewed" })
 			.first();
-		this.feedGrid = this.pageContainer.locator(".grid");
-		this.loadingIndicator = this.pageContainer
-			.locator(".loading-pulse")
-			.first();
-		this.emptyState = page.getByText(/nothing filed yet/i);
+		this.feedGrid = this.pageContainer.getByTestId("viewed-list");
+		this.loadingIndicator = this.pageContainer.locator(".a-wait").first();
+		this.emptyState = page.getByText(/nothing viewed yet/i);
 		this.errorMessage = page.getByText(/error/i).first();
-		this.noMoreFeeds = page.getByText(/end of wire/i);
+		this.noMoreFeeds = page.getByText("No more articles");
 
 		this.feedDetailModal = page.getByTestId("reader-overlay");
 		this.modalCloseButton = this.feedDetailModal.getByTestId(

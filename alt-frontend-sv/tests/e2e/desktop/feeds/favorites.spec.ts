@@ -1,7 +1,7 @@
 import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillJson } from "../../utils/mockHelpers";
 
-test.describe("Desktop Clippings File (Favorites)", () => {
+test.describe("Desktop Favorites", () => {
 	test("renders page title", async ({ page, desktopFavoritesPage }) => {
 		await page.route(
 			"**/api/v2/alt.feeds.v2.FeedService/GetFavoriteFeeds",

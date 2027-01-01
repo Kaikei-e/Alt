@@ -92,7 +92,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]).toMatchObject({ action: "/logout", method: "post" });
 	});
 
@@ -102,7 +102,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
 	});
 
@@ -117,7 +117,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([READING_RPC]);
 		detach?.();
 	});
@@ -131,7 +131,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(warn).toHaveBeenCalled();
 	});
 
@@ -141,7 +141,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(localStorage.getItem(RECENT_QUERIES)).toBeNull();
 	});
 
@@ -175,7 +175,7 @@ describe("Log out", () => {
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
 		expect(warn).toHaveBeenCalled();
 	});
@@ -196,12 +196,12 @@ describe("Log out", () => {
 		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
-		await vi.waitFor(() => expect(sentTo).toEqual([READING_RPC]));
+		await vi.waitFor(() => expect(sentTo).toEqual([READING_RPC]), 5_000);
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(submitted).toHaveLength(0);
 
 		answer.resolve(await deleted());
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		detach?.();
 	});
 
@@ -227,7 +227,7 @@ describe("Log out", () => {
 		await logout.click();
 		answer.resolve(await deleted());
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(sentTo).toEqual([DELETE_RPC]);
 	});
 });

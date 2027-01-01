@@ -63,16 +63,19 @@ describe("themes-format", () => {
 	});
 
 	it("builds list meta line and status label for new, updated, and up-to-date themes", () => {
-		const date = new Date("2026-11-18T10:00:00.000Z");
-		const compact = formatCompactDate(date);
+		const now = new Date(2027, 0, 5);
+		const date = new Date(2027, 0, 4);
 
-		expect(formatThemeListMeta(3, date)).toBe(
-			`3 articles · updated ${compact}`,
+		expect(formatThemeListMeta(3, date, now)).toBe(
+			"3 articles · updated Jan 4",
 		);
-		expect(formatThemeListMeta(1, null)).toBe("1 article");
+		expect(formatThemeListMeta(3, new Date(2026, 11, 28), now)).toBe(
+			"3 articles · updated Dec 28, 2026",
+		);
+		expect(formatThemeListMeta(1, null, now)).toBe("1 article");
 
-		expect(formatThemeStatusLabel(0, 2)).toBe("new");
-		expect(formatThemeStatusLabel(1, 2)).toBe("updated since you read it");
+		expect(formatThemeStatusLabel(0, 2)).toBe("New");
+		expect(formatThemeStatusLabel(1, 2)).toBe("Updated since you read it");
 		expect(formatThemeStatusLabel(2, 2)).toBeNull();
 		expect(formatThemeStatusLabel(3, 2)).toBeNull();
 	});

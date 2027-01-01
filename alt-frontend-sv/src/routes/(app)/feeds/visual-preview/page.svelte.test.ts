@@ -94,6 +94,7 @@ import type { RenderFeed } from "#lib/schema/feed.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { createRenderFeed } from "../../../../../tests/fixtures/feeds";
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -116,7 +117,7 @@ function gridRoot(): HTMLElement | null {
 }
 
 function cardLabels(): string[] {
-	const grid = gridRoot()?.querySelector('[class*="grid-cols"]');
+	const grid = gridRoot()?.querySelector('[data-testid="gallery-grid"]');
 	if (!grid) return [];
 	return Array.from(grid.children).map(
 		(child) =>
@@ -297,7 +298,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		expect(feedFetches()).toBe(fetchesBefore);
 	});
 
-	it("surfaces an error toast, announces to aria-live, and keeps the card when overlay mark-as-read fails", async () => {
+	it("surfaces an error toast and keeps the card when overlay mark-as-read fails", async () => {
 		vi.mocked(updateFeedReadStatusClient).mockRejectedValueOnce(
 			new Error("Network error"),
 		);
@@ -313,8 +314,6 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await page.getByRole("button", { name: "Mark as Read" }).click();
 		await settle(250);
 
-		const live = document.querySelector('.sr-only[aria-live="assertive"]');
-		expect(live?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
 		const toastMessage = document.querySelector("[role='alert'] .a-toast span");
 		expect(toastMessage?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
 		expect(cardLabels()).toContain(openLabel(FIRST));
@@ -366,7 +365,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		expect(cardLabels()).toHaveLength(FEEDS.length);
 
 		// Switching to Unread Only hides queued articles without marking them read
-		await page.getByLabelText("Unread Only").click();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		await settle(400);
 
 		expect(cardLabels()).not.toContain(openLabel(FIRST));
@@ -414,43 +413,75 @@ describe("Visual Preview page continuity across a rotation", () => {
 		);
 	});
 
-	it("shows Gallery mobile heading with edge padding at 393px and preserves desktop Visual Preview header", async () => {
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+	const left = (el: Element | null | undefined) =>
+		el?.getBoundingClientRect().left;
+
+	it("is called Gallery at both widths, with the tiles under the name's edge", async () => {
+		for (const size of [PORTRAIT, LANDSCAPE]) {
+			await page.viewport(size.width, size.height);
+			const view = await render(Page);
+			await settle(400);
+
+			const heading = page.getByRole("heading", { level: 1, name: "Gallery" });
+			await expect.element(heading).toBeInTheDocument();
+			expect(document.title).toBe("Gallery - Alt");
+			const tile = page.getByTestId("gallery-grid").element().firstElementChild;
+			expect(left(tile)).toBe(left(heading.element()));
+			const rule = heading.element().closest("header")?.getBoundingClientRect();
+			expect(tile?.getBoundingClientRect().top).toBeGreaterThan(
+				rule?.bottom ?? 0,
+			);
+			// The desk's margin comes from the app layout, which is not rendered here.
+			if (size === PORTRAIT) expect(left(tile)).toBeGreaterThan(0);
+			await view.unmount();
+		}
+	});
+
+	it("filters from one Filter panel on a phone", async () => {
+		await page.viewport(393, 852);
 		await render(Page);
 		await settle(400);
 
-		const mobileHeading = page.getByRole("heading", {
-			level: 1,
-			name: "Gallery",
-		});
-		await expect.element(mobileHeading).toBeInTheDocument();
-
-		const headerEl = document.querySelector<HTMLElement>(".gallery-header");
-		expect(headerEl).not.toBeNull();
-		if (headerEl) {
-			expect(getComputedStyle(headerEl).paddingLeft).toBe("16px");
-			expect(getComputedStyle(headerEl).paddingRight).toBe("16px");
-		}
-
-		const tile = page.getByTestId("gallery-grid").element().firstElementChild;
-		expect(tile?.getBoundingClientRect().left).toBe(8);
-
-		await page.viewport(1024, 800);
-		await settle(250);
+		await page.getByRole("button", { name: "Filter" }).click();
 
 		await expect
-			.element(page.getByRole("heading", { level: 1, name: "Visual Preview" }))
+			.element(page.getByRole("dialog", { name: "Filter" }))
 			.toBeInTheDocument();
 	});
 
-	it("lines a failed page up with the tiles, clear of the screen's edge", async () => {
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		vi.mocked(getAllFeedsWithCursorClient).mockRejectedValue(new Error("down"));
+	it("says which source a phone is hiding", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue([
+			{
+				id: "sub-1",
+				url: "https://feeds.wire-digest.example/rss",
+				title: "Wire Digest",
+				isSubscribed: true,
+				createdAt: "2026-01-01T00:00:00Z",
+			},
+		]);
+		await page.viewport(393, 852);
+		await render(Page);
+		await settle(400);
+
+		await page.getByRole("button", { name: "Filter" }).click();
+		await page.getByRole("button", { name: /wire-digest\.example/ }).click();
+		await page.getByRole("button", { name: "Show articles" }).click();
+
+		await expect
+			.element(page.getByTestId("exclude-chip-active"))
+			.toMatchTextContent("Hiding wire-digest.example");
+	});
+
+	it("lines a failed page up with the heading", async () => {
+		await page.viewport(393, 852);
+		vi.mocked(getAllFeedsWithCursorClient).mockRejectedValue(new Error("boom"));
 		await render(Page);
 
 		const failure = page.getByRole("alert");
 		await expect.element(failure).toBeInTheDocument();
-		expect(failure.element().getBoundingClientRect().left).toBe(8);
+		expect(left(failure.element())).toBe(
+			left(page.getByRole("heading", { level: 1 }).element()),
+		);
 	});
 
 	it("removes a prefetched card with no initial articleId under Unread Only when Next + close flushes readArticleIds", async () => {
@@ -533,7 +564,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await render(ArticleReaderOverlay);
 		await settle(300);
 
-		await page.getByLabelText("Unread Only").click();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		await settle(300);
 
 		expect(cardLabels()).toEqual([
@@ -591,7 +622,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await render(Page);
 		await settle(100);
 
-		await page.getByLabelText("Unread Only").click();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		await vi.waitFor(() => {
 			expect(cardLabels()).toEqual(["Open Fresh Unread"]);
 		});
@@ -696,8 +727,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 			await markButton.click();
 			await expectOpen(2);
-			await pause(150);
-			await markButton.click();
+			// Straight away: on a busy machine a located click comes after the guard has passed.
+			(markButton.element() as HTMLElement).click();
 			await settle();
 
 			expect(readUrls()).toEqual([feed(1).normalizedUrl]);

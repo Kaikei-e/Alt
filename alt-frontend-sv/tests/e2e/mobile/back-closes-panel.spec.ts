@@ -58,14 +58,14 @@ const PANELS: Panel[] = [
 		name: "the Swipe filter",
 		route: "feeds/swipe/visual-preview",
 		open: (page) => page.getByTestId("swipe-filter-trigger").click(),
-		panel: (page) => page.getByRole("dialog", { name: "Filter & Sort" }),
-		close: (page) => page.getByLabel("Close dialog").click(),
+		panel: (page) => page.getByRole("dialog", { name: "Filter" }),
+		close: (page) => page.getByRole("button", { name: "Close" }).click(),
 	},
 	{
 		name: "the Feeds source filter",
 		route: "feeds",
-		open: (page) => page.getByTestId("exclude-chip-inactive").click(),
-		panel: (page) => page.getByRole("dialog", { name: "Exclude a Source" }),
+		open: (page) => page.getByTestId("feed-filter-open").click(),
+		panel: (page) => page.getByRole("dialog", { name: "Filter" }),
 		close: (page) => page.keyboard.press("Escape"),
 	},
 	{
@@ -346,7 +346,7 @@ test.describe("back with a panel open", () => {
 		await expect(form.panel(page)).toBeVisible();
 		await page.getByRole("button", { name: "Back to feeds list" }).click();
 		await expect(page).toHaveURL(/\/feeds$/);
-		await expect(page.getByTestId("exclude-chip-inactive")).toBeVisible();
+		await expect(page.getByTestId("feed-filter-open")).toBeVisible();
 
 		await page.goBack();
 		await expect(page).toHaveURL(/\/settings\/feeds$/);

@@ -1,5 +1,6 @@
 import type { ThemeSourceItem } from "#lib/connect/reading.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
+import { formatDate } from "#lib/ui/format.js";
 
 export interface ThemeSourceMarker {
 	number: number;
@@ -47,19 +48,20 @@ export function formatArticleCount(count: number): string {
 export function formatThemeListMeta(
 	articleCount: number,
 	updatedAt: Date | null | undefined,
+	now = new Date(),
 ): string {
 	const countPart = formatArticleCount(articleCount);
-	const datePart = formatCompactDate(updatedAt);
+	const datePart = formatDate(updatedAt, now);
 	return datePart ? `${countPart} · updated ${datePart}` : countPart;
 }
 
 export function formatThemeStatusLabel(
 	lastOpenedVersion: number,
 	latestVersion: number,
-): "new" | "updated since you read it" | null {
-	if (lastOpenedVersion === 0) return "new";
+): "New" | "Updated since you read it" | null {
+	if (lastOpenedVersion === 0) return "New";
 	if (lastOpenedVersion > 0 && lastOpenedVersion < latestVersion) {
-		return "updated since you read it";
+		return "Updated since you read it";
 	}
 	return null;
 }

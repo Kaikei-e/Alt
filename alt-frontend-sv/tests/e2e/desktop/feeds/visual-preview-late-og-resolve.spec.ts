@@ -82,7 +82,11 @@ async function recordImageStates(page: import("@playwright/test").Page) {
 		const seen = new Set<string>();
 		(window as unknown as { __imageStates: Set<string> }).__imageStates = seen;
 		const scan = () => {
-			for (const testid of ["image-fallback", "image-loading", "card-image"]) {
+			for (const testid of [
+				"tile-image-fallback",
+				"tile-image-loading",
+				"tile-image",
+			]) {
 				if (document.querySelector(`[data-testid="${testid}"]`)) {
 					seen.add(testid);
 				}
@@ -105,7 +109,7 @@ function seenStates(page: import("@playwright/test").Page): Promise<string[]> {
 	]);
 }
 
-test.describe("Visual Preview — a resolution that lands late", () => {
+test.describe("Gallery — a resolution that lands late", () => {
 	test("re-asks after a failure to reach the server and fills the card in", async ({
 		page,
 	}) => {
@@ -142,7 +146,7 @@ test.describe("Visual Preview — a resolution that lands late", () => {
 
 		// The picture arrives on the second ask, in the page the reader is
 		// already looking at.
-		await expect(card.locator('[data-testid="card-image"]')).toBeVisible({
+		await expect(card.locator('[data-testid="tile-image"]')).toBeVisible({
 			timeout: 20000,
 		});
 		expect(calls).toBeGreaterThanOrEqual(2);
@@ -150,7 +154,7 @@ test.describe("Visual Preview — a resolution that lands late", () => {
 		// And it was never preceded by "no preview". A card that says the
 		// article has no picture and then shows one has told the reader
 		// something untrue.
-		expect(await seenStates(page)).not.toContain("image-fallback");
+		expect(await seenStates(page)).not.toContain("tile-image-fallback");
 	});
 
 	test("gives up on an unreachable server rather than shimmering forever", async ({
@@ -177,7 +181,9 @@ test.describe("Visual Preview — a resolution that lands late", () => {
 		const card = feedsPage.getFeedCardByTitle("AI Trends");
 		await expect(card).toBeVisible({ timeout: 15000 });
 
-		await expect(card.locator('[data-testid="image-fallback"]')).toBeVisible({
+		await expect(
+			card.locator('[data-testid="tile-image-fallback"]'),
+		).toBeVisible({
 			timeout: 25000,
 		});
 

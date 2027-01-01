@@ -185,12 +185,12 @@ test.describe("Read today mobile flow", () => {
 		await expect(
 			card.getByRole("heading", { name: "Svelte 5 Tips" }),
 		).toBeVisible();
-		await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+		await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
 		await page.getByTestId("dispatch-undo").click();
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
-		await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 0");
+		await expect(page.getByTestId("dispatch-counter")).toHaveCount(0);
 		expect(passedLinks).toHaveLength(0);
 
 		// Right swipe then UNDO cancels queue
@@ -266,7 +266,7 @@ test.describe("Read today mobile flow", () => {
 			await expect(card).toBeVisible();
 			await swipeCard(page, "right");
 			await expect(page.getByTestId("dispatch-counter")).toHaveText(
-				`№ ${i + 1}`,
+				`${i + 1} swiped`,
 			);
 		}
 
@@ -318,7 +318,7 @@ test.describe("Read today mobile flow", () => {
 		await expect(
 			card.getByRole("heading", { name: "Svelte 5 Tips" }),
 		).toBeVisible();
-		await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+		await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
 
 		// The buttons drop the second half of a double press for half a second.
 		await expect(async () => {

@@ -179,19 +179,16 @@ test.describe("feeds — rotation continuity", () => {
 					(el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
 				);
 
-		// One class string serves both viewports now — `grid-cols-2 gap-2
-		// md:gap-5 lg:grid-cols-3 xl:grid-cols-4`. Read the resolved track list
-		// rather than the class name: a utility that silently stops applying is
-		// exactly what collapsing two class strings into one could break.
+		// The resolved track list rather than a class name, which can stay while the rule stops applying.
 		expect(await columnsAt()).toBe(2);
 
 		await page.setViewportSize({ width: 1280, height: 800 });
 		expect(await columnsAt()).toBe(4);
 
 		await page.setViewportSize({ width: 1024, height: 800 });
-		expect(await columnsAt()).toBe(3);
+		expect(await columnsAt()).toBe(4);
 
-		await page.setViewportSize(LANDSCAPE);
-		expect(await columnsAt()).toBe(3);
+		await page.setViewportSize({ width: 1023, height: 800 });
+		expect(await columnsAt()).toBe(2);
 	});
 });
