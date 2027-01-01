@@ -110,10 +110,13 @@ const hiddenDomain = $derived.by(() => {
 });
 
 function showUnread(unreadOnly: boolean) {
+	// What was kept through a reload belongs to the list being left.
+	kept = undefined;
 	filters = { ...filters, unreadOnly };
 }
 
 function hideSources(excludedFeedLinkIds: string[]) {
+	kept = undefined;
 	filters = { ...filters, excludedFeedLinkIds };
 }
 
@@ -159,15 +162,17 @@ $effect(() => {
 	return unsubscribe;
 });
 
-function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
-	const visibleFeeds = feedGridApi?.getVisibleFeeds() ?? [feed];
-	const resolvedIndex = visibleFeeds.findIndex(
+function handleSelectFeed(feed: RenderFeed) {
+	const visibleFeeds = feedGridApi?.getVisibleFeeds() ?? [];
+	const index = visibleFeeds.findIndex(
 		(f) => f.normalizedUrl === feed.normalizedUrl,
 	);
+	// A list being reloaded no longer holds it: open it alone, not whatever is first.
+	const shown = index >= 0 ? visibleFeeds : [feed];
 	openReaderOverlay({
 		surface: ReadingSurface.OTHER,
-		items: visibleFeeds.map(renderFeedToReaderItem),
-		currentIndex: resolvedIndex >= 0 ? resolvedIndex : index,
+		items: shown.map(renderFeedToReaderItem),
+		currentIndex: Math.max(index, 0),
 		onMarkAsRead: handleMarkAsReadInOverlay,
 		isMarkingAsRead: () => isMarkingAsRead || isProcessingMarkAsRead,
 		onArticleIdResolved: (url, articleId) => {
@@ -365,10 +370,13 @@ const found = $derived(listed.find((f) => f.normalizedUrl === selectedUrl));
 let kept = $state<RenderFeed>();
 const selected = $derived(found ?? kept);
 
+let reloads = 0;
 async function reload() {
-	kept = found;
+	kept = found ?? kept;
+	const turn = ++reloads;
 	await feedGridApi?.refresh();
-	kept = undefined;
+	// An earlier reload gives up early; only the latest one has the list.
+	if (turn === reloads) kept = undefined;
 }
 
 rememberOnBack(
@@ -398,11 +406,16 @@ function noteFocus(event: FocusEvent) {
 	focusWasInSide = Boolean(side?.contains(event.target as Node));
 }
 
+// Focus that left for nowhere while the panel still showed was not taken by a narrower window.
+function noteBlur(event: FocusEvent) {
+	if (!event.relatedTarget && side?.checkVisibility()) focusWasInSide = false;
+}
+
 $effect.pre(() => {
 	if (isDesktop() || !focusWasInSide) return;
 	focusWasInSide = false;
 	const row = root?.querySelector<HTMLElement>("[aria-current]");
-	void tick().then(() => row?.focus());
+	void tick().then(() => row?.focus({ preventScroll: true }));
 });
 
 // A selected row that leaves hands over to the one that took its place.
@@ -428,9 +441,9 @@ async function focusSide() {
 	(side?.querySelector<HTMLElement>("h2") ?? root)?.focus();
 }
 
-function pressRow(feed: RenderFeed, index: number, total: number) {
+function pressRow(feed: RenderFeed) {
 	if (!isDesktop()) {
-		handleSelectFeed(feed, index, total);
+		handleSelectFeed(feed);
 		return;
 	}
 	// A press from the keyboard goes on to the article; a pointer stays on the list.
@@ -481,7 +494,7 @@ function handleFeedGridReady(api: FeedGridApi) {
 	<title>Library - Alt</title>
 </svelte:head>
 
-<svelte:window onkeydown={leaveSide} onfocusin={noteFocus} />
+<svelte:window onkeydown={leaveSide} onfocusin={noteFocus} onfocusout={noteBlur} />
 
 <Toast items={toast.items} onDismiss={dismissToast} />
 
@@ -575,7 +588,7 @@ function handleFeedGridReady(api: FeedGridApi) {
 						feed={selected}
 						{favorites}
 						held={presses.held}
-						onRead={() => handleSelectFeed(selected, 0, 0)}
+						onRead={() => handleSelectFeed(selected)}
 						onMarkAsRead={() => handleMarkAsReadFromCard(selected.normalizedUrl)}
 						onQueued={offerUnqueue}
 						onFailed={sayFailed}

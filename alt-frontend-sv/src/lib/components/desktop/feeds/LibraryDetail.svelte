@@ -72,6 +72,20 @@ function handOver(button: HTMLElement | null, to: string) {
 	void tick().then(() => section?.querySelector<HTMLElement>(to)?.focus());
 }
 
+// Retry leaves with its notice, so the focus goes to the button it retries.
+function retry(run: () => void, button: () => HTMLElement | null) {
+	const pressed = section?.contains(document.activeElement);
+	run();
+	if (!pressed) return;
+	void tick().then(() => {
+		const to = button();
+		(to?.isConnected
+			? to
+			: section?.querySelector<HTMLElement>(".done")
+		)?.focus();
+	});
+}
+
 $effect.pre(() => {
 	if (summarizer.summary)
 		untrack(() => handOver(summarizeButton, ".summary-head"));
@@ -221,7 +235,7 @@ function summarize() {
 	{#if favoriteFailed}
 		<Notice tone="bad">
 			Could not add to Favorites. The article is still here.
-			{#snippet action()}<Button variant="quiet" onclick={addFavorite}>Retry</Button>{/snippet}
+			{#snippet action()}<Button variant="quiet" onclick={() => retry(addFavorite, () => favoriteButton)}>Retry</Button>{/snippet}
 		</Notice>
 	{/if}
 	{#if summarizer.summaryError}
@@ -229,7 +243,7 @@ function summarize() {
 			{summarizer.summaryError}
 			{#snippet action()}
 				{#if !summarizer.summaryUnavailable}
-					<Button variant="quiet" onclick={summarize}>Retry</Button>
+					<Button variant="quiet" onclick={() => retry(summarize, () => summarizeButton)}>Retry</Button>
 				{/if}
 			{/snippet}
 		</Notice>
