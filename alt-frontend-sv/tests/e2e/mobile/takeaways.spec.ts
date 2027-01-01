@@ -29,6 +29,7 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 	});
 
 	test("Hide removes the row once the call succeeds", async ({ page }) => {
+		await page.clock.install();
 		const state = await mockRevisitRpcs(page);
 		await gotoMobileRoute(page, "today");
 
@@ -37,8 +38,8 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		await expect(
 			page.getByRole("heading", { name: "From the last 3 days" }),
 		).toBeVisible();
-		// biome-ignore lint/suspicious/noPlaywrightWaitForTimeout: Hide is held back on purpose for half a second after the recap arrives
-		await page.waitForTimeout(600);
+		// Hide is held back on purpose for half a second after the recap arrives.
+		await page.clock.fastForward(600);
 		await rows
 			.first()
 			.getByRole("button", { name: /^Hide / })

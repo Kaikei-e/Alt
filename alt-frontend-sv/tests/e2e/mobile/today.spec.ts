@@ -127,6 +127,8 @@ test.describe("Read today mobile flow", () => {
 		await queueDone;
 		expect(markAsReadCalls).toBe(1);
 
+		// Only from here: the swipe above needs real frames.
+		await page.clock.install();
 		await gotoMobileRoute(page, "today");
 		await expect(page.getByTestId("today-queue-count")).toContainText(
 			"1 of 7 articles",
@@ -134,8 +136,8 @@ test.describe("Read today mobile flow", () => {
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
 		await expect(page.getByText(/^Your /)).toBeVisible();
-		// biome-ignore lint/suspicious/noPlaywrightWaitForTimeout: Remove is held back on purpose for half a second after the lead's reason arrives
-		await page.waitForTimeout(600);
+		// Remove is held back on purpose for half a second after the lead's reason arrives.
+		await page.clock.fastForward(600);
 		await page.getByRole("button", { name: /Remove AI Trends/i }).click();
 		await expect(page.getByText("Nothing queued.")).toBeVisible();
 		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
