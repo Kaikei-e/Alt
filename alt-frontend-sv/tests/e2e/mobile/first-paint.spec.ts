@@ -48,7 +48,7 @@ for (const { screen, list, waiting } of [
 	{
 		screen: "./feeds/visual-preview",
 		list: CONNECT_RPC_PATHS.getAllFeeds,
-		waiting: /Retrieving dispatches/,
+		waiting: /Loading articles/,
 	},
 ]) {
 	test(`${screen} asks for its list before its scripts arrive, and only once`, async ({

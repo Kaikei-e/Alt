@@ -212,7 +212,7 @@ test.describe("going back to a long list", () => {
 		await leaveAndComeBack(page);
 
 		await page
-			.getByRole("button", { name: "Mark as Read: Dispatch 45", exact: true })
+			.getByRole("button", { name: "Mark as read: Dispatch 45", exact: true })
 			.click();
 		await expect(rowTitle(page, 45)).toHaveCount(0);
 		// Presses are dropped for a moment after a row leaves.
@@ -221,7 +221,7 @@ test.describe("going back to a long list", () => {
 			if (!(await overlay.isVisible())) {
 				await page
 					.getByRole("button", {
-						name: "Show details: Dispatch 46",
+						name: "Open Dispatch 46",
 						exact: true,
 					})
 					.click({ timeout: 1000 });

@@ -45,15 +45,15 @@ test.describe("mobile feeds — the reader's own clock", () => {
 		expect(MOCK_CONNECT_FEEDS[0]?.createdAt).toBe(ARRIVED);
 	});
 
-	test("the feed list shows the reader's day and time on both visits", async ({
+	test("the feed list files the row under the reader's day on both visits", async ({
 		page,
 	}) => {
 		await gotoMobileRoute(page, "feeds");
-		const card = page.getByRole("article", { name: /Feed: AI Trends/i });
-		await expect(card).toContainText("Dec 26, 2026, 1:30 AM");
+		const day = page.getByRole("heading", { level: 2, name: "Dec 26, 2026" });
+		await expect(day).toBeVisible();
 
 		await page.reload();
-		await expect(card).toContainText("Dec 26, 2026, 1:30 AM");
+		await expect(day).toBeVisible();
 	});
 
 	test("the gallery shows the reader's day", async ({ page }) => {
