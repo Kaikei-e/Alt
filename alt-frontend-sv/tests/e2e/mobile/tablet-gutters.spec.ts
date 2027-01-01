@@ -29,6 +29,7 @@ const PATHS = [
 	"recap/morning-letter",
 	"stats",
 	"recap/job-status",
+	"acolyte/reports/rpt-gutter",
 	`knowledge/themes/${THEME_UNOPENED_ID}`,
 	"augur",
 	"articles/01938e82-7c00-7a7b-9b10-000000000001?url=https%3A%2F%2Fexample.com%2Fa&title=A",
@@ -40,6 +41,23 @@ for (const viewport of SIZES) {
 			page,
 		}) => {
 			await page.setViewportSize(viewport);
+			await page.route("**/*AcolyteService/GetReport", (route) =>
+				route.fulfill({
+					json: {
+						report: {
+							reportId: "rpt-gutter",
+							title: "Margins",
+							reportType: "weekly_briefing",
+							currentVersion: 1,
+							createdAt: "2026-05-05T06:05:39Z",
+						},
+						sections: [],
+					},
+				}),
+			);
+			await page.route("**/*AcolyteService/ListReportVersions", (route) =>
+				route.fulfill({ json: { versions: [] } }),
+			);
 			await gotoMobileRoute(page, path);
 			const box = await page.getByRole("heading", { level: 1 }).boundingBox();
 			expect(box?.x).toBeGreaterThanOrEqual(16);

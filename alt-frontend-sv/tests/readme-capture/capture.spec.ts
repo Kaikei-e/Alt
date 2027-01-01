@@ -400,12 +400,11 @@ test.describe("README Screenshot Captures", () => {
 
 			await page.goto(`/acolyte/reports/${ACOLYTE_REPORT_ID}`);
 
-			await expect(page.locator(".aco-detail.revealed")).toBeVisible();
-			await expect(page.getByRole("status")).toBeVisible();
+			await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
 			await captureSurface(page, {
 				filename: "acolyte-desktop.png",
-				contentLocator: page.locator(".section-article"),
+				contentLocator: page.getByRole("region", { name: "Executive summary" }),
 				expectedTitles: ACOLYTE_EXPECTED_TEXTS,
 			});
 		});

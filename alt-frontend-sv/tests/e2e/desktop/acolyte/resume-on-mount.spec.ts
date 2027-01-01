@@ -70,7 +70,7 @@ test.describe("Desktop Acolyte: resume polling on mount via GetReport.active_run
 		const reportPage = new DesktopAcolyteReportPage(page, REPORT_ID);
 		await page.goto(reportPage.url); // No ?run= query — must come from GetReport.active_run
 
-		await expect(reportPage.generatingPill).toBeVisible();
+		await expect(reportPage.generatingStatus).toBeVisible();
 		await expect
 			.poll(() => statusCalls, { timeout: 10_000 })
 			.toBeGreaterThan(0);
@@ -130,7 +130,7 @@ test.describe("Desktop Acolyte: resume polling on mount via GetReport.active_run
 
 		const reportPage = new DesktopAcolyteReportPage(page, REPORT_ID);
 		await page.goto(reportPage.urlWithRun(RUN_ID));
-		await expect(reportPage.generatingPill).toBeVisible();
+		await expect(reportPage.generatingStatus).toBeVisible();
 		await expect
 			.poll(() => statusCalls, { timeout: 10_000 })
 			.toBeGreaterThan(0);
