@@ -373,7 +373,6 @@ async function handleDeleteConfirmed() {
 		</div>
 		<OpmlSection
 			feedCount={feedLinks.length}
-			isDesktop={isDesktop()}
 			onImportComplete={() => loadFeedLinks()}
 		/>
 	{/if}

@@ -135,7 +135,7 @@ const PANELS: Panel[] = [
 				mimeType: "text/xml",
 				buffer: Buffer.from("<opml/>"),
 			}),
-		panel: (page) => page.getByRole("dialog", { name: "OPML Import Results" }),
+		panel: (page) => page.getByRole("dialog", { name: "OPML import results" }),
 		close: (page) => dialogClose(page).click(),
 	},
 ];

@@ -1,21 +1,21 @@
 <script lang="ts">
-import { Download, FileUp, Upload } from "@lucide/svelte";
 import {
 	exportOPMLClient,
 	importOPMLClient,
 	opmlFileName,
 } from "#lib/api/client/index.js";
-import { Button } from "#lib/components/ui/button/index.js";
 import * as Dialog from "#lib/components/ui/dialog/index.js";
 import type { OPMLImportResult } from "#lib/schema/opml.js";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
 
 interface Props {
 	feedCount: number;
-	isDesktop: boolean;
 	onImportComplete: () => void;
 }
 
-const { feedCount, isDesktop, onImportComplete }: Props = $props();
+const { feedCount, onImportComplete }: Props = $props();
 
 let isExporting = $state(false);
 let isImporting = $state(false);
@@ -39,8 +39,8 @@ async function handleExport() {
 		a.click();
 		document.body.removeChild(a);
 		URL.revokeObjectURL(url);
-	} catch (err) {
-		errorMessage = err instanceof Error ? err.message : "Export failed";
+	} catch {
+		errorMessage = "Could not export your feeds.";
 	} finally {
 		isExporting = false;
 	}
@@ -56,12 +56,12 @@ async function handleImportFile(file: File) {
 	const hasValidMime = validMimeTypes.includes(file.type) || file.type === "";
 
 	if (!hasValidExtension && !hasValidMime) {
-		errorMessage = "Please select an OPML or XML file.";
+		errorMessage = "Choose an OPML or XML file.";
 		return;
 	}
 
 	if (file.size > 1024 * 1024) {
-		errorMessage = "File is too large (max 1MB).";
+		errorMessage = "Choose a file of 1 MB or less.";
 		return;
 	}
 
@@ -72,8 +72,8 @@ async function handleImportFile(file: File) {
 		importResult = result;
 		isResultDialogOpen = true;
 		onImportComplete();
-	} catch (err) {
-		errorMessage = err instanceof Error ? err.message : "Import failed";
+	} catch {
+		errorMessage = "Could not import the file. Your feeds are unchanged.";
 	} finally {
 		isImporting = false;
 	}
@@ -118,213 +118,114 @@ function handleResultDialogClose(open: boolean) {
 	bind:this={fileInput}
 	type="file"
 	accept=".opml,.xml"
-	class="hidden"
+	class="sr-only"
+	tabindex="-1"
 	onchange={handleFileInputChange}
 	aria-label="Select OPML file"
 />
 
-{#if isDesktop}
-	<!-- Desktop Layout -->
-	<div
-		class="border rounded-none p-6 shadow-none"
-		style="background: var(--surface-bg); border-color: var(--surface-border);"
-	>
-		<div class="flex items-center justify-between mb-4">
-			<div>
-				<h2
-					class="text-base font-semibold"
-					style="color: var(--text-primary);"
-				>
-					Import / Export
-				</h2>
-				<p class="text-sm" style="color: var(--text-muted);">
-					Import feeds from an OPML file or export your current feeds.
-				</p>
-			</div>
-			<Button
-				variant="outline"
-				class="rounded-none shadow-none"
-				onclick={handleExport}
-				disabled={isExporting || feedCount === 0}
-			>
-				{#if isExporting}
-					<span class="flex items-center gap-2">
-						<span
-							class="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"
-						></span>
-						Exporting...
-					</span>
-				{:else}
-					<span class="flex items-center gap-2">
-						<Download class="h-4 w-4" />
-						Export OPML
-					</span>
-				{/if}
-			</Button>
-		</div>
-
-		<!-- Drop Zone -->
-		<button
-			type="button"
-			class="w-full border border-dashed rounded-none p-8 text-center transition-colors cursor-pointer"
-			style="
-				border-color: {dragOver ? 'var(--alt-primary)' : 'var(--surface-border)'};
-				background: {dragOver ? 'rgba(var(--alt-primary-rgb, 0,0,0), 0.05)' : 'transparent'};
-			"
-			ondrop={handleDrop}
-			ondragover={handleDragOver}
-			ondragleave={handleDragLeave}
+<section
+	class={["opml", dragOver && "is-over"]}
+	aria-labelledby="opml-heading"
+	ondrop={handleDrop}
+	ondragover={handleDragOver}
+	ondragleave={handleDragLeave}
+>
+	<h2 id="opml-heading" class="t-section">All feeds as one file</h2>
+	<div class="a-acts">
+		<Button
+			variant="quiet"
+			busy={isImporting}
+			busyLabel="Importing…"
 			onclick={() => fileInput?.click()}
-			disabled={isImporting}
-			aria-label="Upload OPML file"
 		>
-			{#if isImporting}
-				<div class="flex flex-col items-center gap-2">
-					<span
-						class="animate-spin h-6 w-6 border-2 border-current border-t-transparent rounded-full"
-						style="color: var(--text-muted);"
-					></span>
-					<span class="text-sm" style="color: var(--text-muted);">
-						Importing feeds...
-					</span>
-				</div>
-			{:else}
-				<div class="flex flex-col items-center gap-2">
-					<FileUp class="h-8 w-8" style="color: var(--text-muted);" />
-					<span class="text-sm font-medium" style="color: var(--text-secondary);">
-						Drop OPML file here or click to browse
-					</span>
-					<span class="text-xs" style="color: var(--text-muted);">
-						Supports .opml and .xml files (max 1MB)
-					</span>
-				</div>
-			{/if}
-		</button>
-
-		{#if errorMessage}
-			<div
-				class="mt-3 rounded-none p-3 text-sm"
-				style="background: var(--alt-error); color: white;"
-			>
-				{errorMessage}
-			</div>
-		{/if}
-	</div>
-{:else}
-	<!-- Mobile Layout -->
-	<div
-		class="rounded-none border p-5 shadow-none"
-		style="background: var(--surface-bg); border-color: var(--surface-border);"
-	>
-		<h2
-			class="text-sm font-semibold mb-3"
-			style="color: var(--text-primary);"
+			Import OPML
+		</Button>
+		<Button
+			variant="quiet"
+			busy={isExporting}
+			busyLabel="Exporting…"
+			disabled={feedCount === 0}
+			onclick={() => void handleExport()}
 		>
-			Import / Export
-		</h2>
-		<div class="flex gap-3">
-			<Button
-				class="flex-1 rounded-none shadow-none min-h-[48px] font-semibold text-sm transition-colors"
-				variant="outline"
-				onclick={handleExport}
-				disabled={isExporting || feedCount === 0}
-			>
-				{#if isExporting}
-					<span class="flex items-center gap-2">
-						<span
-							class="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"
-						></span>
-						Exporting...
-					</span>
-				{:else}
-					<span class="flex items-center gap-2">
-						<Download class="h-4 w-4" />
-						Export
-					</span>
-				{/if}
-			</Button>
-			<Button
-				class="flex-1 rounded-none shadow-none min-h-[48px] font-semibold text-sm transition-colors"
-				variant="outline"
-				onclick={() => fileInput?.click()}
-				disabled={isImporting}
-			>
-				{#if isImporting}
-					<span class="flex items-center gap-2">
-						<span
-							class="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"
-						></span>
-						Importing...
-					</span>
-				{:else}
-					<span class="flex items-center gap-2">
-						<Upload class="h-4 w-4" />
-						Import
-					</span>
-				{/if}
-			</Button>
-		</div>
-
-		{#if errorMessage}
-			<div
-				class="mt-3 rounded-none p-3 text-xs"
-				style="background: var(--alt-error); color: white;"
-			>
-				{errorMessage}
-			</div>
-		{/if}
+			Export OPML
+		</Button>
 	</div>
-{/if}
+	<p class="hint t-meta slate">You can also drop an .opml or .xml file here, up to 1 MB.</p>
+	{#if errorMessage}
+		<Notice tone="bad">{errorMessage}</Notice>
+	{/if}
+</section>
 
-<!-- Import Result Dialog -->
 <Dialog.Root open={isResultDialogOpen} onOpenChange={handleResultDialogClose}>
 	<Dialog.Portal>
 		<Dialog.Overlay />
 		<Dialog.Content class="max-w-md">
 			<Dialog.Header>
-				<Dialog.Title>OPML Import Results</Dialog.Title>
+				<Dialog.Title>OPML import results</Dialog.Title>
 				<Dialog.Description>
 					{#if importResult}
-						<div class="mt-4 space-y-3">
-							<div class="flex justify-between items-center py-2 border-b" style="border-color: var(--surface-border);">
-								<span style="color: var(--text-secondary);">Total feeds found</span>
-								<span class="font-semibold" style="color: var(--text-primary);">{importResult.total}</span>
-							</div>
-							<div class="flex justify-between items-center py-2 border-b" style="border-color: var(--surface-border);">
-								<span style="color: var(--alt-success);">Imported</span>
-								<span class="font-semibold" style="color: var(--alt-success);">{importResult.imported}</span>
-							</div>
-							<div class="flex justify-between items-center py-2 border-b" style="border-color: var(--surface-border);">
-								<span style="color: var(--text-muted);">Already existed</span>
-								<span class="font-semibold" style="color: var(--text-muted);">{importResult.skipped}</span>
-							</div>
+						<dl class="counts">
+							<div><dt>Feeds found</dt><dd>{formatCount(importResult.total)}</dd></div>
+							<div><dt>Imported</dt><dd>{formatCount(importResult.imported)}</dd></div>
+							<div><dt>Already there</dt><dd>{formatCount(importResult.skipped)}</dd></div>
 							{#if importResult.failed > 0}
-								<div class="flex justify-between items-center py-2 border-b" style="border-color: var(--surface-border);">
-									<span style="color: var(--alt-error);">Failed</span>
-									<span class="font-semibold" style="color: var(--alt-error);">{importResult.failed}</span>
-								</div>
-								{#if importResult.failed_urls && importResult.failed_urls.length > 0}
-									<div class="mt-2">
-										<p class="text-xs font-medium mb-1" style="color: var(--text-secondary);">Failed URLs:</p>
-										<div class="max-h-32 overflow-y-auto">
-											{#each importResult.failed_urls as url}
-												<p class="text-xs truncate py-0.5" style="color: var(--alt-error);" title={url}>
-													{url}
-												</p>
-											{/each}
-										</div>
-									</div>
-								{/if}
+								<div class="bad"><dt>Could not import</dt><dd>{formatCount(importResult.failed)}</dd></div>
 							{/if}
-						</div>
+						</dl>
+						{#if importResult.failed > 0 && importResult.failed_urls?.length}
+							<ul class="failed t-meta">
+								{#each importResult.failed_urls as url}
+									<li>{url}</li>
+								{/each}
+							</ul>
+						{/if}
 					{/if}
 				</Dialog.Description>
 			</Dialog.Header>
-			<Dialog.Footer class="mt-4">
-				<Button onclick={() => handleResultDialogClose(false)}>
-					Close
-				</Button>
+			<Dialog.Footer>
+				<Button variant="secondary" onclick={() => handleResultDialogClose(false)}>Close</Button>
 			</Dialog.Footer>
 		</Dialog.Content>
 	</Dialog.Portal>
 </Dialog.Root>
+
+<style>
+	.opml {
+		display: grid;
+		justify-items: start;
+		gap: var(--space-2);
+		padding: var(--space-4) 0;
+		border-top: var(--rule-head) solid var(--alt-charcoal);
+	}
+	.opml.is-over {
+		background: var(--surface-2);
+	}
+	.hint {
+		display: none;
+	}
+	.counts > div {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-4);
+		padding: var(--space-2) 0;
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+	.counts dd {
+		font-variant-numeric: tabular-nums;
+	}
+	.counts .bad {
+		color: var(--alt-error);
+	}
+	.failed {
+		max-height: calc(2 * var(--space-16));
+		overflow-y: auto;
+		overflow-wrap: anywhere;
+		color: var(--alt-error);
+	}
+	@media (width >= 64rem) {
+		.hint {
+			display: block;
+		}
+	}
+</style>
