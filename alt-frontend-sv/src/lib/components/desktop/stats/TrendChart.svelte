@@ -13,9 +13,11 @@ interface Props {
 	granularity: TrendDataResponse["granularity"];
 	/** Columns with their figures, for a narrow screen; otherwise one line. */
 	bars?: boolean;
+	/** The figure above the chart, until a point is picked. */
+	latest?: { value: number; note: string };
 }
 
-const { label, points, granularity, bars = false }: Props = $props();
+const { label, points, granularity, bars = false, latest }: Props = $props();
 
 const WIDTH = 1000;
 const HEIGHT = 120;
@@ -55,6 +57,13 @@ const at = $derived((index: number) =>
 	points.length > 1 ? (index / (points.length - 1)) * 100 : 50,
 );
 
+// Half a step each way, cut at the ends so nothing reaches past the chart.
+const slice = $derived((index: number) => {
+	const half = 50 / Math.max(1, points.length - 1);
+	const from = Math.max(0, at(index) - half);
+	return { from, width: Math.min(100, at(index) + half) - from };
+});
+
 const height = $derived((value: number) => (value / top) * 100);
 
 const line = $derived(
@@ -66,62 +75,110 @@ const line = $derived(
 		.join(" "),
 );
 
-const ticks = $derived(
-	points.length > NAMED
-		? points.filter(
-				(_, i) =>
-					i === points.length - 1 ||
-					(i % Math.floor(points.length / 3) === 0 && i < points.length - 2),
-			)
-		: points,
+let picked = $state<string>();
+const chosen = $derived(points.find((p) => p.timestamp === picked));
+
+function pick(timestamp: string | undefined) {
+	picked = picked === timestamp ? undefined : timestamp;
+}
+
+const reading = $derived(
+	chosen
+		? {
+				value: chosen.value,
+				note: `${granularity === "hourly" ? "at" : "on"} ${name(chosen.timestamp)}`,
+			}
+		: latest,
 );
+
+// A labelled bar needs no figure above it; the line is kept so a press moves nothing.
+const quiet = $derived(bars && points.length <= NAMED && !chosen);
+
+// Every bar is named; along a line four dates are as many as fit with their years.
+const ticks = $derived.by(() => {
+	const last = points.length - 1;
+	const step =
+		bars && points.length <= NAMED ? 1 : Math.max(1, Math.ceil(last / 3));
+	return points
+		.map((point, i) => ({
+			point,
+			i,
+			left: bars ? ((i + 0.5) / points.length) * 100 : at(i),
+		}))
+		.filter(({ i }) => i === last || (i % step === 0 && last - i >= step / 2));
+});
 </script>
 
+{#snippet target(point: Props["points"][number])}
+	<button
+		type="button"
+		aria-label="{name(point.timestamp)}: {formatCount(point.value)}"
+		aria-pressed={point.timestamp === picked}
+		title="{name(point.timestamp)}: {formatCount(point.value)}"
+		class={bars ? "bar" : "hit"}
+		style:left={bars ? undefined : `${slice(points.indexOf(point)).from}%`}
+		style:width={bars ? undefined : `${slice(points.indexOf(point)).width}%`}
+		onclick={() => pick(point.timestamp)}
+		onblur={() => {
+			if (picked === point.timestamp) picked = undefined;
+		}}
+	>
+		{#if bars}
+			{#if points.length <= NAMED}
+				<span class="bar__value t-micro">{formatCount(point.value)}</span>
+			{/if}
+			<span
+				class={["bar__fill", point === (chosen ?? points.at(-1)) && "bar__fill--last"]}
+				style:height="{(point.value / peak) * 80}%"
+			></span>
+		{/if}
+	</button>
+{/snippet}
+
 <div class="chart" data-testid="trend-chart">
+	{#if reading}
+		<p class={["lead", quiet && "lead--quiet"]}>
+			<span class="t-figure">{formatCount(reading.value)}</span>
+			<span class="t-meta slate">{reading.note}</span>
+		</p>
+	{/if}
 	{#if bars}
-		<div class="bars" role="img" aria-label={spoken}>
-			{#each points as point, i (point.timestamp)}
-				<div class="bar" title="{name(point.timestamp)}: {formatCount(point.value)}">
-					{#if points.length <= NAMED}
-						<span class="bar__value t-micro">{formatCount(point.value)}</span>
-					{/if}
-					<span
-						class={["bar__fill", i === points.length - 1 && "bar__fill--last"]}
-						style:height="{(point.value / peak) * 80}%"
-					></span>
-				</div>
+		<div class={["bars", points.length > NAMED && "bars--many"]} role="group" aria-label={spoken}>
+			{#each points as point (point.timestamp)}
+				{@render target(point)}
 			{/each}
 		</div>
 	{:else}
-		<div class="plot" role="img" aria-label={spoken}>
+		<div class="plot" role="group" aria-label={spoken}>
 			<span class="scale scale--top t-micro slate">{formatCount(top)}</span>
 			<span class="scale scale--zero t-micro slate">0</span>
 			<div class="field">
-				<svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none">
+				<svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
 					<line x1="0" x2={WIDTH} y1="0" y2="0" />
 					<line x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
 					<polyline points={line} />
 				</svg>
 				<span
 					class="end"
-					style:left="{at(points.length - 1)}%"
-					style:bottom="{height(points.at(-1)?.value ?? 0)}%"
+					style:left="{at(chosen ? points.indexOf(chosen) : points.length - 1)}%"
+					style:bottom="{height((chosen ?? points.at(-1))?.value ?? 0)}%"
 				></span>
-				<div class="hits">
-					{#each points as point (point.timestamp)}
-						<span title="{name(point.timestamp)}: {formatCount(point.value)}"></span>
-					{/each}
-				</div>
+				{#each points as point (point.timestamp)}
+					{@render target(point)}
+				{/each}
 			</div>
 		</div>
 	{/if}
-	<div
-		class={["axis t-micro slate", bars && points.length <= NAMED && "axis--cells"]}
-		aria-hidden="true"
-	>
-		{#each ticks as point (point.timestamp)}
-			<span>{short(point.timestamp)}</span>
-		{/each}
+	<div class={["axis t-micro slate", !bars && "axis--plot"]} aria-hidden="true">
+		<div class="axis__field">
+			{#each ticks as { point, left }, i (point.timestamp)}
+				<span
+					class="tick"
+					style:left="{left}%"
+					style:translate={!bars && i === 0 ? "0" : !bars && i === ticks.length - 1 ? "-100%" : "-50%"}
+				>{short(point.timestamp)}</span>
+			{/each}
+		</div>
 	</div>
 	<ul class="sr-only">
 		{#each points as point (point.timestamp)}
@@ -132,24 +189,36 @@ const ticks = $derived(
 
 <style>
 	.chart {
-		margin-top: var(--space-5);
+		margin-top: var(--space-3);
 	}
+	.lead {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-1) var(--space-3);
+		margin-top: var(--space-3);
+	}
+	.lead--quiet {
+		visibility: hidden;
+	}
+	/* No gap between the columns, so that a finger between two bars still lands on one. */
 	.bars {
 		display: grid;
 		grid-auto-flow: column;
 		grid-auto-columns: minmax(0, 1fr);
-		gap: var(--space-2);
 		height: 200px;
 		border-bottom: var(--rule-head) solid var(--alt-charcoal);
-	}
-	.bars:has(.bar:nth-child(9)) {
-		gap: var(--space-1);
 	}
 	.bar {
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;
+		padding: 0 var(--space-1);
 		text-align: center;
+		touch-action: manipulation;
+	}
+	.bars--many .bar {
+		padding: 0 1px;
 	}
 	.bar__value {
 		margin-bottom: var(--space-1);
@@ -162,6 +231,7 @@ const ticks = $derived(
 		background: var(--alt-charcoal);
 	}
 	.plot {
+		margin-top: var(--space-3);
 		position: relative;
 		height: 120px;
 		padding: 0 var(--space-1) 0 calc(var(--space-10) + var(--space-2));
@@ -208,27 +278,24 @@ const ticks = $derived(
 		background: var(--alt-charcoal);
 		transform: translate(-50%, 50%);
 	}
-	.hits {
+	.hit {
 		position: absolute;
-		inset: 0;
-		display: flex;
-	}
-	.hits span {
-		flex: 1;
+		top: 0;
+		bottom: 0;
+		touch-action: manipulation;
 	}
 	.axis {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-2);
 		margin-top: var(--space-2);
 	}
-	.axis--cells {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: minmax(0, 1fr);
-		text-align: center;
+	.axis__field {
+		position: relative;
+		height: 1.35em;
 	}
-	.plot + .axis {
-		padding-left: calc(var(--space-10) + var(--space-2));
+	.axis--plot {
+		padding: 0 var(--space-1) 0 calc(var(--space-10) + var(--space-2));
+	}
+	.tick {
+		position: absolute;
+		white-space: nowrap;
 	}
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import {
 	getDetailedFeedStatsClient,
 	getUnreadCountClient,
@@ -47,9 +47,25 @@ let unread = $state<number>();
 let unreadFailed = $state(false);
 let failingSources = $state(0);
 let sourcesFailed = $state(false);
+// A failure stays on screen until the next answer, so that its Retry keeps the focus.
+let figuresBusy = $state(false);
+let unreadBusy = $state(false);
+let sourcesBusy = $state(false);
+let trendsBusy = $state(false);
+let reconnecting = $state(false);
+
+let figuresArea = $state<HTMLElement>();
+let trendsHeading = $state<HTMLElement | null>(null);
+let connectionArea = $state<HTMLElement>();
+
+/** A button that succeeded is gone; its focus goes to what it brought. */
+async function keepFocus(target: HTMLElement | null | undefined) {
+	await tick();
+	if (document.activeElement === document.body) target?.focus();
+}
 
 async function loadFigures() {
-	figuresFailed = false;
+	figuresBusy = true;
 	try {
 		const answer = await getDetailedFeedStatsClient();
 		// A counter the stream has already delivered is newer than this answer.
@@ -58,33 +74,57 @@ async function loadFigures() {
 			articles: answer.total_articles.amount,
 			unsummarized: answer.unsummarized_articles.amount,
 		};
+		figuresFailed = false;
+		void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not load figures", error);
 		figuresFailed = true;
+	} finally {
+		figuresBusy = false;
 	}
 }
 
 async function loadUnread() {
-	unreadFailed = false;
+	unreadBusy = true;
 	try {
 		unread = (await getUnreadCountClient()).count;
+		unreadFailed = false;
+		void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not load the unread count", error);
 		unreadFailed = true;
+	} finally {
+		unreadBusy = false;
 	}
 }
 
 async function loadSources() {
-	sourcesFailed = false;
+	sourcesBusy = true;
 	try {
 		const { links } = await listRSSFeedLinks(createClientTransport());
 		failingSources = links.filter((link) =>
 			["warning", "error", "inactive"].includes(link.healthStatus),
 		).length;
+		sourcesFailed = false;
+		void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not check the feed sources", error);
 		sourcesFailed = true;
+	} finally {
+		sourcesBusy = false;
 	}
+}
+
+async function retryTrends() {
+	trendsBusy = true;
+	await trends.fetchData(trends.currentWindow);
+	trendsBusy = false;
+	void keepFocus(trendsHeading);
+}
+
+function reconnect() {
+	stats.reconnect();
+	reconnecting = true;
 }
 
 onMount(() => {
@@ -110,9 +150,19 @@ $effect(() => {
 	if (stats.hasReceivedStats) seen = true;
 });
 const lost = $derived(!live && (seen || stats.retryCount > 0));
+$effect(() => {
+	if (!reconnecting) return;
+	if (live) {
+		reconnecting = false;
+		void keepFocus(connectionArea);
+	} else if (stats.retryCount > 0) {
+		reconnecting = false;
+	}
+});
+const broken = $derived(Boolean(trends.error) || trendsBusy);
 
 const retryFigures = () => {
-	stats.reconnect();
+	reconnect();
 	void loadFigures();
 };
 
@@ -180,7 +230,7 @@ const charts = $derived(
 		{ key: "articles" as Key, title: `Articles per ${per}` },
 		{ key: "summarized" as Key, title: `Summarized per ${per}` },
 		{ key: "feed_activity" as Key, title: `New feed entries per ${per}` },
-	].slice(0, isDesktop() && !trends.error ? 3 : 1),
+	].slice(0, isDesktop() && !broken ? 3 : 1),
 );
 </script>
 
@@ -189,13 +239,13 @@ const charts = $derived(
 </svelte:head>
 
 {#snippet connection()}
-	<span class="connection">
+	<span class="connection" tabindex="-1" bind:this={connectionArea}>
 		<Status
 			tone={live ? "ok" : lost ? "warn" : "none"}
 			label={live ? "Live" : lost ? "Offline" : "Connecting"}
 		/>
-		{#if lost && stats.retryCount > 0}
-			<Button variant="quiet" onclick={() => stats.reconnect()}>Retry</Button>
+		{#if reconnecting || (lost && stats.retryCount > 0)}
+			<Button variant="quiet" busy={reconnecting} onclick={reconnect}>Retry</Button>
 		{/if}
 	</span>
 {/snippet}
@@ -214,20 +264,14 @@ const charts = $derived(
 <div class="a-page">
 	<ScreenHeader plain title="Statistics" action={connection} />
 
+	<div tabindex="-1" bind:this={figuresArea}>
 	{#if figures}
 		<div class="figures">
 			<div data-testid="stat-total-articles">
 				<Figure label="Articles" value={formatCount(figures.articles)} />
 			</div>
 			<div data-testid="stat-total-feeds">
-				<Figure
-					label="Feeds"
-					value={formatCount(figures.feeds)}
-					compare={failingSources > 0
-						? `${pluralize(failingSources, "source")} ${failingSources === 1 ? "needs" : "need"} a look`
-						: undefined}
-					tone={failingSources > 0 ? "warn" : undefined}
-				/>
+				<Figure label="Feed entries" value={formatCount(figures.feeds)} />
 			</div>
 			<div data-testid="stat-unsummarized">
 				<Figure label="Unsummarized" value={formatCount(figures.unsummarized)} />
@@ -239,16 +283,30 @@ const charts = $derived(
 			{/if}
 		</div>
 	{:else if figuresFailed}
-		<StateBlock state="error" title="Could not load figures." onretry={retryFigures} />
+		<StateBlock
+			state="error"
+			title="Could not load figures."
+			busy={figuresBusy}
+			onretry={retryFigures}
+		/>
 	{:else}
 		<StateBlock state="loading" label="Loading figures" />
 	{/if}
+	{#if failingSources > 0}
+		<p class="sources">
+			<Status
+				tone="warn"
+				label="{pluralize(failingSources, "source")} {failingSources === 1 ? "needs" : "need"} a look"
+			/>
+		</p>
+	{/if}
+	</div>
 
 	{#if unreadFailed}
 		<Notice tone="warn">
 			Could not load the unread count.
 			{#snippet action()}
-				<Button variant="quiet" onclick={loadUnread}>Retry</Button>
+				<Button variant="quiet" busy={unreadBusy} onclick={loadUnread}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}
@@ -256,7 +314,7 @@ const charts = $derived(
 		<Notice tone="warn">
 			Could not check the feed sources.
 			{#snippet action()}
-				<Button variant="quiet" onclick={loadSources}>Retry</Button>
+				<Button variant="quiet" busy={sourcesBusy} onclick={loadSources}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}
@@ -264,30 +322,28 @@ const charts = $derived(
 	{#if isDesktop()}{@render windows()}{/if}
 
 	{#each charts as chart, i (chart.key)}
-		<Section title={chart.title}>
+		<Section title={chart.title} bind:heading={() => (i === 0 ? trendsHeading : null), (el) => {
+			if (i === 0) trendsHeading = el;
+		}}>
 			{#if i === 0 && !isDesktop()}{@render windows()}{/if}
-			{#if trends.error}
+			{#if broken}
 				<StateBlock
 					state="error"
 					title="Could not load trends."
-					onretry={() => trends.fetchData(trends.currentWindow)}
+					busy={trendsBusy}
+					onretry={retryTrends}
 				/>
 			{:else if trends.loading || !trends.data}
 				<StateBlock state="loading" label="Loading trends" />
 			{:else if !newest}
 				<StateBlock state="empty" title="Nothing arrived in this window." />
 			{:else}
-				{#if isDesktop() || buckets.length > 8}
-					<p class="lead">
-						<span class="t-figure">{formatCount(newest[chart.key])}</span>
-						<span class="t-meta slate">{note(chart.key)}</span>
-					</p>
-				{/if}
 				<TrendChart
 					label={chart.title}
 					points={series(chart.key)}
 					{granularity}
 					bars={!isDesktop()}
+					latest={{ value: newest[chart.key], note: note(chart.key) }}
 				/>
 			{/if}
 		</Section>
@@ -306,18 +362,10 @@ const charts = $derived(
 		gap: var(--space-5) var(--space-5);
 		margin-top: var(--space-5);
 	}
-	.figures :global(.a-mark) {
-		display: inline-block;
-		margin-right: var(--space-1);
-	}
-	.windows {
+	.sources {
 		margin-top: var(--space-3);
 	}
-	.lead {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--space-1) var(--space-3);
+	.windows {
 		margin-top: var(--space-3);
 	}
 	@media (width >= 64rem) {
