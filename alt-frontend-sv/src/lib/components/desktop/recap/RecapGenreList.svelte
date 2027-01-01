@@ -32,7 +32,7 @@ const subtitles = $derived(
 					<span class="t-ui">{labels[i]}</span>
 					{#if subtitles[i]}<span class="t-meta slate subtitle" lang={langOf(subtitles[i])}>{subtitles[i]}</span>{/if}
 				</span>
-				<span class="t-meta slate">
+				<span class="t-meta slate count">
 					{#if i === activeIndex}{formatArticles(genre.articleCount)}{:else}{formatCount(genre.articleCount)}<span class="sr-only">{genre.articleCount === 1 ? " article" : " articles"}</span>{/if}
 				</span>
 			</button>
@@ -52,6 +52,10 @@ const subtitles = $derived(
 		border-bottom: var(--rule-row) solid var(--surface-border);
 		text-align: left;
 		overflow-wrap: anywhere;
+	}
+	.count {
+		flex-shrink: 0;
+		white-space: nowrap;
 	}
 	.name {
 		display: grid;

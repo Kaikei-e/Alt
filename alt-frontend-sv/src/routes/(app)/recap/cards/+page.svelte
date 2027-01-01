@@ -97,7 +97,6 @@ async function handleRetry() {
 	const target =
 		root.querySelector<HTMLElement>("article h2") ??
 		root.querySelector<HTMLElement>("h1");
-	if (target) target.tabIndex = -1;
 	target?.focus();
 }
 

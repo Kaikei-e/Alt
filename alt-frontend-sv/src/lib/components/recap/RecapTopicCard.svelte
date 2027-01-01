@@ -1,13 +1,12 @@
 <script lang="ts">
 import type { RecapCard } from "#lib/connect/recap.js";
-import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
-import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { genreLabel } from "#lib/reading/recap-summary.js";
-import { splitCitations } from "#lib/reading/recap-topic.js";
+import { splitByReader, splitCitations } from "#lib/reading/recap-topic.js";
 import Cite from "#lib/ui/Cite.svelte";
 import { formatDate, langOf } from "#lib/ui/format.js";
 import SourceList from "#lib/ui/SourceList.svelte";
 import { safeArticleHref } from "#lib/utils/safeHref.js";
+import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
 interface Props {
 	card: RecapCard;
@@ -17,17 +16,22 @@ const { card }: Props = $props();
 
 const id = $props.id();
 const sorted = $derived([...(card.sources ?? [])].sort((a, b) => a.n - b.n));
-const addresses = $derived(sorted.map((source) => safeArticleHref(source.url)));
-// A list mixes no buttons with links: one unsafe address keeps the others as links.
-const opensHere = $derived(addresses.every((url) => url !== null));
-const sources = $derived(
-	sorted.map((source, i) => ({
-		title: source.title,
-		detail: [source.host, formatDate(source.pubDate)]
-			.filter(Boolean)
-			.join(" · "),
-		href: opensHere ? undefined : (addresses[i] ?? undefined),
-	})),
+const listed = $derived(
+	splitByReader(
+		sorted.map((source) => ({
+			title: source.title,
+			detail: [source.host, formatDate(source.pubDate)]
+				.filter(Boolean)
+				.join(" · "),
+			href: sanitizeHrefUrl(source.url) ?? undefined,
+		})),
+		sorted.map((source) => {
+			const url = safeArticleHref(source.url);
+			return url
+				? { url, title: source.title, publishedAt: source.pubDate ?? null }
+				: null;
+		}),
+	),
 );
 const numberOf = $derived(
 	new Map(sorted.map((source, i) => [source.n, i + 1])),
@@ -40,18 +44,6 @@ function openSource(event: MouseEvent, n: number) {
 	const source = article.querySelector(`#${id}-${n}`);
 	source?.scrollIntoView({ block: "nearest" });
 	source?.querySelector<HTMLElement>("a, button")?.focus();
-}
-
-function read(currentIndex: number) {
-	openReaderOverlay({
-		surface: ReadingSurface.OTHER,
-		items: sorted.map((source, i) => ({
-			url: addresses[i] ?? "",
-			title: source.title,
-			publishedAt: source.pubDate ?? null,
-		})),
-		currentIndex,
-	});
 }
 </script>
 
@@ -82,8 +74,8 @@ function read(currentIndex: number) {
 			<p class="t-body" lang={langOf(card.whyJa)}>{@render cited(card.whyJa)}</p>
 		</div>
 	{/if}
-	{#if sources.length > 0}
-		<SourceList {sources} idPrefix={id} onopen={opensHere ? read : undefined} />
+	{#if listed.rows.length > 0}
+		<SourceList sources={listed.rows} idPrefix={id} onopen={listed.open} />
 	{/if}
 </article>
 

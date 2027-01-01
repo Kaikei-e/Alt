@@ -1,4 +1,6 @@
 import type { RecapReference } from "#lib/connect/recap.js";
+import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
+import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import type { EvidenceLink, RecapGenre } from "#lib/schema/recap.js";
 import { formatDate } from "#lib/ui/format.js";
@@ -86,5 +88,30 @@ export function listRecapSources({
 			...rest.map((link) => toSource(link, link.sourceUrl)),
 		],
 		numberOf: new Map(cited.map((ref, i) => [ref.id, i + 1])),
+	};
+}
+
+/** Rows the reader can take lose their address; `open` is absent if a row would end up a dead button. */
+export function splitByReader(
+	sources: ReturnType<typeof toSource>[],
+	articles: (ReaderArticleItem | null)[],
+) {
+	if (articles.some((article, i) => !article && !sources[i]?.href)) {
+		return { rows: sources, open: undefined };
+	}
+	const items = articles.filter((article) => article !== null);
+	return {
+		rows: sources.map((source, i) =>
+			articles[i] ? { ...source, href: undefined } : source,
+		),
+		open: (index: number) => {
+			const article = articles[index];
+			if (!article) return;
+			openReaderOverlay({
+				surface: ReadingSurface.OTHER,
+				items,
+				currentIndex: items.indexOf(article),
+			});
+		},
 	};
 }

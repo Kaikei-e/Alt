@@ -1,12 +1,10 @@
 <script lang="ts">
-import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
-import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
-import type { ReaderArticleItem } from "#lib/reader/types.js";
 import { genreLabel } from "#lib/reading/recap-summary.js";
 import {
 	listRecapSources,
 	type RecapTopicGenre,
 	readRecapTopic,
+	splitByReader,
 	splitCitations,
 } from "#lib/reading/recap-topic.js";
 import Button from "#lib/ui/Button.svelte";
@@ -30,12 +28,7 @@ const topic = $derived(readRecapTopic(genre));
 const cited = $derived(listRecapSources(genre));
 const label = $derived(genreLabel(genre.genre));
 const count = $derived(cited.sources.length);
-// A list mixes no buttons with links: one source the reader cannot take keeps every address.
-const articles = $derived(
-	cited.articles.every((a): a is ReaderArticleItem => a !== null)
-		? cited.articles
-		: null,
-);
+const listed = $derived(splitByReader(cited.sources, cited.articles));
 
 let expanded = $state(false);
 const isOpen = $derived(!collapsible || expanded);
@@ -47,15 +40,6 @@ function showSource(event: MouseEvent, n: number) {
 	const source = article.querySelector(`#${id}-${n}`);
 	source?.scrollIntoView({ block: "nearest" });
 	source?.querySelector<HTMLElement>("a, button")?.focus();
-}
-
-function read(currentIndex: number) {
-	if (!articles) return;
-	openReaderOverlay({
-		surface: ReadingSurface.OTHER,
-		items: articles,
-		currentIndex,
-	});
 }
 </script>
 
@@ -69,8 +53,8 @@ function read(currentIndex: number) {
 		lang={langOf(topic.headline)}
 		tabindex="-1"
 	>{topic.headline ?? label}</h2>
-	{#if !collapsible && articles?.length}
-		<Button variant="quiet" onclick={() => read(0)}>Read this article</Button>
+	{#if !collapsible && listed.open && cited.articles[0]}
+		<Button variant="quiet" onclick={() => listed.open?.(0)}>Read this article</Button>
 	{/if}
 
 	<Section title="Key points">
@@ -104,11 +88,7 @@ function read(currentIndex: number) {
 
 	{#if isOpen && count > 0}
 		<Section title="Sources">
-			<SourceList
-				sources={articles ? cited.sources.map((s) => ({ ...s, href: undefined })) : cited.sources}
-				idPrefix={id}
-				onopen={articles ? read : undefined}
-			/>
+			<SourceList sources={listed.rows} idPrefix={id} onopen={listed.open} />
 		</Section>
 	{/if}
 </article>
