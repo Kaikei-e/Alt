@@ -153,4 +153,14 @@ describe("MorningLetterDocumentCore sources", () => {
 			.toBe("Harbour gates open");
 		expect(location.hash).toBe("");
 	});
+
+	it("names nothing that has no role to be named", async () => {
+		const { container } = await render(MorningLetterDocumentCore, {
+			letter,
+			sources: [],
+			sourcesLoading: false,
+		});
+
+		expect(container.querySelector("footer[aria-label]")).toBeNull();
+	});
 });
