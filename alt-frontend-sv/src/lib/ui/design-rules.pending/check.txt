@@ -1,15 +1,10 @@
 lib/components/admin/monitor/AlertsPanel.svelte
-lib/components/admin/monitor/AttentionSummary.svelte
 lib/components/admin/monitor/CertificatesPanel.svelte
 lib/components/admin/monitor/GoldenSignalsRow.svelte
 lib/components/admin/monitor/HostResources.svelte
 lib/components/admin/monitor/MetricCard.svelte
-lib/components/admin/monitor/MonitorErrorBanner.svelte
-lib/components/admin/monitor/MonitorHeader.svelte
 lib/components/admin/monitor/MonitorSparkline.svelte
 lib/components/admin/monitor/PipelinesPanel.svelte
 lib/components/admin/monitor/SLOBurnPanel.svelte
 lib/components/admin/monitor/ServiceDrilldown.svelte
 lib/components/admin/monitor/ServiceREDTable.svelte
-lib/components/admin/monitor/TimeRangePicker.svelte
-routes/(app)/admin/monitor/+page.svelte
