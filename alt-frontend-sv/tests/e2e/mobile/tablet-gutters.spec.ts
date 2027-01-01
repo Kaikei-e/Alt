@@ -1,5 +1,6 @@
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
+import { THEME_UNOPENED_ID } from "../infra/data/themes";
 
 const SIZES = [
 	{ width: 820, height: 1180 },
@@ -21,7 +22,14 @@ const PATHS = [
 	"knowledge/takeaways",
 	"augur/history",
 	"acolyte",
+	"feeds/tag-trail",
 	"dashboard",
+	"recap",
+	"recap/cards",
+	"recap/morning-letter",
+	"stats",
+	"recap/job-status",
+	`knowledge/themes/${THEME_UNOPENED_ID}`,
 	"augur",
 	"settings/feeds",
 	"settings/notifications",

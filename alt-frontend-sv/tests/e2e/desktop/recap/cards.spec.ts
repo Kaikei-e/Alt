@@ -29,10 +29,10 @@ test.describe("Desktop Topic Cards", () => {
 			"Updated",
 		);
 
-		// Job window: rendered with window label and local date format
+		// Job window: from when to when
 		await expect(desktopRecapCardsPage.jobWindow).toBeVisible();
 		await expect(desktopRecapCardsPage.jobWindow).toContainText(
-			"72-hour window",
+			/, \d\d:\d\d to /,
 		);
 		if (!mockData.job) {
 			throw new Error("mockData.job is required for this test");
@@ -71,10 +71,10 @@ test.describe("Desktop Topic Cards", () => {
 		const sources1 = desktopRecapCardsPage.getCardSources(1);
 		await expect(sources1).toHaveCount(2);
 		const firstSource = sources1.first();
-		await expect(firstSource).toHaveAttribute("target", "_blank");
-		const rel = await firstSource.getAttribute("rel");
-		expect(rel).toContain("noopener");
-		await expect(firstSource).toContainText("[1]");
+		// A source opens in the app's reader, not in a new tab.
+		await expect(firstSource.getByRole("button")).toBeVisible();
+		await expect(firstSource.getByRole("link")).toHaveCount(0);
+		await expect(firstSource).toContainText("1");
 		await expect(firstSource).toContainText("国内オープンソースAIの動向 1");
 		await expect(firstSource).toContainText("example.com");
 
@@ -110,7 +110,7 @@ test.describe("Desktop Topic Cards", () => {
 
 		await expect(desktopRecapCardsPage.emptyState).toBeVisible();
 		await expect(desktopRecapCardsPage.emptyState).toContainText(
-			"No topic cards yet",
+			"No topic cards yet.",
 		);
 		await expect(desktopRecapCardsPage.emptyState).toContainText(
 			"Topic cards will appear here after the first daily run.",

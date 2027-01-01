@@ -1,4 +1,5 @@
 import { cubicOut } from "svelte/easing";
+import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
 
 const FLIGHT_MS = 200;
 
@@ -20,7 +21,7 @@ export function createFling() {
 		},
 		/** For `out:`. An undo revives the card with these options, so `css` reads the latest aim. */
 		leave: (_card: Element) => ({
-			duration: to === 0 ? 0 : FLIGHT_MS,
+			duration: to === 0 || prefersReducedMotion() ? 0 : FLIGHT_MS,
 			easing: cubicOut,
 			css: (t: number) => `${slidBy(to + (from - to) * t)}; z-index: 1`,
 		}),

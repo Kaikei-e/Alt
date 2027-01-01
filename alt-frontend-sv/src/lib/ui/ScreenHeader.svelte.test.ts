@@ -8,6 +8,13 @@ import Section from "./Section.svelte";
 import { html } from "./test-snippet";
 
 describe("ScreenHeader", () => {
+	it("can take the focus when what was focused is gone", async () => {
+		await render(ScreenHeader, { props: { title: "Library" } });
+		const heading = page.getByRole("heading").element() as HTMLElement;
+		heading.focus();
+		expect(document.activeElement).toBe(heading);
+	});
+
 	it("is the screen's one first-level heading, with its summary beside it", async () => {
 		await render(ScreenHeader, {
 			props: { title: "Today", summary: "Tue, Jan 5" },
@@ -18,13 +25,6 @@ describe("ScreenHeader", () => {
 		const style = getComputedStyle(heading.element());
 		expect(style.fontFamily).toContain("Playfair Display");
 		expect(style.fontSize).toBe("22px");
-	});
-
-	it("sets the name of a screen without reading matter in the plain face", async () => {
-		await render(ScreenHeader, { props: { title: "Statistics", plain: true } });
-		expect(
-			getComputedStyle(page.getByRole("heading").element()).fontFamily,
-		).toMatch(/^"?Source Sans 3/);
 	});
 });
 

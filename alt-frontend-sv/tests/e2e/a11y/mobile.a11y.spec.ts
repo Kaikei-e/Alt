@@ -445,6 +445,7 @@ test.describe("Keyboard Navigation", () => {
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
 		await page.waitForLoadState("domcontentloaded");
 		await expect(page.getByTestId("visual-preview-card")).toBeVisible();
+		await expect(page.locator("body.hydrated")).toBeAttached();
 
 		// Tab to interactive elements
 		await page.keyboard.press("Tab");

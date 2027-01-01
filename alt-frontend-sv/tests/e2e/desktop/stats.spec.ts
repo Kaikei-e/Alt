@@ -55,7 +55,7 @@ test.describe("Desktop Statistics", () => {
 		await expect(desktopStatsPage.unsummarizedLabel).toBeVisible();
 	});
 
-	test("shows Activity Log heading", async ({ desktopStatsPage }) => {
+	test("shows the articles chart", async ({ desktopStatsPage }) => {
 		await desktopStatsPage.goto();
 		await desktopStatsPage.waitForStatsLoaded();
 

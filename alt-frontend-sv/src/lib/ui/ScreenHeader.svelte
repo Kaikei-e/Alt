@@ -7,15 +7,15 @@ interface Props {
 	summary?: string;
 	/** One way onward, in place of a summary. */
 	action?: Snippet;
-	/** For the screens that hold no reading matter: figures, settings, forms. */
-	plain?: boolean;
+	/** Takes the focus when what was focused is gone. */
+	heading?: HTMLElement | null;
 }
 
-const { title, summary, action, plain = false }: Props = $props();
+let { title, summary, action, heading = $bindable(null) }: Props = $props();
 </script>
 
-<header class={["a-screen", plain && "a-screen--plain"]}>
-	<h1 class="t-screen">{title}</h1>
+<header class="a-screen">
+	<h1 bind:this={heading} class="t-screen" tabindex="-1">{title}</h1>
 	{#if summary}<p class="t-meta slate">{summary}</p>{/if}
 	{@render action?.()}
 </header>

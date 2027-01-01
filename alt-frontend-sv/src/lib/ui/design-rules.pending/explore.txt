@@ -1,4 +1,3 @@
-lib/components/desktop/tag-trail/DesktopTagTrailScreen.svelte
 lib/components/desktop/tag-verse/HUDArticlesTab.svelte
 lib/components/desktop/tag-verse/HUDRecapsTab.svelte
 lib/components/desktop/tag-verse/RecapDetailModal.svelte
@@ -9,11 +8,4 @@ lib/components/desktop/tag-verse/TagVerseScreen.svelte
 lib/components/desktop/tag-verse/TagVerseToolbar.svelte
 lib/components/desktop/tag-verse/TopicsKey.svelte
 lib/components/desktop/tag-verse/scene/TagNodes.svelte
-lib/components/mobile/tag-trail/RandomFeedCard.svelte
-lib/components/mobile/tag-trail/TagArticleList.svelte
-lib/components/mobile/tag-trail/TagChip.svelte
-lib/components/mobile/tag-trail/TagChipList.svelte
-lib/components/mobile/tag-trail/TagTrailBreadcrumb.svelte
-lib/components/mobile/tag-trail/TagTrailScreen.svelte
-routes/(app)/feeds/tag-trail/+page.svelte
 routes/(app)/feeds/tag-verse/+page.svelte

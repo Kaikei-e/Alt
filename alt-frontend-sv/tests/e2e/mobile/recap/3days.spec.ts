@@ -32,7 +32,9 @@ test.describe("Mobile 3-Day Recap", () => {
 		await mobile3DayRecapPage.waitForRecapLoaded();
 
 		// Content should be visible (no error)
-		await expect(page.locator("body")).not.toContainText("Error loading recap");
+		await expect(page.locator("body")).not.toContainText(
+			"Could not load the recap.",
+		);
 	});
 
 	test("shows empty state when no data", async ({
@@ -79,7 +81,7 @@ test.describe("Mobile 3-Day Recap", () => {
 			.soft((await mobile3DayRecapPage.retryButton.boundingBox())?.height)
 			.toBeGreaterThanOrEqual(44);
 		await expect(
-			page.getByRole("alert").filter({ hasText: "Error loading recap" }),
+			page.getByRole("alert").filter({ hasText: "Could not load the recap." }),
 		).toBeVisible();
 	});
 
@@ -141,5 +143,59 @@ test.describe("Mobile 3-Day Recap", () => {
 		await expect(page).toHaveURL(/\/recap$/);
 		await expect(page.getByRole("textbox")).toHaveCount(0);
 		await expect(page.getByTestId("recap-skeleton-container")).toHaveCount(0);
+	});
+});
+
+test.describe("Mobile 3-Day Recap, by finger", () => {
+	// Only Chromium takes real touches from a test, and only real touches scroll.
+	test.skip(({ browserName }) => browserName !== "chromium");
+
+	test("pulling back down through a topic keeps that topic", async ({
+		page,
+		mobile3DayRecapPage,
+	}) => {
+		const points = [1, 2, 3, 4, 5].map(
+			(n) => `Point ${n}. ${"It goes on for a while. ".repeat(30)}`,
+		);
+		const genre = (name: string, title: string) => ({
+			genre: name,
+			summary: [title, ...points].join("\n"),
+			bullets: points,
+			articleCount: 2,
+			clusterCount: 1,
+		});
+		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
+			fulfillJson(route, {
+				...CONNECT_RECAP_RESPONSE,
+				genres: [genre("science", "The first topic"), genre("ai", "Second")],
+			}),
+		);
+		await mobile3DayRecapPage.goto();
+		const heading = page.getByRole("heading", { level: 2 }).first();
+		await expect(heading).toHaveText("The first topic");
+		await page
+			.getByRole("button", { name: /^Show all points/ })
+			.or(page.getByRole("button", { name: "Read in full" }))
+			.click();
+		await page.mouse.wheel(0, 600);
+		const scrolled = () => page.evaluate(() => window.scrollY);
+		await expect.poll(scrolled).toBeGreaterThan(300);
+		const before = await scrolled();
+
+		const cdp = await page.context().newCDPSession(page);
+		const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+			cdp.send("Input.dispatchTouchEvent", {
+				type,
+				touchPoints: y === undefined ? [] : [{ x: 200, y }],
+			});
+		// A start this near the top is what a cancelled pointer once read as a flick.
+		await touch("touchStart", 100);
+		for (let y = 130; y <= 400; y += 30) await touch("touchMove", y);
+		await touch("touchEnd");
+
+		await expect.poll(scrolled).toBeLessThan(before);
+		// A card that left is still drawn while it flies.
+		await expect(page.getByTestId("swipe-recap-card")).toHaveCount(1);
+		await expect(heading).toHaveText("The first topic");
 	});
 });

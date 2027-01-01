@@ -16,10 +16,10 @@ export class Mobile3DayRecapPage extends BasePage {
 		super(page);
 
 		this.skeletonContainer = page.getByTestId("recap-skeleton-container");
-		this.errorMessage = page.getByText("Error loading recap");
+		this.errorMessage = page.getByText("Could not load the recap.");
 		this.retryButton = page.getByRole("button", { name: /retry/i });
-		this.emptyState = page.getByText("No Recap Yet");
-		this.topicCardsLink = page.getByRole("link", { name: "Topic cards" });
+		this.emptyState = page.getByText("No recap yet.");
+		this.topicCardsLink = page.getByRole("link", { name: "Topic Cards" });
 	}
 
 	get url(): string {
