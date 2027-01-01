@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import { formatPublishedDate } from "#lib/utils/feed.js";
+import { formatDate } from "#lib/ui/format.js";
 import { renderFeedFixture } from "../../../../../tests/fixtures/feeds";
 import DesktopFeedCard from "./DesktopFeedCard.svelte";
 
@@ -19,11 +19,9 @@ describe("DesktopFeedCard", () => {
 			props: { feed: renderFeedFixture, onSelect: vi.fn() },
 		});
 
-		// Dateline shows date · author in a single span
+		// The date stands at the side of the row, the author under the title.
 		await expect
-			.element(
-				page.getByText(formatPublishedDate(renderFeedFixture.created_at)),
-			)
+			.element(page.getByText(formatDate(renderFeedFixture.created_at)))
 			.toBeInTheDocument();
 	});
 
@@ -48,7 +46,7 @@ describe("DesktopFeedCard", () => {
 			.toBeInTheDocument();
 	});
 
-	it("shows unread stripe for unread items", async () => {
+	it("is a button for an unread item", async () => {
 		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, isRead: false, onSelect: vi.fn() },
 		});
