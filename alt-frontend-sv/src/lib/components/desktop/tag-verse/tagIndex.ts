@@ -1,4 +1,6 @@
 import type { TagCloudItem } from "#lib/connect/index.js";
+import { TAG_LIMIT } from "#lib/tag-verse/tag-cloud.svelte.js";
+import { pluralize } from "#lib/ui/format.js";
 
 export const DETAIL_PANEL_WIDTH_PX = 400;
 
@@ -25,18 +27,36 @@ export function filterTagsForIndex(
 	return sorted.filter((tag) => tag.tagName.toLowerCase().includes(normalized));
 }
 
-export function sumTagArticleCounts(tags: readonly TagCloudItem[]): number {
-	let sum = 0;
-	for (const tag of tags) {
-		sum += tag.articleCount;
-	}
-	return sum;
+export function tagCountLabel(count: number): string {
+	return count >= TAG_LIMIT
+		? `The ${TAG_LIMIT} most used tags`
+		: pluralize(count, "tag");
 }
 
-export function formatCountLabel(
-	count: number,
-	singular: string,
-	plural = `${singular}s`,
-): string {
-	return `${count} ${count === 1 ? singular : plural}`;
+export interface TagTopic {
+	clusterId: number;
+	label: string;
+	tags: TagCloudItem[];
+}
+
+// Named like the 3D view's Topics key, without pulling three.js in with its scene model.
+export function groupTagsByTopic(
+	all: readonly TagCloudItem[],
+	shown: readonly TagCloudItem[],
+): TagTopic[] {
+	const named = sortTagsForIndex(all);
+	const ids = [...new Set(shown.map((tag) => Math.max(0, tag.clusterId)))];
+	return ids
+		.sort((a, b) => (a || Infinity) - (b || Infinity))
+		.map((clusterId) => ({
+			clusterId,
+			label: clusterId
+				? named
+						.filter((tag) => tag.clusterId === clusterId)
+						.slice(0, 2)
+						.map((tag) => tag.tagName)
+						.join(" · ")
+				: "Other tags",
+			tags: shown.filter((tag) => Math.max(0, tag.clusterId) === clusterId),
+		}));
 }

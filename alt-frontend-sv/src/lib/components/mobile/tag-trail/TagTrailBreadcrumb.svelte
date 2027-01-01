@@ -46,6 +46,7 @@ $effect(() => {
 		display: flex;
 		align-items: center;
 		overflow-x: auto;
+		padding: var(--space-2);
 		scrollbar-width: none;
 		gap: 0 var(--space-2);
 	}
@@ -60,6 +61,7 @@ $effect(() => {
 
 	.name {
 		max-width: calc(var(--space-16) * 2);
+		padding-bottom: var(--space-1);
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;

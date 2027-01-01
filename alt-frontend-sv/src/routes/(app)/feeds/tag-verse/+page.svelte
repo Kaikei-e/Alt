@@ -1,46 +1,58 @@
 <script lang="ts">
-import { onMount } from "svelte";
-import TagVerseScreen from "#lib/components/desktop/tag-verse/TagVerseScreen.svelte";
-import { isDesktop, isMobile } from "#lib/stores/viewport.svelte.js";
-import { goto } from "$app/navigation";
+import type { Component } from "svelte";
+import TagList from "#lib/components/desktop/tag-verse/TagList.svelte";
+import { rememberList } from "#lib/lists/remember-list.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { TagCloud } from "#lib/tag-verse/tag-cloud.svelte.js";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 
-// Deliberately `onMount` and deliberately not an `$effect`: this is an arrival
-// check, not a viewport binding. Tag Verse is a WebGL tag cloud built for a
-// pointer and a wide canvas, so a phone-sized *arrival* is handed to Knowledge
-// Home rather than shown a screen it cannot use. Turning a phone is not an
-// arrival, and neither is dragging a desktop window across 768px — a `goto` in
-// an `$effect` would fire on both.
-//
-// So the narrow branch has to stand on its own, because `onMount` will not run
-// again to rescue it. It says what happened and offers the same exit the
-// redirect would have taken.
-onMount(() => {
-	if (isMobile()) {
-		goto("/today", { replace: true });
+const cloud = new TagCloud();
+
+// Fetched only where it is shown: it brings three.js with it.
+let Screen = $state<Component<{ cloud: TagCloud }> | null>(null);
+let screenFailed = $state(false);
+
+async function loadScreen() {
+	try {
+		Screen = (
+			await import("#lib/components/desktop/tag-verse/TagVerseScreen.svelte")
+		).default;
+	} catch {
+		screenFailed = true;
 	}
+}
+
+$effect(() => {
+	if (isDesktop() && !Screen) void loadScreen();
 });
+
+rememberList(
+	"tag-verse",
+	() => cloud.snapshot(),
+	(saved) => cloud.restore(saved),
+);
 </script>
 
 <svelte:head>
 	<title>Tag Verse - Alt</title>
 </svelte:head>
 
-{#if isDesktop()}
-	<TagVerseScreen />
+{#if !isDesktop()}
+	<TagList {cloud} />
+{:else if screenFailed}
+	<div class="a-page">
+		<!-- A deploy replaces the files an open tab was going to ask for, so only a reload helps. -->
+		<StateBlock
+			state="error"
+			title="Could not load the 3D view."
+			text="Alt may have been updated. Retry reloads the page."
+			onretry={() => location.reload()}
+		/>
+	</div>
+{:else if Screen}
+	<Screen {cloud} />
 {:else}
-	<div
-		class="flex h-[100dvh] flex-col items-center justify-center gap-3 p-8 text-center"
-		style="background: var(--app-bg);"
-	>
-		<p class="text-muted-foreground">
-			Tag Verse is available on desktop only.
-		</p>
-		<a
-			href="/today"
-			class="text-sm underline underline-offset-4"
-			style="color: var(--text-primary);"
-		>
-			Go to Today
-		</a>
+	<div class="a-page">
+		<StateBlock state="loading" label="Loading the 3D view" />
 	</div>
 {/if}

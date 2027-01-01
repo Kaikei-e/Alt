@@ -23,6 +23,7 @@ const PATHS = [
 	"augur/history",
 	"acolyte",
 	"feeds/tag-trail",
+	"feeds/tag-verse",
 	"dashboard",
 	"recap",
 	"recap/cards",
