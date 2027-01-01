@@ -14,7 +14,7 @@ describe("RecapSummaryWidget", () => {
 			.element(page.getByRole("heading", { level: 2, name: "Technology" }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("3-day recap · Apr 10 · 45 articles"))
+			.element(page.getByText(/^3-day recap · Apr 10.* · 45 articles$/))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText(/AI infrastructure spending continues/))
@@ -32,7 +32,7 @@ describe("RecapSummaryWidget", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("link", { name: /Policy & Regulation/ }))
-			.toHaveTextContent("28 articles");
+			.toMatchTextContent(/28 articles/);
 		await expect
 			.element(page.getByRole("link", { name: /Research/ }))
 			.toHaveAttribute("href", "/recap");
@@ -69,7 +69,7 @@ describe("RecapSummaryWidget", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not load the recap.");
+			.toMatchTextContent(/Could not load the recap\./);
 		expect(page.getByText("Service unavailable").elements()).toHaveLength(0);
 		await page.getByRole("button", { name: "Retry" }).click();
 		expect(onRetry).toHaveBeenCalledOnce();

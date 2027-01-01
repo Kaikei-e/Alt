@@ -18,7 +18,7 @@ describe("UnreadFeedsWidget", () => {
 			.element(row)
 			.toHaveAttribute("href", "https://example.com/tsmc-3nm");
 		await expect.element(row).toHaveAttribute("target", "_blank");
-		await expect.element(row).toHaveTextContent("Reuters");
+		await expect.element(row).toMatchTextContent(/Reuters/);
 		await expect
 			.element(page.getByRole("link", { name: /OpenAI Releases GPT-5/ }))
 			.toBeInTheDocument();
@@ -65,7 +65,7 @@ describe("UnreadFeedsWidget", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not load new articles.");
+			.toMatchTextContent(/Could not load new articles\./);
 		expect(page.getByText("Network failure").elements()).toHaveLength(0);
 		await page.getByRole("button", { name: "Retry" }).click();
 		expect(onRetry).toHaveBeenCalledOnce();

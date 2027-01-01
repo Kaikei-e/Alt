@@ -84,6 +84,7 @@ import { flushReadingEvents } from "#lib/reading/instrumentation.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import Page from "./+page.svelte";
+import "../../layout.css";
 
 async function settle(ms = 120) {
 	await new Promise((resolve) => setTimeout(resolve, ms));

@@ -17,7 +17,8 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		await expect(section).toBeVisible();
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(3);
 		await expect(section.getByText("saved 10 days ago")).toBeVisible();
-		await expect(section.getByText("Open question")).toBeVisible();
+		await expect(section.getByText("Question", { exact: true })).toBeVisible();
+		await expect(section.getByText("open question")).toHaveCount(0);
 		await expect(
 			section.getByText('Related to "Chip supply chains"'),
 		).toBeVisible();
@@ -52,7 +53,7 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		await expect(section).toBeVisible();
 		await expect(section.getByText("Nothing to revisit today.")).toBeVisible();
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(0);
-		await expect(page.getByTestId("today-recall-count")).toHaveText("42");
+		await expect(page.getByTestId("today-recall-count")).toHaveText("All 42");
 	});
 
 	test("opening a revisit row and going back returns to /today", async ({

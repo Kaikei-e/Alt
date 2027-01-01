@@ -131,7 +131,7 @@ describe("mobile menu", () => {
 	it("names each place as the sidebar does", () => {
 		const names = new Map(
 			getSidebarEntries(true)
-				.flatMap((e) => [...(e.children ?? []), e])
+				.flatMap((e) => [e, ...(e.children ?? [])])
 				.map((d) => [d.href, d.label]),
 		);
 		for (const item of MOBILE_MENU_SECTIONS.flatMap((s) => s.items)) {

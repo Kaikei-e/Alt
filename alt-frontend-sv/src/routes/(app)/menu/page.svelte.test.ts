@@ -29,6 +29,7 @@ vi.mock("#lib/api/client/feeds.js", { spy: true });
 
 import { getUnreadCountClient } from "#lib/api/client/feeds.js";
 import Page from "./+page.svelte";
+import "../../layout.css";
 
 // An iPad Air is 820x1180 upright; rotated it is 1180 wide, past the 64rem
 // breakpoint. Both orientations are the same tablet, so a rotation must not
@@ -141,7 +142,7 @@ describe("Menu page", () => {
 
 		await expect
 			.element(page.getByRole("link", { name: /^Library/ }))
-			.toHaveTextContent("1,043 unread today");
+			.toMatchTextContent(/1,043 unread today/);
 	});
 
 	it("keeps the rows when the count cannot be read", async () => {

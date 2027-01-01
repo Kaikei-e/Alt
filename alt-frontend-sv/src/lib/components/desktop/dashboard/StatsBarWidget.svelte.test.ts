@@ -66,7 +66,7 @@ describe("StatsBarWidget", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not load figures.");
+			.toMatchTextContent(/Could not load figures\./);
 		await page.getByRole("button", { name: "Retry" }).click();
 		expect(onReconnect).toHaveBeenCalledOnce();
 	});

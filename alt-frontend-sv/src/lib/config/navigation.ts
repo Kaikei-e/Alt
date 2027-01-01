@@ -1,29 +1,17 @@
 import type { LucideIcon } from "@lucide/svelte";
 import {
-	Activity,
 	BarChart3,
-	Bell,
 	Bird,
 	BookMarked,
 	BookOpen,
 	CalendarRange,
-	Compass,
-	Eye,
-	Heart,
-	Home,
 	Layers,
 	LayoutGrid,
-	Link as LinkIcon,
 	Menu,
-	MessagesSquare,
-	Newspaper,
-	Orbit,
 	Rss,
 	ScrollText,
 	Search,
-	ShieldCheck,
-	Sparkles,
-	Tag,
+	Settings,
 } from "@lucide/svelte";
 import { absentFeatureAt, type OptionalStack } from "./optional-stacks";
 
@@ -33,110 +21,173 @@ export interface NavTab {
 	icon: LucideIcon;
 }
 
-export interface MobileMenuItem {
+export interface Destination {
 	label: string;
 	href: string;
-	icon: LucideIcon;
-	badge?: string;
 	requiresAdmin?: boolean;
 }
 
+export interface SidebarEntry extends Destination {
+	icon: LucideIcon;
+	/** Listed only while the reader is on this destination or one of these. */
+	children?: Destination[];
+}
+
+export type MobileMenuItem = Destination;
+
 export interface MobileMenuSection {
+	/** Empty for the group that needs no heading. */
 	title: string;
 	items: MobileMenuItem[];
 }
 
-/**
- * Persistent bottom navigation tabs for mobile.
- * Five top-level destinations following Material 3 / NN/g guidance.
- */
+/** Each screen is named once; the sidebar, the menu and the tabs take the name from here. */
+const TO = {
+	today: { label: "Today", href: "/today" },
+	swipe: { label: "Swipe", href: "/feeds/swipe/visual-preview" },
+	gallery: { label: "Gallery", href: "/feeds/visual-preview" },
+	library: { label: "Library", href: "/feeds" },
+	favorites: { label: "Favorites", href: "/feeds/favorites" },
+	viewed: { label: "Viewed", href: "/feeds/viewed" },
+	tagTrail: { label: "Tag Trail", href: "/feeds/tag-trail" },
+	tagVerse: { label: "Tag Verse", href: "/feeds/tag-verse" },
+	themes: { label: "Themes", href: "/knowledge" },
+	takeaways: { label: "Takeaways", href: "/knowledge/takeaways" },
+	search: { label: "Search", href: "/search" },
+	recap: { label: "3-Day Recap", href: "/recap" },
+	topicCards: { label: "Topic Cards", href: "/recap/cards" },
+	morningLetter: { label: "Morning Letter", href: "/recap/morning-letter" },
+	dailyPulse: { label: "Daily Pulse", href: "/dashboard" },
+	augur: { label: "Ask Augur", href: "/augur" },
+	history: { label: "History", href: "/augur/history" },
+	acolyte: { label: "Acolyte Reports", href: "/acolyte" },
+	statistics: { label: "Statistics", href: "/stats" },
+	jobStatus: { label: "Job Status", href: "/recap/job-status" },
+	monitor: {
+		label: "System Monitor",
+		href: "/admin/monitor",
+		requiresAdmin: true,
+	},
+	knowledgeHome: {
+		label: "Knowledge Home",
+		href: "/admin/knowledge-home",
+		requiresAdmin: true,
+	},
+	feeds: { label: "Feeds", href: "/settings/feeds" },
+	notifications: { label: "Notifications", href: "/settings/notifications" },
+	menu: { label: "Menu", href: "/menu" },
+} satisfies Record<string, Destination>;
+
+/** The five phone tabs. */
 export const NAV_TABS: NavTab[] = [
-	{ label: "Today", href: "/today", icon: BookOpen },
-	{ label: "Swipe", href: "/feeds/swipe/visual-preview", icon: Layers },
-	{ label: "Gallery", href: "/feeds/visual-preview", icon: LayoutGrid },
-	{ label: "Themes", href: "/knowledge", icon: BookMarked },
-	{ label: "Menu", href: "/menu", icon: Menu },
+	{ ...TO.today, icon: BookOpen },
+	{ ...TO.swipe, icon: Layers },
+	{ ...TO.gallery, icon: LayoutGrid },
+	{ ...TO.themes, icon: BookMarked },
+	{ ...TO.menu, icon: Menu },
 ];
 
-/**
- * Mobile Menu page sections.
- * Holds every secondary destination not represented as a primary tab.
- * Items here MUST NOT duplicate hrefs in NAV_TABS (enforced by tests).
- */
+const SIDEBAR: SidebarEntry[] = [
+	{ ...TO.today, icon: BookOpen },
+	{ ...TO.gallery, icon: LayoutGrid },
+	{
+		...TO.library,
+		icon: Rss,
+		children: [TO.favorites, TO.viewed, TO.tagTrail, TO.tagVerse],
+	},
+	{ ...TO.themes, icon: BookMarked, children: [TO.takeaways] },
+	{ ...TO.search, icon: Search },
+	{
+		...TO.recap,
+		icon: CalendarRange,
+		children: [TO.topicCards, TO.morningLetter, TO.dailyPulse],
+	},
+	{ ...TO.augur, icon: Bird, children: [TO.history] },
+	{ ...TO.acolyte, icon: ScrollText },
+	{
+		...TO.statistics,
+		icon: BarChart3,
+		children: [TO.jobStatus, TO.monitor, TO.knowledgeHome],
+	},
+	{
+		label: "Settings",
+		href: TO.feeds.href,
+		icon: Settings,
+		children: [TO.feeds, TO.notifications],
+	},
+];
+
+/** Every screen the bottom tabs do not hold. */
 export const MOBILE_MENU_SECTIONS: MobileMenuSection[] = [
+	{ title: "", items: [TO.search] },
 	{
 		title: "Browse",
+		items: [TO.library, TO.favorites, TO.viewed, TO.tagTrail, TO.tagVerse],
+	},
+	{
+		title: "Digest and ask",
 		items: [
-			{ label: "Search", href: "/search", icon: Search },
-			{ label: "Library", href: "/feeds", icon: Rss },
-			{ label: "Favorites", href: "/feeds/favorites", icon: Heart },
-			{ label: "Viewed", href: "/feeds/viewed", icon: Eye },
-			{ label: "Tag Trail", href: "/feeds/tag-trail", icon: Compass },
-			{
-				label: "Tag Verse",
-				href: "/feeds/tag-verse",
-				icon: Orbit,
-				badge: "Desktop",
-			},
-			{ label: "Articles by Tag", href: "/articles/by-tag", icon: Tag },
+			TO.recap,
+			TO.morningLetter,
+			TO.dailyPulse,
+			TO.augur,
+			TO.history,
+			TO.acolyte,
 		],
 	},
 	{
-		title: "Recap",
+		title: "Alt",
 		items: [
-			{ label: "3-Day Recap", href: "/recap", icon: CalendarRange },
-			{
-				label: "Morning Letter",
-				href: "/recap/morning-letter",
-				icon: Newspaper,
-			},
-			{ label: "Job Status", href: "/recap/job-status", icon: Activity },
-		],
-	},
-	{
-		title: "AI & Insights",
-		items: [
-			{ label: "Augur", href: "/augur", icon: Bird },
-			{
-				label: "Augur History",
-				href: "/augur/history",
-				icon: MessagesSquare,
-			},
-			{ label: "Acolyte Reports", href: "/acolyte", icon: ScrollText },
-			{ label: "Statistics", href: "/stats", icon: BarChart3 },
-			{
-				label: "Daily Pulse",
-				href: "/dashboard",
-				icon: Sparkles,
-				badge: "Desktop",
-			},
-		],
-	},
-	{
-		title: "Settings",
-		items: [
-			{ label: "Manage Feed Links", href: "/settings/feeds", icon: LinkIcon },
-			{ label: "Notifications", href: "/settings/notifications", icon: Bell },
-		],
-	},
-	{
-		title: "Admin",
-		items: [
-			{
-				label: "Knowledge Home Admin",
-				href: "/admin/knowledge-home",
-				icon: ShieldCheck,
-				requiresAdmin: true,
-			},
-			{
-				label: "System Monitor",
-				href: "/admin/monitor",
-				icon: Activity,
-				requiresAdmin: true,
-			},
+			TO.feeds,
+			TO.notifications,
+			TO.statistics,
+			TO.jobStatus,
+			TO.monitor,
+			TO.knowledgeHome,
 		],
 	},
 ];
+
+function isOffered(
+	item: Destination,
+	isAdmin: boolean,
+	absentStacks: OptionalStack[],
+): boolean {
+	return (
+		(!item.requiresAdmin || isAdmin) &&
+		!absentFeatureAt(item.href, absentStacks)
+	);
+}
+
+export function getSidebarEntries(
+	isAdmin: boolean,
+	absentStacks: OptionalStack[] = [],
+): SidebarEntry[] {
+	return SIDEBAR.flatMap((entry) => {
+		const children = entry.children?.filter((child) =>
+			isOffered(child, isAdmin, absentStacks),
+		);
+		if (isOffered(entry, isAdmin, absentStacks)) {
+			return [{ ...entry, children }];
+		}
+		// A screen outlives the parent whose stack is absent, so it is listed on its own.
+		return (children ?? []).map((child) => ({ ...child, icon: entry.icon }));
+	});
+}
+
+/** The sidebar destination a path belongs to. */
+export function currentHref(pathname: string): string | undefined {
+	if (pathname === "/feeds/search") return TO.search.href;
+	return SIDEBAR.flatMap((entry) => [entry, ...(entry.children ?? [])])
+		.map((item) => item.href)
+		.filter(
+			(href) =>
+				pathname === href ||
+				// Library owns no path below its own: the other feed screens are their own places.
+				(href !== TO.library.href && pathname.startsWith(`${href}/`)),
+		)
+		.sort((a, b) => b.length - a.length)[0];
+}
 
 export function getVisibleMobileMenuSections(
 	isAdmin: boolean,
@@ -144,13 +195,8 @@ export function getVisibleMobileMenuSections(
 ): MobileMenuSection[] {
 	return MOBILE_MENU_SECTIONS.map((section) => ({
 		...section,
-		items: section.items.filter(
-			(item) =>
-				(!item.requiresAdmin || isAdmin) &&
-				!absentFeatureAt(item.href, absentStacks),
+		items: section.items.filter((item) =>
+			isOffered(item, isAdmin, absentStacks),
 		),
 	})).filter((section) => section.items.length > 0);
 }
-
-// Re-export Home icon for callers that want it without depending on lucide directly.
-export { Home };

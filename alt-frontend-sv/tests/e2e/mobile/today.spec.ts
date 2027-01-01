@@ -128,12 +128,14 @@ test.describe("Read today mobile flow", () => {
 		expect(markAsReadCalls).toBe(1);
 
 		await gotoMobileRoute(page, "today");
-		await expect(page.getByTestId("today-queue-count")).toContainText("1 / 7");
+		await expect(page.getByTestId("today-queue-count")).toContainText(
+			"1 of 7 articles",
+		);
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
 		await page.getByRole("button", { name: /Remove AI Trends/i }).click();
 		await expect(page.getByText("Nothing queued.")).toBeVisible();
-		await expect(page.getByTestId("today-queue-count")).toContainText("0 / 7");
+		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
 	});
 
 	test("left swipe passes, right swipe queues, and UNDO works for both", async ({
@@ -496,11 +498,13 @@ test.describe("Read today mobile flow", () => {
 		await queueDone;
 
 		await gotoMobileRoute(page, "today");
-		await expect(page.getByTestId("today-queue-count")).toContainText("1 / 7");
+		await expect(page.getByTestId("today-queue-count")).toContainText(
+			"1 of 7 articles",
+		);
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
 		// Open from /today, scroll to bottom, dwell >= 1s, and close overlay
-		await page.getByText("AI Trends").click();
+		await page.getByRole("button", { name: "Read AI Trends" }).click();
 		const overlay = page.getByTestId("reader-overlay");
 		await expect(overlay).toBeVisible();
 		await expect(overlay.getByText(/Paragraph 1:/)).toBeVisible();
@@ -517,7 +521,7 @@ test.describe("Read today mobile flow", () => {
 		await expect(overlay).toBeHidden();
 
 		await expect(page.getByText("Nothing queued.")).toBeVisible();
-		await expect(page.getByTestId("today-queue-count")).toContainText("0 / 7");
+		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
 	});
 
 	test("right swipe whose QueueArticle is rejected restores the card and shows the notice", async ({
