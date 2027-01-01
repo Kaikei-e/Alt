@@ -106,9 +106,6 @@ describe.each([
 		await render(Page);
 
 		await expect
-			.element(source().getByText("1", { exact: true }))
-			.toBeVisible();
-		await expect
 			.element(source().getByRole("link", { name: "Open article" }))
 			.toHaveAttribute("href", `/articles/${ARTICLE_ID}`);
 		expect(source().getByRole("link").elements()).toHaveLength(1);
@@ -315,6 +312,150 @@ describe.each([
 		await expect
 			.element(page.getByRole("button", { name: "Delete", exact: true }))
 			.toBeDisabled();
+	});
+
+	const generate = () =>
+		page.getByRole("button", { name: /^Generate/ }).click();
+	const writing = () =>
+		page.getByRole("status").filter({ hasText: "Writing edition" });
+
+	it("says the run may still be going when it cannot be checked, and watches again", {
+		timeout: 20000,
+	}, async () => {
+		rpc.startReportRun.mockResolvedValue({ runId: "run-1" });
+		rpc.getRunStatus.mockRejectedValueOnce(new Error("gateway timeout"));
+		rpc.getRunStatus.mockResolvedValue({ run: { runStatus: "running" } });
+		await render(Page);
+		await generate();
+
+		await expect
+			.poll(() => failure().elements().length, { timeout: 8000 })
+			.toBe(1);
+		await expect
+			.element(failure())
+			.toMatchTextContent(
+				"Could not check on the run. It may still be running.",
+			);
+		await failure().getByRole("button", { name: "Retry" }).click();
+		await expect.element(writing()).toBeVisible();
+		await expect.element(failure()).not.toBeInTheDocument();
+	});
+
+	it("says a run that is gone is gone", { timeout: 15000 }, async () => {
+		rpc.startReportRun.mockResolvedValue({ runId: "run-1" });
+		rpc.getRunStatus.mockRejectedValue(
+			new AcolyteRpcError("not_found", "Run run-1 not found"),
+		);
+		await render(Page);
+		await generate();
+
+		await expect
+			.poll(() => failure().elements().length, { timeout: 8000 })
+			.toBe(1);
+		await expect
+			.element(failure())
+			.toMatchTextContent("Could not follow the run: it is gone.");
+		expect(failure().getByRole("button").elements()).toHaveLength(0);
+	});
+
+	it("does not guess why a generation was refused", async () => {
+		rpc.startReportRun.mockRejectedValue(
+			new AcolyteRpcError("failed_precondition", "cooldown after a failure"),
+		);
+		await render(Page);
+		await generate();
+
+		await expect
+			.element(failure())
+			.toMatchTextContent("Could not start a new edition.");
+		await expect.element(failure()).not.toMatchTextContent(/already/);
+		await page.getByText("Details").click();
+		await expect
+			.element(page.getByText("cooldown after a failure"))
+			.toBeVisible();
+	});
+
+	it("does not call a report empty while its first edition is written", async () => {
+		rpc.getReport.mockResolvedValue({
+			report: { ...MOCK_REPORT, currentVersion: 0 },
+			sections: [],
+		});
+		rpc.startReportRun.mockResolvedValue({ runId: "run-1" });
+		await render(Page);
+		await generate();
+
+		await expect.element(writing()).toBeVisible();
+		await expect
+			.element(page.getByText("No content yet."))
+			.not.toBeInTheDocument();
+	});
+
+	it("counts editions from the report, in the singular when there is one", async () => {
+		rpc.getReport.mockResolvedValue({
+			report: { ...MOCK_REPORT, currentVersion: 1 },
+			sections: MOCK_SECTIONS,
+		});
+		await render(Page);
+		await askDelete();
+		await expect
+			.element(page.getByText("Its one edition will be gone for good."))
+			.toBeVisible();
+	});
+
+	it("names every edition on the history button, not only the listed ones", async () => {
+		await page.viewport(1280, 800);
+		rpc.listReportVersions.mockResolvedValue({ versions: MOCK_VERSIONS });
+		rpc.getReport.mockResolvedValue({
+			report: { ...MOCK_REPORT, currentVersion: 42 },
+			sections: MOCK_SECTIONS,
+		});
+		await render(Page);
+		await expect
+			.element(page.getByRole("button", { name: "History, 42 editions" }))
+			.toBeVisible();
+	});
+
+	it("still says there is a new edition after the notice is dismissed", {
+		timeout: 15000,
+	}, async () => {
+		rpc.startReportRun.mockResolvedValue({ runId: "run-1" });
+		rpc.getRunStatus.mockResolvedValue({ run: { runStatus: "succeeded" } });
+		await render(Page);
+		await generate();
+
+		const notice = page.getByTestId("update-notice");
+		await expect
+			.poll(() => notice.elements().length, { timeout: 8000 })
+			.toBe(1);
+		await notice.getByRole("button", { name: "Dismiss" }).click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await expect.element(page.getByText("Updated")).toBeVisible();
+		await page.getByRole("button", { name: "Refresh" }).click();
+		await expect.element(page.getByText("Updated")).not.toBeInTheDocument();
+		expect(rpc.getReport).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps a long section name from breaking its version", async () => {
+		await page.viewport(1280, 800);
+		rpc.getReport.mockResolvedValue({
+			report: MOCK_REPORT,
+			sections: [
+				{
+					...MOCK_SECTIONS[0],
+					sectionKey: "a_very_long_section_name_about_runtimes",
+					currentVersion: 14,
+				},
+			],
+		});
+		await render(Page);
+		const version = page
+			.getByRole("navigation", { name: "Sections" })
+			.getByText("v14");
+		await expect.element(version).toBeVisible();
+		const style = getComputedStyle(version.element());
+		expect(version.element().getBoundingClientRect().height).toBeLessThan(
+			Number.parseFloat(style.lineHeight) * 1.5,
+		);
 	});
 
 	it("says why a run failed without losing the report", {

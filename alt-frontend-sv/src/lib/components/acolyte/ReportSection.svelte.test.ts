@@ -15,7 +15,7 @@ const section = {
 	sectionKey: "executive_summary",
 	currentVersion: 2,
 	displayOrder: 1,
-	body: "Output doubled [S1].\n\n---\nSources:\n- [S1] Factory output report — Factory Weekly (https://factory.example/output)",
+	body: "Output doubled [S1].\n\n---\nSources:\n- [S1] Factory output report (https://factory.example/output)",
 	citationsJson: JSON.stringify([
 		{
 			claim_id: "c-1",
@@ -51,7 +51,7 @@ describe("ReportSection", () => {
 		expect(page.getByText("Sources:").elements()).toHaveLength(0);
 		await expect
 			.element(page.getByRole("listitem"))
-			.toMatchTextContent(/Factory Weekly · Dec 3, 2025/);
+			.toMatchTextContent(/factory\.example · Dec 3, 2025/);
 		await expect.element(page.getByText(QUOTE)).toBeVisible();
 	});
 
@@ -110,6 +110,55 @@ describe("ReportSection", () => {
 		await expect
 			.element(page.getByText("This section has not been written yet."))
 			.toBeVisible();
+	});
+
+	const OLD = {
+		...section,
+		body: "Output doubled [S1].",
+		citationsJson: JSON.stringify([
+			{
+				claim_id: "overview-1",
+				source_type: "article",
+				source_id: ARTICLE,
+				quote: QUOTE,
+			},
+		]),
+	};
+
+	it("gives an old report no numbers, and no made-up title to the article it opens", async () => {
+		await render(ReportSection, { props: { ...props, section: OLD } });
+
+		const row = page.getByRole("listitem");
+		await expect.element(row).toBeVisible();
+		expect(row.element().id).toBe("");
+		expect(row.element().querySelector(".a-src__n")?.textContent).toBe("");
+		await row.getByRole("link", { name: "Open article" }).click();
+
+		const item = openReaderOverlay.mock.calls[0]?.[0].items[0];
+		expect(item.articleId).toBe(ARTICLE);
+		expect(item.title).toBeUndefined();
+	});
+
+	it("sets each number beside its title, with no rule over the section's name", async () => {
+		await render(ReportSection, { props });
+
+		const title = page.getByRole("link", { name: "Factory output report" });
+		await expect.element(title).toBeVisible();
+		const text = document.createRange();
+		text.selectNodeContents(title.element());
+		const number = page
+			.getByRole("listitem")
+			.element()
+			.querySelector(".a-src__n") as HTMLElement;
+		expect(
+			Math.abs(
+				text.getBoundingClientRect().top - number.getBoundingClientRect().top,
+			),
+		).toBeLessThan(6);
+		const named = page
+			.getByRole("region", { name: "Executive summary" })
+			.element();
+		expect(getComputedStyle(named).borderTopWidth).toBe("0px");
 	});
 
 	it("keeps long unbroken titles and quotes inside the screen", async () => {

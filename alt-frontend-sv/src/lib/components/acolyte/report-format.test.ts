@@ -5,7 +5,7 @@ import {
 	linkMarkers,
 	reasonLabel,
 	reportSources,
-	splitFooter,
+	stripFooter,
 } from "./report-format.js";
 
 const ARTICLE = "01938e82-7c00-7a7b-9b10-200000000001";
@@ -20,8 +20,9 @@ const cite = (over: Record<string, unknown>) => ({
 	...over,
 });
 
+// Written by running acolyte-orchestrator's render_sources_footer; it never fills in a publisher.
 const FOOTER =
-	"\n\n---\nSources:\n- [S2] Fuel \\[and\\] deadlines — Low Layer (https://a.example/x)\n- [S5] Old notes (https://b.example/y)";
+	"\n\n---\nSources:\n- [S1] Fuel \\[and\\] deadlines — what \\(really\\) stops a plugin (https://a.example/x_\\(y\\))\n- [S2] Old notes — part 2 (https://b.example/y)\n- [S3] No address";
 
 describe("humanize", () => {
 	it("writes an internal key as words", () => {
@@ -30,51 +31,64 @@ describe("humanize", () => {
 	});
 });
 
-describe("splitFooter", () => {
-	const cites = [cite({ short_id: "S2" }), cite({ short_id: "S5" })];
+describe("stripFooter", () => {
+	const cites = ["S1", "S2", "S3"].map((id) => cite({ short_id: id }));
 
-	it("takes the appended source list off and keeps its publishers", () => {
-		const { prose, publishers } = splitFooter(`Text [S2].${FOOTER}`, cites);
-		expect(prose).toBe("Text [S2].");
-		expect([...publishers]).toEqual([["S2", "Low Layer"]]);
+	it("takes the appended source list off when the citations cover it", () => {
+		expect(stripFooter(`Text [S1].${FOOTER}`, cites)).toBe("Text [S1].");
 	});
 
 	it("leaves the list in the text when a citation does not cover it", () => {
-		const body = `Text [S2].${FOOTER}`;
-		expect(splitFooter(body, [cite({ short_id: "S2" })]).prose).toBe(body);
-		expect(splitFooter(body, []).prose).toBe(body);
+		const body = `Text [S1].${FOOTER}`;
+		expect(stripFooter(body, cites.slice(1))).toBe(body);
+		expect(stripFooter(body, [])).toBe(body);
 	});
 });
 
 describe("reportSources", () => {
-	it("lists each source once, numbered as the text marks it, with its quotes", () => {
-		const sources = reportSources(
-			[
-				cite({ short_id: "S5", title: "Old notes", quote: "One." }),
-				cite({ short_id: "S5", title: "Old notes", quote: "Two." }),
-				cite({
-					source_type: "memo",
-					source_id: "m-1",
-					url: "javascript:alert(1)",
-				}),
-			],
-			new Map([["S5", "Low Layer"]]),
-		);
+	it("lists each source once, numbered as the text marks it, with each quote once", () => {
+		const sources = reportSources([
+			cite({
+				short_id: "S5",
+				title: "Old notes — part 2",
+				url: "https://b.example/y",
+				quote: "One.",
+			}),
+			cite({ short_id: "S5", quote: "One." }),
+			cite({ short_id: "S5", quote: "Two." }),
+			cite({
+				short_id: "S2",
+				source_type: "memo",
+				source_id: "m-1",
+				url: "javascript:alert(1)",
+			}),
+		]);
 
 		expect(sources).toHaveLength(2);
 		expect(sources[0]).toMatchObject({
 			n: 2,
 			title: "memo:m-1",
+			host: "",
 			href: undefined,
 			original: undefined,
 		});
 		expect(sources[1]).toMatchObject({
 			n: 5,
-			title: "Old notes",
-			publisher: "Low Layer",
+			title: "Old notes — part 2",
+			host: "b.example",
 			href: `/articles/${ARTICLE}`,
 			quotes: ["One.", "Two."],
 		});
+	});
+
+	it("gives no number to a source the text cannot be matched to", () => {
+		const sources = reportSources([
+			cite({ claim_id: "overview-1", source_id: "old", source_type: "memo" }),
+			cite({ short_id: "S1" }),
+		]);
+
+		expect(sources.map((s) => s.n)).toEqual([1, undefined]);
+		expect(sources[1]?.named).toBe(false);
 	});
 });
 

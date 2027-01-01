@@ -108,6 +108,7 @@ import {
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import { forgetRemovals } from "#lib/reading/theme-removals.js";
 import { formatDate } from "#lib/ui/format.js";
 import Page from "./+page.svelte";
 import "../../../../layout.css";
@@ -211,6 +212,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		resetReaderOverlaySessions();
+		forgetRemovals();
 		currentPageState = {};
 		currentPageURL = new URL(`http://localhost/knowledge/themes/${THEME_ID}`);
 		currentParams = { themeId: THEME_ID };
@@ -1021,6 +1023,39 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await goToTheme(OTHER_THEME);
 
 		sentOnce("keepalive-transport");
+	});
+
+	it("does not hold back a removal in another section", async () => {
+		await openWith(
+			noteA(),
+			curation(ThemeCurationKind.ADD_QUESTION, {
+				curationId: "01938e82-7c00-7a7b-9b10-300000000011",
+				targetText: "Who evicts?",
+			}),
+		);
+		await removeFirstNote();
+		await section("open-questions")
+			.getByRole("button", { name: "Remove" })
+			.click();
+
+		await expect.element(page.getByText("Who evicts?")).not.toBeInTheDocument();
+		sentOnce();
+	});
+
+	it("keeps a removed row away when the screen is opened again at once", async () => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		// The server's list lags behind the removal.
+		vi.mocked(listThemeCurations).mockResolvedValue([noteA()]);
+		const first = await render(Page);
+		await settle();
+		await removeFirstNote();
+		await first.unmount();
+
+		await render(Page);
+		await settle();
+
+		sentOnce("keepalive-transport");
+		await expect.element(removed()).not.toBeInTheDocument();
 	});
 
 	it("puts the row back and says so where it was when sending fails", async () => {
