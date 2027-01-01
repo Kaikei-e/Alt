@@ -948,6 +948,43 @@ describe("Article page next article", () => {
 		await expect.element(next()).toMatchTextContent("Queued 1");
 	});
 
+	const serve = (listedIds: readonly string[]) =>
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: listedIds.map((id) =>
+				queued(id, [...ids, fourth].indexOf(id as (typeof ids)[number])),
+			),
+			cap: 7,
+			readCountSince: 0,
+		});
+	const fourth = "01938e82-7c00-7a7b-9b10-00000000000e";
+
+	it("still offers what came after an article that left the queue once read", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+		await expect.element(next()).toMatchTextContent("Queued 3");
+
+		serve([ids[0], ids[2]]);
+		await readTodayQueue.refresh();
+
+		await expect.poll(() => readTodayQueue.items.length).toBe(2);
+		await expect.element(next()).toMatchTextContent("Queued 3");
+		await expect
+			.element(testPage.getByRole("banner"))
+			.toMatchTextContent("2 of 3");
+	});
+
+	it("passes over a remembered article that has left as well", async () => {
+		serve([...ids, fourth]);
+		visit(ids[1], "q2");
+		await renderPage();
+		await expect.element(next()).toMatchTextContent("Queued 3");
+
+		serve([ids[0], fourth]);
+		await readTodayQueue.refresh();
+
+		await expect.element(next()).toMatchTextContent("Queued 4");
+	});
+
 	it("puts the focus on the new title after Read next", async () => {
 		visit(ids[1], "q2");
 		vi.mocked(goto).mockImplementationOnce(async () => {
@@ -994,5 +1031,40 @@ describe("Article page once it has been read to the end", () => {
 			?.scrollIntoView({ block: "center" });
 
 		await expect.element(banner).toMatchTextContent(/Finished · \d+ min/);
+	});
+
+	it("does not call an article that fits on the screen finished", async () => {
+		vi.clearAllMocks();
+		currentArticleId = "01938e82-7c00-7a7b-9b10-0000000000aa";
+		currentPageURL = new URL(
+			`http://localhost/articles/${currentArticleId}?url=https%3A%2F%2Fexample.com%2Fshort&title=Short`,
+		);
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [
+				{
+					articleId: currentArticleId,
+					title: "Short",
+					url: "https://example.com/short",
+					sourceName: "example.com",
+					imageUrl: "",
+					queuedAt: new Date(),
+					expiresAt: new Date(Date.now() + 3600_000),
+				},
+			],
+			cap: 7,
+			readCountSince: 0,
+		});
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Short.</p>",
+			article_id: currentArticleId,
+		});
+		await testPage.viewport(390, 900);
+		await renderPage();
+		await readTodayQueue.refresh();
+
+		const banner = testPage.getByRole("banner");
+		await expect.element(banner).toMatchTextContent("1 of 1");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(banner.element().textContent).not.toContain("Finished");
 	});
 });

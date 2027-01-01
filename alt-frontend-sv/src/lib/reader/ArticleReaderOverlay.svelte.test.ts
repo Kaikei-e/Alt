@@ -1449,6 +1449,10 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await vi.waitFor(() => expect(marked()).toEqual(["counts instructions"]));
 		const surface = testPage.getByTestId("article-content-surface").element();
 		expect(surface.querySelector("mark")).toBeNull();
+		// Lower than the baseline, so that it clears the foot of Japanese letters.
+		expect(
+			getComputedStyle(surface, "::highlight(yours)").textUnderlineOffset,
+		).toBe("6px");
 
 		await testPage.getByTestId("translate-button").click();
 		await vi.waitFor(() => expect(marked()).toEqual([]));
@@ -1660,6 +1664,25 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			await expect
 				.element(testPage.getByTestId("article-masthead"))
 				.toMatchTextContent("example.com · Jan 5, 2020");
+		});
+
+		it("moves the focus to the new title when Next or Previous reaches the end of the list", async () => {
+			await testPage.viewport(390, 800);
+			await open();
+
+			await testPage.getByTestId("reader-next-button").click();
+			await expect
+				.element(
+					testPage.getByRole("heading", { level: 1, name: "Second of two" }),
+				)
+				.toHaveFocus();
+
+			await testPage.getByTestId("reader-prev-button").click();
+			await expect
+				.element(
+					testPage.getByRole("heading", { level: 1, name: "First of two" }),
+				)
+				.toHaveFocus();
 		});
 
 		it("opens More as a disclosure that Escape closes without closing the reader", async () => {

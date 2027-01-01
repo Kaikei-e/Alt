@@ -18,7 +18,7 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 		listArticleAnnotations: vi.fn(),
 		saveArticleAnnotation: vi.fn(),
 		deleteArticleAnnotation: vi.fn(),
-		listRevisitTakeaways: vi.fn(),
+		listTakeaways: vi.fn(),
 		resolveTakeawayQuestion: vi.fn(),
 	};
 });
@@ -26,7 +26,7 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 import {
 	deleteArticleAnnotation,
 	listArticleAnnotations,
-	listRevisitTakeaways,
+	listTakeaways,
 	resolveTakeawayQuestion,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
@@ -39,20 +39,29 @@ async function settle(ms = 60) {
 	await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const revisit = (...ids: string[]) => ({
-	items: ids.map((annotationId) => ({ annotationId })) as Awaited<
-		ReturnType<typeof listRevisitTakeaways>
-	>["items"],
-	selectorVersion: 1,
-	totalCount: ids.length,
-	totalCountCapped: false,
-});
+type Listing = Awaited<ReturnType<typeof listTakeaways>>;
+
+const listed = (
+	annotationId: string,
+	extra: Partial<Listing["items"][number]> = {},
+) =>
+	({
+		annotationId,
+		createdAt: new Date(new Date().getFullYear(), 0, 1, 12),
+		resolvedAt: null,
+		...extra,
+	}) as Listing["items"][number];
+
+const listing = (
+	items: Listing["items"] = [],
+	nextPageToken = "",
+): Listing => ({ items, nextPageToken });
 
 describe("ArticleCaptureBar", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(listArticleAnnotations).mockResolvedValue([]);
-		vi.mocked(listRevisitTakeaways).mockResolvedValue(revisit());
+		vi.mocked(listTakeaways).mockResolvedValue(listing());
 	});
 
 	it("renders 4 quiet stance pills and opens inline capture on 1-tap, saving takeaway and showing Ask Augur link", async () => {
@@ -551,29 +560,54 @@ describe("ArticleCaptureBar", () => {
 
 	describe("what the reader asked before", () => {
 		let count = 0;
-		const open = async (unresolved = true) => {
-			const articleId = `01938e82-7c00-7a7b-9b10-3${String(++count).padStart(11, "0")}`;
-			const annotationId = `question-${count}`;
+		const question = (articleId: string, annotationId: string) => ({
+			annotationId,
+			articleId,
+			stance: AnnotationStance.QUESTION,
+			excerpt: "",
+			note: "Why both limits?",
+			createdAt: new Date(new Date().getFullYear(), 0, 1, 12),
+		});
+		const ids = () => {
+			const n = ++count;
+			return {
+				articleId: `01938e82-7c00-7a7b-9b10-3${String(n).padStart(11, "0")}`,
+				annotationId: `question-${n}`,
+			};
+		};
+		const resolve = page.getByRole("button", { name: "Resolve", exact: true });
+		const shown = () => resolve.elements().length;
+
+		/** Renders one saved question; `pages` answers the listing in order. */
+		const show = async (
+			pages: (annotationId: string) => (Listing | Error)[],
+		) => {
+			const { articleId, annotationId } = ids();
 			vi.mocked(listArticleAnnotations).mockResolvedValue([
-				{
-					annotationId,
-					articleId,
-					stance: AnnotationStance.QUESTION,
-					excerpt: "",
-					note: "Why both limits?",
-					createdAt: new Date(new Date().getFullYear(), 0, 1, 12),
-				},
+				question(articleId, annotationId),
 			]);
-			vi.mocked(listRevisitTakeaways).mockResolvedValue(
-				unresolved ? revisit(annotationId) : revisit(),
-			);
-			await render(ArticleCaptureBar, { props: { articleId } });
+			const answers = pages(annotationId);
+			let call = 0;
+			vi.mocked(listTakeaways).mockImplementation(async () => {
+				const answer = answers[Math.min(call++, answers.length - 1)];
+				if (answer instanceof Error) throw answer;
+				return answer ?? listing();
+			});
+			const screen = await render(ArticleCaptureBar, { props: { articleId } });
 			await expect
 				.element(page.getByTestId("takeaway-stance"))
 				.toHaveTextContent("Your question, Jan 1");
-			return annotationId;
+			await settle();
+			return { articleId, annotationId, screen };
 		};
-		const resolve = page.getByRole("button", { name: "Resolve", exact: true });
+
+		const open = async () => {
+			const shownQuestion = await show((id) => [listing([listed(id)])]);
+			await expect.element(resolve).toBeInTheDocument();
+			// Presses are dropped for a moment while the row makes room.
+			await settle(600);
+			return shownQuestion;
+		};
 
 		it("comes before the form for a new one", async () => {
 			await open();
@@ -587,16 +621,106 @@ describe("ArticleCaptureBar", () => {
 			).toBeTruthy();
 		});
 
-		it("offers no Resolve for a question that is not known to be open", async () => {
-			await open(false);
-			await settle();
+		it("offers no Resolve for a question the listing does not have", async () => {
+			await show(() => [listing()]);
 
-			await expect.element(resolve).not.toBeInTheDocument();
+			expect(shown()).toBe(0);
 		});
 
-		it("resolves an open question with a note", async () => {
+		it("offers no Resolve for a question that has been answered", async () => {
+			await show((id) => [listing([listed(id, { resolvedAt: new Date() })])]);
+
+			expect(shown()).toBe(0);
+		});
+
+		it("looks on the next page for an older question", async () => {
+			const newer = listed("someone-else", { createdAt: new Date() });
+			await show((id) => [listing([newer], "p2"), listing([listed(id)], "p3")]);
+
+			expect(shown()).toBe(1);
+			expect(
+				vi.mocked(listTakeaways).mock.calls.map((call) => call[1]),
+			).toEqual([
+				{ pageSize: 50, pageToken: "" },
+				{ pageSize: 50, pageToken: "p2" },
+			]);
+		});
+
+		it("stops once the listing is older than the question", async () => {
+			const older = listed("someone-else", { createdAt: new Date(0) });
+			await show(() => [listing([older], "p2")]);
+
+			expect(listTakeaways).toHaveBeenCalledTimes(1);
+		});
+
+		it("stops after five pages", async () => {
+			await show(() => [
+				listing([listed("someone-else", { createdAt: new Date() })], "more"),
+			]);
+
+			expect(listTakeaways).toHaveBeenCalledTimes(5);
+		});
+
+		it("keeps what it learned when a later page fails", async () => {
+			const { articleId, annotationId } = ids();
+			vi.mocked(listArticleAnnotations).mockResolvedValue([
+				question(articleId, annotationId),
+				question(articleId, `${annotationId}-second`),
+			]);
+			vi.mocked(listTakeaways)
+				.mockResolvedValueOnce(listing([listed(annotationId)], "p2"))
+				.mockRejectedValueOnce(new Error("down"));
+			await render(ArticleCaptureBar, { props: { articleId } });
+
+			await expect.element(resolve).toBeInTheDocument();
+			await settle();
+			expect(shown()).toBe(1);
+		});
+
+		it("offers Resolve for a question saved just now, which the listing lags behind", async () => {
+			const { articleId, annotationId } = ids();
+			vi.mocked(saveArticleAnnotation).mockResolvedValueOnce(
+				question(articleId, annotationId),
+			);
+			const screen = await render(ArticleCaptureBar, { props: { articleId } });
+			await page.getByRole("button", { name: "Question" }).click();
+			await page
+				.getByPlaceholder("What question did this raise?")
+				.fill("Why both limits?");
+			await page.getByRole("button", { name: "Save takeaway" }).click();
+
+			await expect.element(resolve).toBeInTheDocument();
+
+			await screen.unmount();
+			vi.mocked(listArticleAnnotations).mockResolvedValue([
+				question(articleId, annotationId),
+			]);
+			await render(ArticleCaptureBar, { props: { articleId } });
+			await settle();
+			expect(shown()).toBe(1);
+		});
+
+		it("drops a press that lands as the row makes room for Resolve", async () => {
+			const answer = Promise.withResolvers<Listing>();
+			const { articleId, annotationId } = ids();
+			vi.mocked(listArticleAnnotations).mockResolvedValue([
+				question(articleId, annotationId),
+			]);
+			vi.mocked(listTakeaways).mockReturnValue(answer.promise);
+			await render(ArticleCaptureBar, { props: { articleId } });
+			const remove = page.getByRole("button", { name: "Remove takeaway" });
+			await expect.element(remove).toBeInTheDocument();
+
+			answer.resolve(listing([listed(annotationId)]));
+			await expect.element(resolve).toBeInTheDocument();
+			await remove.click();
+
+			expect(deleteArticleAnnotation).not.toHaveBeenCalled();
+		});
+
+		it("resolves an open question with a note, and a late listing does not bring it back", async () => {
 			vi.mocked(resolveTakeawayQuestion).mockResolvedValueOnce(undefined);
-			const annotationId = await open();
+			const { articleId, annotationId, screen } = await open();
 
 			await resolve.click();
 			const note = page.getByRole("textbox", { name: "Resolution note" });
@@ -614,9 +738,30 @@ describe("ArticleCaptureBar", () => {
 				.element(page.getByText("Question marked as resolved"))
 				.toBeInTheDocument();
 			expect(document.activeElement).not.toBe(document.body);
+
+			await screen.unmount();
+			await render(ArticleCaptureBar, { props: { articleId } });
+			await settle();
+			expect(shown()).toBe(0);
 		});
 
-		it("keeps the note when resolving fails", async () => {
+		it("keeps the focus on Save while it is being sent", async () => {
+			const answer = Promise.withResolvers<void>();
+			vi.mocked(resolveTakeawayQuestion).mockReturnValueOnce(answer.promise);
+			await open();
+
+			await resolve.click();
+			const save = page.getByRole("button", { name: "Save", exact: true });
+			await save.click();
+
+			await expect.element(save).toHaveAttribute("aria-disabled", "true");
+			await expect.element(save).toHaveFocus();
+			await save.click({ force: true });
+			expect(resolveTakeawayQuestion).toHaveBeenCalledTimes(1);
+			answer.resolve();
+		});
+
+		it("keeps the note when resolving fails, and sets the notice apart", async () => {
 			vi.mocked(resolveTakeawayQuestion).mockRejectedValueOnce(
 				new Error("down"),
 			);
@@ -625,12 +770,16 @@ describe("ArticleCaptureBar", () => {
 			await resolve.click();
 			const note = page.getByRole("textbox", { name: "Resolution note" });
 			await note.fill("Half an answer");
-			await page.getByRole("button", { name: "Save", exact: true }).click();
+			const save = page.getByRole("button", { name: "Save", exact: true });
+			await save.click();
 
-			await expect
-				.element(page.getByText("Could not resolve this question."))
-				.toBeInTheDocument();
+			const notice = page.getByText("Could not resolve this question.");
+			await expect.element(notice).toBeInTheDocument();
 			await expect.element(note).toHaveValue("Half an answer");
+			const gap =
+				(notice.element().closest(".a-notice")?.getBoundingClientRect().top ??
+					0) - save.element().getBoundingClientRect().bottom;
+			expect(gap).toBeGreaterThanOrEqual(8);
 		});
 
 		it("returns the focus to Resolve on Cancel", async () => {

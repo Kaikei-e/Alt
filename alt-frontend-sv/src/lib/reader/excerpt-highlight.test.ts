@@ -27,6 +27,15 @@ describe("locateExcerpt", () => {
 		});
 	});
 
+	it("prefers a place where the words are spaced as in the excerpt", () => {
+		expect(locateExcerpt(["thecat sat. The ", "the cat"], "the\n cat")).toEqual(
+			{
+				start: { chunk: 1, offset: 0 },
+				end: { chunk: 1, offset: 7 },
+			},
+		);
+	});
+
 	it("returns nothing for a passage that is not there, or an empty one", () => {
 		expect(locateExcerpt(["alpha"], "omega")).toBeNull();
 		expect(locateExcerpt(["alpha"], "  \n ")).toBeNull();
