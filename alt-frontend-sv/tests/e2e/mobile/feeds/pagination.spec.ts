@@ -60,10 +60,10 @@ test.describe("mobile feeds pagination", () => {
 
 		// Every rendered card must be a distinct feed. Duplicate keys are what
 		// Svelte complains about, but a user sees the same article twice.
-		const links = await page
-			.getByTestId("feed-card-container")
-			.getByRole("link")
-			.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("href")));
-		expect(new Set(links).size).toBe(links.length);
+		const rows = await page
+			.getByRole("button", { name: /^Open / })
+			.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
+		expect(rows).toHaveLength(LAST_PAGE.data.length);
+		expect(new Set(rows).size).toBe(rows.length);
 	});
 });

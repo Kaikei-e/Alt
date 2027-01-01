@@ -279,7 +279,7 @@ test.describe("README Screenshot Captures", () => {
 
 			await page.goto("/feeds/visual-preview");
 
-			const images = page.getByTestId("card-image");
+			const images = page.getByTestId("tile-image");
 			await expect(images.first()).toBeVisible();
 			await expect
 				.poll(() =>

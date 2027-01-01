@@ -171,7 +171,7 @@ export function swipe(node: HTMLElement, options: SwipeOptions = {}) {
 		node.removeEventListener("touchcancel", onTouchEnd);
 	}
 
-	function endPointer(ev: PointerEvent) {
+	function endPointer(ev: PointerEvent, cancelled = false) {
 		if (!active || ev.pointerId !== pointerId) return;
 
 		active = false;
@@ -184,8 +184,9 @@ export function swipe(node: HTMLElement, options: SwipeOptions = {}) {
 			rafId = 0;
 		}
 
-		const dx = ev.clientX - startX;
-		const dy = ev.clientY - startY;
+		// A cancelled pointer has no position: Chromium reports 0,0 when a scroll takes over.
+		const dx = cancelled ? 0 : ev.clientX - startX;
+		const dy = cancelled ? 0 : ev.clientY - startY;
 		const elapsed = performance.now() - startTime;
 
 		// ★ 時間に関係なく「必ず」 swipe:end を飛ばす
@@ -234,7 +235,7 @@ export function swipe(node: HTMLElement, options: SwipeOptions = {}) {
 	}
 
 	function onPointerCancel(ev: PointerEvent) {
-		endPointer(ev);
+		endPointer(ev, true);
 	}
 
 	// pointerdownのみnodeに登録（pointermove/upはpointerdown時にwindowに登録）

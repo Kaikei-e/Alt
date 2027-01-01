@@ -56,7 +56,7 @@ const hasFigures = $derived(
 				label="Summarized"
 				value={formatCount(totalArticlesAmount - unsummarizedArticlesAmount)}
 			/>
-			<Figure label="Feeds" value={formatCount(feedAmount)} />
+			<Figure label="Feed entries" value={formatCount(feedAmount)} />
 		</div>
 		{#if !live && retryCount > 0}
 			<Button variant="quiet" onclick={onReconnect}>Retry</Button>
