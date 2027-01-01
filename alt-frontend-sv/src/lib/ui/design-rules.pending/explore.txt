@@ -1,4 +1,0 @@
-lib/components/desktop/tag-verse/HUDArticlesTab.svelte
-lib/components/desktop/tag-verse/HUDRecapsTab.svelte
-lib/components/desktop/tag-verse/RecapDetailModal.svelte
-lib/components/desktop/tag-verse/TagVerseHUD.svelte
