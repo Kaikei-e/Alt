@@ -1,272 +1,234 @@
 <script lang="ts">
+import type { TrendDataResponse } from "#lib/schema/stats.js";
 import {
-	CategoryScale,
-	Chart,
-	Filler,
-	Legend,
-	LinearScale,
-	LineController,
-	LineElement,
-	PointElement,
-	Title,
-	Tooltip,
-} from "chart.js";
-import { onDestroy } from "svelte";
-import type { TrendDataPoint, TrendDataResponse } from "#lib/schema/stats.js";
-
-// Register Chart.js components
-Chart.register(
-	LineController,
-	LineElement,
-	PointElement,
-	LinearScale,
-	CategoryScale,
-	Title,
-	Tooltip,
-	Legend,
-	Filler,
-);
-
-const CHART_COLORS: Record<string, string> = {
-	articles: "#1a1a1a",
-	summarized: "#666666",
-	feed_activity: "#999999",
-};
+	formatCount,
+	formatDate,
+	formatScreenDate,
+	formatTime,
+} from "#lib/ui/format.js";
 
 interface Props {
-	title: string;
-	dataPoints: TrendDataPoint[];
-	granularity?: TrendDataResponse["granularity"];
-	dataKey: "articles" | "summarized" | "feed_activity";
-	loading?: boolean;
+	label: string;
+	points: readonly { timestamp: string; value: number }[];
+	granularity: TrendDataResponse["granularity"];
+	/** Columns with their figures, for a narrow screen; otherwise one line. */
+	bars?: boolean;
 }
 
-let {
-	title,
-	dataPoints,
-	granularity = "hourly",
-	dataKey,
-	loading = false,
-}: Props = $props();
+const { label, points, granularity, bars = false }: Props = $props();
 
-let canvas = $state<HTMLCanvasElement | undefined>(undefined);
-let chart: Chart | null = null;
+const WIDTH = 1000;
+const HEIGHT = 120;
+const NAMED = 8;
 
-function formatTimestamp(timestamp: string): string {
+// A daily bucket is a UTC calendar day, whatever zone the reader is in.
+function day(timestamp: string): Date {
 	const date = new Date(timestamp);
-	if (granularity === "hourly") {
-		return date.toLocaleTimeString("ja-JP", {
-			hour: "2-digit",
-			minute: "2-digit",
-		});
-	}
-	return date.toLocaleDateString("ja-JP", {
-		month: "short",
-		day: "numeric",
-	});
+	return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
-function getDataValue(point: TrendDataPoint): number {
-	return point[dataKey];
+function name(timestamp: string): string {
+	return granularity === "hourly"
+		? formatTime(timestamp)
+		: formatDate(day(timestamp));
 }
 
-function createChart() {
-	if (!canvas || dataPoints.length === 0) return;
-
-	if (chart) {
-		chart.destroy();
-	}
-
-	const lineColor = CHART_COLORS[dataKey] ?? "#1a1a1a";
-	const fillColor = `${lineColor}14`;
-
-	const labels = dataPoints.map((p) => formatTimestamp(p.timestamp));
-	const data = dataPoints.map(getDataValue);
-
-	chart = new Chart(canvas, {
-		type: "line",
-		data: {
-			labels,
-			datasets: [
-				{
-					label: title,
-					data,
-					borderColor: lineColor,
-					backgroundColor: fillColor,
-					fill: true,
-					tension: 0.1,
-					pointRadius: 2,
-					pointHoverRadius: 4,
-					borderWidth: 1.5,
-				},
-			],
-		},
-		options: {
-			responsive: true,
-			maintainAspectRatio: false,
-			plugins: {
-				legend: {
-					display: false,
-				},
-				tooltip: {
-					mode: "index",
-					intersect: false,
-					titleFont: {
-						family: "'IBM Plex Mono', monospace",
-						size: 11,
-					},
-					bodyFont: {
-						family: "'IBM Plex Mono', monospace",
-						size: 11,
-					},
-					backgroundColor: "#1a1a1a",
-					cornerRadius: 0,
-					padding: 8,
-				},
-			},
-			scales: {
-				x: {
-					grid: {
-						display: false,
-					},
-					border: {
-						color: "#c8c8c8",
-					},
-					ticks: {
-						font: {
-							family: "'IBM Plex Mono', monospace",
-							size: 10,
-						},
-						color: "#999999",
-					},
-				},
-				y: {
-					beginAtZero: true,
-					border: {
-						display: false,
-					},
-					grid: {
-						color: "rgba(200, 200, 200, 0.4)",
-					},
-					ticks: {
-						font: {
-							family: "'IBM Plex Mono', monospace",
-							size: 10,
-						},
-						color: "#999999",
-					},
-				},
-			},
-		},
-	});
+function short(timestamp: string): string {
+	return bars && granularity === "daily" && points.length <= NAMED
+		? formatScreenDate(day(timestamp)).slice(0, 3)
+		: name(timestamp);
 }
 
-onDestroy(() => {
-	if (chart) {
-		chart.destroy();
-	}
+const spoken = $derived(
+	`${label}, ${name(points.at(0)?.timestamp ?? "")} to ${name(points.at(-1)?.timestamp ?? "")}`,
+);
+
+const peak = $derived(Math.max(1, ...points.map((p) => p.value)));
+
+// The next 1 to 5 above the peak, so the upper rule has a round number.
+const top = $derived.by(() => {
+	const unit = 10 ** Math.floor(Math.log10(peak));
+	return unit * ([1, 2, 3, 4, 5, 10].find((n) => n * unit >= peak) ?? 10);
 });
 
-// Reactively update chart when dataPoints or dataKey change
-$effect(() => {
-	const _key = dataKey;
-	if (dataPoints && canvas) {
-		createChart();
-	}
-	return () => {
-		if (chart) {
-			chart.destroy();
-			chart = null;
-		}
-	};
-});
+const at = $derived((index: number) =>
+	points.length > 1 ? (index / (points.length - 1)) * 100 : 50,
+);
+
+const height = $derived((value: number) => (value / top) * 100);
+
+const line = $derived(
+	points
+		.map(
+			(p, i) =>
+				`${(at(i) / 100) * WIDTH},${HEIGHT - (height(p.value) / 100) * HEIGHT}`,
+		)
+		.join(" "),
+);
+
+const ticks = $derived(
+	points.length > NAMED
+		? points.filter(
+				(_, i) =>
+					i === points.length - 1 ||
+					(i % Math.floor(points.length / 3) === 0 && i < points.length - 2),
+			)
+		: points,
+);
 </script>
 
-<div class="chart-container">
-	<span class="chart-label">{title.toUpperCase()}</span>
-
-	{#if loading}
-		<div class="chart-placeholder">
-			<span class="loading-pulse"></span>
-			<span class="loading-text">Loading&hellip;</span>
-		</div>
-	{:else if dataPoints.length === 0}
-		<div class="chart-placeholder">
-			<span class="empty-text">No data available</span>
+<div class="chart" data-testid="trend-chart">
+	{#if bars}
+		<div class="bars" role="img" aria-label={spoken}>
+			{#each points as point, i (point.timestamp)}
+				<div class="bar" title="{name(point.timestamp)}: {formatCount(point.value)}">
+					{#if points.length <= NAMED}
+						<span class="bar__value t-micro">{formatCount(point.value)}</span>
+					{/if}
+					<span
+						class={["bar__fill", i === points.length - 1 && "bar__fill--last"]}
+						style:height="{(point.value / peak) * 80}%"
+					></span>
+				</div>
+			{/each}
 		</div>
 	{:else}
-		<div class="chart-area">
-			<canvas bind:this={canvas}></canvas>
+		<div class="plot" role="img" aria-label={spoken}>
+			<span class="scale scale--top t-micro slate">{formatCount(top)}</span>
+			<span class="scale scale--zero t-micro slate">0</span>
+			<div class="field">
+				<svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none">
+					<line x1="0" x2={WIDTH} y1="0" y2="0" />
+					<line x1="0" x2={WIDTH} y1={HEIGHT} y2={HEIGHT} />
+					<polyline points={line} />
+				</svg>
+				<span
+					class="end"
+					style:left="{at(points.length - 1)}%"
+					style:bottom="{height(points.at(-1)?.value ?? 0)}%"
+				></span>
+				<div class="hits">
+					{#each points as point (point.timestamp)}
+						<span title="{name(point.timestamp)}: {formatCount(point.value)}"></span>
+					{/each}
+				</div>
+			</div>
 		</div>
 	{/if}
+	<div
+		class={["axis t-micro slate", bars && points.length <= NAMED && "axis--cells"]}
+		aria-hidden="true"
+	>
+		{#each ticks as point (point.timestamp)}
+			<span>{short(point.timestamp)}</span>
+		{/each}
+	</div>
+	<ul class="sr-only">
+		{#each points as point (point.timestamp)}
+			<li>{name(point.timestamp)} — {formatCount(point.value)}</li>
+		{/each}
+	</ul>
 </div>
 
 <style>
-	.chart-container {
-		border: 1px solid var(--surface-border);
-		background: var(--surface-bg);
-		padding: 1rem;
+	.chart {
+		margin-top: var(--space-5);
 	}
-
-	.chart-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		color: var(--alt-ash);
-		display: block;
-		margin-bottom: 0.75rem;
+	.bars {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		gap: var(--space-2);
+		height: 200px;
+		border-bottom: var(--rule-head) solid var(--alt-charcoal);
 	}
-
-	.chart-area {
-		height: 12rem;
+	.bars:has(.bar:nth-child(9)) {
+		gap: var(--space-1);
 	}
-
-	.chart-placeholder {
-		height: 12rem;
+	.bar {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
+		justify-content: flex-end;
+		text-align: center;
 	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
+	.bar__value {
+		margin-bottom: var(--space-1);
 	}
-
-	.loading-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash);
+	.bar__fill {
+		display: block;
+		background: var(--alt-slate);
 	}
-
-	.empty-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash);
+	.bar__fill--last {
+		background: var(--alt-charcoal);
 	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
-		}
+	.plot {
+		position: relative;
+		height: 120px;
+		padding: 0 var(--space-1) 0 calc(var(--space-10) + var(--space-2));
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.loading-pulse {
-			animation: none;
-			opacity: 1;
-		}
+	.scale {
+		position: absolute;
+		left: 0;
+		width: var(--space-10);
+		text-align: right;
+		transform: translateY(-50%);
+	}
+	.scale--top {
+		top: 0;
+	}
+	.scale--zero {
+		top: 100%;
+	}
+	.field {
+		position: relative;
+		height: 100%;
+	}
+	svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+	line,
+	polyline {
+		fill: none;
+		stroke: var(--surface-border);
+		stroke-width: 1;
+		vector-effect: non-scaling-stroke;
+	}
+	polyline {
+		stroke: var(--alt-charcoal);
+		stroke-width: 2;
+	}
+	.end {
+		position: absolute;
+		width: var(--space-2);
+		height: var(--space-2);
+		border-radius: var(--radius-dot);
+		background: var(--alt-charcoal);
+		transform: translate(-50%, 50%);
+	}
+	.hits {
+		position: absolute;
+		inset: 0;
+		display: flex;
+	}
+	.hits span {
+		flex: 1;
+	}
+	.axis {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.axis--cells {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		text-align: center;
+	}
+	.plot + .axis {
+		padding-left: calc(var(--space-10) + var(--space-2));
 	}
 </style>
