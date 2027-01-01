@@ -90,6 +90,9 @@ const uid = $props.id();
 const readHeadingId = `${uid}-read-today`;
 
 const hasRecap = $derived(!page.data.absentStacks?.includes("recap"));
+const isEmptyQueue = $derived(
+	readTodayQueue.hasLoaded && !readTodayQueue.error && !lead,
+);
 const leadId = $derived(lead?.articleId);
 const leadNoteText = $derived(
 	leadNote?.note.trim() || leadNote?.excerpt.trim(),
@@ -104,10 +107,13 @@ $effect(() => {
 	void listArticleConnections(getReadingTransport(), id)
 		.then((list) => {
 			if (stale) return;
-			leadNote =
-				list
-					.flatMap((c) => c.takeaways)
-					.find((t) => t.note.trim() || t.excerpt.trim()) ?? null;
+			const note = list
+				.flatMap((c) => c.takeaways)
+				.find((t) => t.note.trim() || t.excerpt.trim());
+			if (!note) return;
+			// It pushes the rows down, under a finger that was aiming at another one.
+			presses.start();
+			leadNote = note;
 		})
 		.catch(() => {});
 	return () => {
@@ -131,7 +137,11 @@ function loadRecapLine() {
 	if (!hasRecap) return;
 	void getThreeDayRecap(createClientTransport())
 		.then((recap) => {
-			recapLine = recapHeadline(recap.genres[0]?.summary ?? "");
+			if (recap.surfaceStatus?.isStale) return;
+			const line = recapHeadline(recap.genres[0]?.summary ?? "");
+			if (!line) return;
+			presses.start();
+			recapLine = line;
 		})
 		.catch(() => {});
 }
@@ -342,6 +352,17 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	{/if}
 {/snippet}
 
+{#snippet lastDays()}
+	{#if hasRecap && recapLine}
+		<Section title="From the last 3 days">
+			{#snippet action()}
+				<Button variant="quiet" href="/recap">Recap</Button>
+			{/snippet}
+			<p class="t-body recap-line" lang={langOf(recapLine)}>{recapLine}</p>
+		</Section>
+	{/if}
+{/snippet}
+
 <div class="a-page" onclickcapture={presses.drop}>
 	<ScreenHeader title="Today">
 		{#snippet action()}
@@ -403,7 +424,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 											.filter(Boolean)
 											.join(", ")}
 									</p>
-									<p class="t-note" lang={langOf(leadNoteText)}>{leadNoteText}</p>
+									<p class="t-note reason" lang={langOf(leadNoteText)}>{leadNoteText}</p>
 								</div>
 							{/if}
 							{#snippet actions()}
@@ -463,7 +484,11 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{/if}
 	</section>
 
-	<div class="below">
+	<div class={["below", hasRecap && "is-split"]}>
+	{#if !isEmptyQueue}
+		{@render lastDays()}
+	{/if}
+
 	{#if revisitItems.length > 0 || revisitTotal > 0 || revisitLoadFailed}
 		<Section
 			title="Revisit your takeaways"
@@ -574,13 +599,8 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		</Section>
 	{/if}
 
-	{#if hasRecap && recapLine}
-		<Section title="From the last 3 days">
-			{#snippet action()}
-				<Button variant="quiet" href="/recap">Recap</Button>
-			{/snippet}
-			<p class="t-body recap-line" lang={langOf(recapLine)}>{recapLine}</p>
-		</Section>
+	{#if isEmptyQueue}
+		{@render lastDays()}
 	{/if}
 
 	{#if hasRecap && isDesktop() && themes.length > 0}
@@ -650,6 +670,14 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		padding: var(--space-4) 0;
 	}
 
+	.reason {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 3;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
+	}
+
 	.recap-line {
 		padding: var(--space-3) 0;
 	}
@@ -665,7 +693,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	}
 
 	@media (width >= 64rem) {
-		.below {
+		.below.is-split {
 			display: grid;
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 			column-gap: var(--space-7);

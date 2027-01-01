@@ -1254,4 +1254,127 @@ describe("/today page", () => {
 		const lead = page.getByTestId("today-queue-row").element();
 		expect(getComputedStyle(lead).borderBottomWidth).toBe("0px");
 	});
+
+	const press = (name: string) =>
+		(
+			page.getByRole("button", { name, exact: true }).element() as HTMLElement
+		).click();
+
+	it("drops a press made just as the lead's reason arrives and moves the rows", async () => {
+		let arrive: (list: ReturnType<typeof connectionsFor>) => void = () => {};
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
+		vi.mocked(listArticleConnections).mockReturnValue(
+			new Promise((resolve) => {
+				arrive = resolve;
+			}),
+		);
+		await render(Page);
+		await settle();
+
+		arrive(connectionsFor("art-1", "Is fuel needed too?"));
+		await settle(50);
+		press("Remove Queued story 2");
+		await settle();
+		expect(unqueueArticle).not.toHaveBeenCalled();
+
+		await settle(500);
+		press("Remove Queued story 2");
+		await settle();
+		expect(unqueueArticle).toHaveBeenCalledOnce();
+	});
+
+	it("drops a press made just as the last three days arrive", async () => {
+		let arrive: (value: typeof recap) => void = () => {};
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
+		vi.mocked(getThreeDayRecap).mockReturnValue(
+			new Promise((resolve) => {
+				arrive = resolve;
+			}),
+		);
+		await render(Page);
+		await settle();
+
+		arrive(recap);
+		await settle(50);
+		press("Remove Queued story 2");
+		await settle();
+		expect(unqueueArticle).not.toHaveBeenCalled();
+	});
+
+	it("cuts a long reason at three lines", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(listArticleConnections).mockResolvedValue(
+			connectionsFor("art-1", "A note that goes on and on. ".repeat(20)),
+		);
+		await render(Page);
+		await settle();
+
+		const note = page.getByText(/^A note that goes on/).element();
+		const lines =
+			note.getBoundingClientRect().height /
+			Number.parseFloat(getComputedStyle(note).lineHeight);
+		expect(lines).toBeLessThanOrEqual(3.05);
+	});
+
+	const headings = () =>
+		page
+			.getByRole("heading", { level: 2 })
+			.elements()
+			.map((h) => h.textContent?.trim())
+			.filter((t) => t !== "Read today");
+
+	for (const [queued, order] of [
+		[2, ["From the last 3 days", "Revisit your takeaways", "Updated themes"]],
+		[0, ["Revisit your takeaways", "From the last 3 days", "Updated themes"]],
+	] as const) {
+		it(`orders the lower sections for a queue of ${queued}`, async () => {
+			await page.viewport(1280, 800);
+			mockRevisit([revisitFixture()]);
+			// After mockRevisit, which sets an empty queue of its own.
+			vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(queued));
+			vi.mocked(getThreeDayRecap).mockResolvedValue(recap);
+			vi.mocked(listThemes).mockResolvedValue([theme]);
+			await render(Page);
+			await settle();
+
+			expect(headings().filter((t) => order.includes(t as never))).toEqual(
+				order,
+			);
+		});
+	}
+
+	it("says nothing of a recap that has gone stale", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(getThreeDayRecap).mockResolvedValue({
+			...recap,
+			surfaceStatus: {
+				generatedAt: "",
+				windowStart: "",
+				windowEnd: "",
+				isStale: true,
+				staleAfter: "",
+				degradationReasons: [],
+			},
+		});
+		await render(Page);
+		await settle();
+
+		expect(getThreeDayRecap).toHaveBeenCalled();
+		expect(page.getByText("From the last 3 days").elements()).toHaveLength(0);
+	});
+
+	it("gives the takeaways the whole width when there is no recap stack", async () => {
+		await page.viewport(1280, 800);
+		pageData.absentStacks = ["recap"];
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		mockRevisit([revisitFixture()]);
+		await render(Page);
+		await settle();
+
+		const section = page.getByTestId("today-recall-section").element();
+		const parent = section.parentElement as Element;
+		expect(section.getBoundingClientRect().width).toBe(
+			parent.getBoundingClientRect().width,
+		);
+	});
 });

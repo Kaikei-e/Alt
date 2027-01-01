@@ -32,6 +32,8 @@ let seen = $state(false);
 $effect(() => {
 	if (hasReceivedStats) seen = true;
 });
+// The hook says connected before the new connection has delivered anything.
+const live = $derived(isConnected && hasReceivedStats);
 const hasFigures = $derived(
 	hasReceivedStats || seen || totalArticlesAmount > 0 || feedAmount > 0,
 );
@@ -41,8 +43,8 @@ const hasFigures = $derived(
 	{#snippet action()}
 		{#if hasFigures}
 			<Status
-				tone={isConnected ? "ok" : "warn"}
-				label={isConnected ? "Live" : "Offline"}
+				tone={live ? "ok" : "warn"}
+				label={live ? "Live" : "Offline"}
 			/>
 		{/if}
 	{/snippet}
@@ -56,8 +58,8 @@ const hasFigures = $derived(
 			/>
 			<Figure label="Feeds" value={formatCount(feedAmount)} />
 		</div>
-		{#if !isConnected && retryCount > 0}
-			<Button variant="quiet" onclick={onReconnect}>Reconnect</Button>
+		{#if !live && retryCount > 0}
+			<Button variant="quiet" onclick={onReconnect}>Retry</Button>
 		{/if}
 	{:else if retryCount > 0}
 		<StateBlock state="error" title="Could not load figures." onretry={onReconnect} />

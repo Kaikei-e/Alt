@@ -118,4 +118,37 @@ describe("RecapSummaryWidget", () => {
 		await page.getByRole("button", { name: "Retry" }).click();
 		expect(onRetry).toHaveBeenCalledOnce();
 	});
+
+	it("dates a stale recap, and only a stale one, beside the genre", async () => {
+		const surfaceStatus = {
+			generatedAt: "",
+			windowStart: "",
+			windowEnd: "",
+			isStale: true,
+			staleAfter: "",
+			degradationReasons: [],
+		};
+		await render(RecapSummaryWidget, {
+			props: { ...ready, recapData: { ...worker, surfaceStatus } },
+		});
+
+		await expect
+			.element(
+				page.getByText(/^3-day recap · Apr 10.* · Software dev · 3 articles$/),
+			)
+			.toBeInTheDocument();
+	});
+
+	it("cuts a long summary of one line at three lines", async () => {
+		const genres = [{ ...worker.genres[0], summary: point(1) }];
+		await render(RecapSummaryWidget, {
+			props: { ...ready, recapData: { ...MOCK_RECAP, genres } as never },
+		});
+
+		const body = page.getByText(/^Point 1/).element();
+		const lines =
+			body.getBoundingClientRect().height /
+			Number.parseFloat(getComputedStyle(body).lineHeight);
+		expect(lines).toBeLessThanOrEqual(3.05);
+	});
 });

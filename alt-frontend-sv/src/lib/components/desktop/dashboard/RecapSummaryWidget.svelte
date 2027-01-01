@@ -22,11 +22,14 @@ const others = $derived(recapData?.genres.slice(1, 4) ?? []);
 
 const text = $derived(first && readRecapSummary(first.summary));
 
+const isStale = $derived(recapData?.surfaceStatus?.isStale);
+
 const origin = $derived(
 	[
 		"3-day recap",
-		// With a headline of its own the title no longer names the genre.
-		text ? first && genreLabel(first.genre) : formatDate(recapData?.executedAt),
+		// A headline leaves the genre unnamed, and needs a date only once it is old.
+		(!text || isStale) && formatDate(recapData?.executedAt),
+		text && first && genreLabel(first.genre),
 		first && formatArticles(first.articleCount),
 	]
 		.filter(Boolean)
@@ -62,7 +65,7 @@ const rows = $derived(
 			{#if text}
 				<p class="t-body point" lang={langOf(text.point)}>{text.point}</p>
 			{:else}
-				<p class="t-body" lang={langOf(first.summary)}>{first.summary}</p>
+				<p class="t-body point" lang={langOf(first.summary)}>{first.summary}</p>
 			{/if}
 			{#snippet actions()}
 				<Button href="/recap">Open recap</Button>

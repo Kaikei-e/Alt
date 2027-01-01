@@ -83,12 +83,26 @@ describe("StatsBarWidget", () => {
 				.element(page.getByText("Offline", { exact: true }))
 				.toBeInTheDocument();
 			expect(page.getByRole("alert").elements()).toHaveLength(0);
-			await page.getByRole("button", { name: "Reconnect" }).click();
+			await page.getByRole("button", { name: "Retry" }).click();
 			expect(onReconnect).toHaveBeenCalledOnce();
 		});
 	}
 
-	it("offers to reconnect when no figures ever arrived", async () => {
+	it("stays Offline while a new connection has delivered nothing yet", async () => {
+		await render(StatsBarWidget, {
+			props: { ...live, hasReceivedStats: false, retryCount: 1 },
+		});
+
+		await expect
+			.element(page.getByText("Offline", { exact: true }))
+			.toBeInTheDocument();
+		expect(page.getByText("Live", { exact: true }).elements()).toHaveLength(0);
+		await expect
+			.element(page.getByRole("button", { name: "Retry" }))
+			.toBeInTheDocument();
+	});
+
+	it("offers a retry when no figures ever arrived", async () => {
 		const onReconnect = vi.fn();
 		await render(StatsBarWidget, {
 			props: {

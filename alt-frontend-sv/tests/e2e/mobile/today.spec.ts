@@ -2,6 +2,7 @@ import {
 	CONNECT_ARTICLE_CONTENT_RESPONSE,
 	CONNECT_MARK_AS_READ_RESPONSE,
 	CONNECT_READ_FEEDS_EMPTY_RESPONSE,
+	CONNECT_RECAP_EMPTY_RESPONSE,
 	CONNECT_RPC_PATHS,
 } from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
@@ -52,6 +53,16 @@ async function swipeCard(
 
 test.describe("Read today mobile flow", () => {
 	test.describe.configure({ mode: "serial" });
+
+	// A reason or a recap arriving holds presses for a moment, so only the test about that lets one arrive.
+	test.beforeEach(async ({ page }) => {
+		await page.route("**/*ReadingService/ListArticleConnections", (route) =>
+			fulfillJson(route, { connections: [] }),
+		);
+		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
+			fulfillJson(route, CONNECT_RECAP_EMPTY_RESPONSE),
+		);
+	});
 
 	test("/ lands on /today and bottom nav shows five tabs with Today active", async ({
 		page,
@@ -566,5 +577,65 @@ test.describe("Read today mobile flow", () => {
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
+	});
+
+	test("a press made as the lead's reason arrives removes nothing", async ({
+		page,
+	}) => {
+		const items = [1, 2, 3].map((n) => ({
+			articleId: deckUuid(n),
+			title: `Queued ${n}`,
+			url: `https://example.com/q${n}`,
+			sourceName: "News",
+			expiresAt: new Date(Date.now() + 20 * 3600_000).toISOString(),
+		}));
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items, cap: 7, readCountSince: 0 }),
+		);
+		await page.route(
+			"**/*ReadingService/ListArticleConnections",
+			async (route) => {
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				await fulfillJson(route, {
+					connections: [
+						{
+							targetArticleId: deckUuid(9),
+							title: "Read before",
+							url: "https://example.com/before",
+							takeaways: [
+								{
+									annotationId: "n1",
+									stance: "ANNOTATION_STANCE_QUESTION",
+									note: "A question long enough to push the rows down the screen. ".repeat(
+										4,
+									),
+								},
+							],
+						},
+					],
+				});
+			},
+		);
+		let removals = 0;
+		await page.route(CONNECT_RPC_PATHS.unqueueArticle, (route) => {
+			removals++;
+			return fulfillJson(route, {});
+		});
+
+		await gotoMobileRoute(page, "today");
+		const remove = page.getByRole("button", { name: "Remove Queued 2" });
+		await expect(remove).toBeVisible();
+		await expect(page.getByText("Your question")).toBeVisible();
+		await remove.click();
+		// Removal is optimistic, so a press that got through has already taken the row.
+		expect(await remove.count()).toBe(1);
+		expect(removals).toBe(0);
+
+		await expect
+			.poll(async () => {
+				if (removals === 0) await remove.click();
+				return removals;
+			})
+			.toBe(1);
 	});
 });
