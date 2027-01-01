@@ -293,25 +293,7 @@ describe("/feeds/search", () => {
 		expect(searchFeedsClient).toHaveBeenCalledTimes(2);
 	});
 
-	it("does not call the list complete when it stops at 200", async () => {
-		const titles = Array.from({ length: 200 }, (_, i) => `Hit ${i}`);
-		vi.mocked(searchFeedsClient).mockResolvedValue(answer(titles, 200));
-		await render(Page);
-
-		await expect.element(page.getByText("200 shown")).toBeVisible();
-		await expect
-			.element(page.getByText("Showing the first 200 results."))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("No more results to load"))
-			.not.toBeInTheDocument();
-		await expect
-			.element(page.getByRole("button", { name: "Load more" }))
-			.not.toBeInTheDocument();
-		expect(searchFeedsClient).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps the focus in the list when the last page takes Load more away", async () => {
+	const noObserver = () =>
 		vi.stubGlobal(
 			"IntersectionObserver",
 			class {
@@ -320,6 +302,55 @@ describe("/feeds/search", () => {
 				disconnect() {}
 			},
 		);
+
+	it("does not call the list complete when the server stops at 200", async () => {
+		const pageOf = (n: number) =>
+			Array.from({ length: 20 }, (_, i) => `Hit ${n * 20 + i}`);
+		// The tenth page is the last the server serves: it arrives with no cursor.
+		vi.mocked(searchFeedsClient).mockImplementation(async (_words, cursor) => {
+			const n = (cursor ?? 0) / 20;
+			return answer(pageOf(n), n < 9 ? (n + 1) * 20 : null);
+		});
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Showing the first 200 results."), {
+				timeout: 10_000,
+			})
+			.toBeInTheDocument();
+		await expect.element(page.getByText("200 shown")).toBeVisible();
+		await expect
+			.element(page.getByText("No more results to load"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Load more" }))
+			.not.toBeInTheDocument();
+		expect(searchFeedsClient).toHaveBeenCalledTimes(10);
+	});
+
+	it("stops asking by itself after five pages with nothing new, and keeps Load more", async () => {
+		vi.mocked(searchFeedsClient).mockImplementation(async (_words, cursor) =>
+			answer(["First"], (cursor ?? 0) + 20),
+		);
+		await render(Page);
+
+		await expect
+			.poll(() => vi.mocked(searchFeedsClient).mock.calls.length)
+			.toBe(6);
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(searchFeedsClient).toHaveBeenCalledTimes(6);
+		await expect
+			.element(page.getByTestId("infinite-scroll-sentinel"))
+			.not.toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Load more" }).click();
+		await expect
+			.poll(() => vi.mocked(searchFeedsClient).mock.calls.length)
+			.toBe(7);
+	});
+
+	it("keeps the focus in the list when the last page takes Load more away", async () => {
+		noObserver();
 		vi.mocked(searchFeedsClient)
 			.mockResolvedValueOnce(answer(["First"], 20))
 			.mockResolvedValueOnce(answer(["Second"]));

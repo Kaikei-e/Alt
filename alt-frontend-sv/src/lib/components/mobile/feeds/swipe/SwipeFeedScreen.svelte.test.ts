@@ -601,7 +601,7 @@ describe("SwipeFeedScreen", () => {
 		expect(queueArticle).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not mark a pending article read again once the reader has", async () => {
+	it("still marks a passed article read after the reader counted it", async () => {
 		await render(SwipeFeedScreen, {
 			props: { initialFeeds: makeFeeds(3), initialNextCursor: null },
 		});
@@ -615,9 +615,31 @@ describe("SwipeFeedScreen", () => {
 			currentPageState.reader?.sessionId,
 		)?.onArticlesRead?.(["art-1"]);
 		hideTab();
-		await settle(200);
 
-		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
+		// Marking read also clears the item on Home, which a reading event does not.
+		await expect
+			.poll(() => updateFeedReadStatusClientMock.mock.calls.length)
+			.toBe(1);
+	});
+
+	it("says the article stays in Read today when Undo cannot bring its card back", async () => {
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(3), initialNextCursor: null },
+		});
+		await settle(200);
+		await press("queue");
+		await readTodayQueue.queue({
+			articleId: "art-1",
+			surface: ReadingSurface.SWIPE,
+		});
+
+		await page.getByTestId("dispatch-undo").click();
+
+		await expect.poll(liveText).toBe("It is already in Read today.");
+		await expect.element(page.getByText("Card 2")).toBeVisible();
+		await expect
+			.element(page.getByText("Card 1", { exact: true }))
+			.not.toBeInTheDocument();
 	});
 
 	it("says only that the action was cancelled when the card cannot come back", async () => {
@@ -1949,9 +1971,8 @@ describe("SwipeFeedScreen", () => {
 		const callCount = getFeedsWithCursorClientMock.mock.calls.length;
 		const hasNoMoreFeeds =
 			document.body.textContent?.includes("No more feeds") ?? false;
-		const hasRetryButton = Array.from(document.querySelectorAll("button")).some(
-			(btn) => btn.textContent?.trim() === "Retry",
-		);
+		const hasRetryButton =
+			page.getByRole("button", { name: "Retry" }).query() !== null;
 
 		expect({
 			advancedPastFirstPage: callCount > 1,
