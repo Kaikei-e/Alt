@@ -113,7 +113,9 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 		await expect(page.getByTestId("theme-meta")).toContainText("Version 1 ·");
 		await expect(page.getByTestId("theme-older-notice")).toBeVisible();
 		await expect(page.getByTestId("theme-section-what-changed")).toBeHidden();
-		await expect(page.getByTestId("theme-section-open-questions")).toBeHidden();
+		await expect(
+			page.getByTestId("theme-section-open-questions"),
+		).toContainText("No open questions yet.");
 
 		// Return to /knowledge and confirm " · new" is gone
 		await page

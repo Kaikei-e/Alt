@@ -351,7 +351,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByRole("status"))
+			.element(page.getByTestId("theme-loading").getByRole("status"))
 			.toMatchTextContent("Loading this theme…");
 	});
 
@@ -846,7 +846,10 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 	it("shows the reader's own question as theirs, with its actions", async () => {
 		await openWith(curation(ThemeCurationKind.ADD_QUESTION));
-		const own = section("open-questions").getByTestId("takeaway-entry");
+		// Added questions follow the generated ones.
+		const own = section("open-questions")
+			.getByTestId("theme-open-question-row")
+			.last();
 
 		await expect.element(own).toMatchTextContent(/Yours\s*· saved/);
 		await expect
@@ -890,6 +893,12 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.element(page.getByText("Does caching help?"))
 			.not.toBeInTheDocument();
 
+		// The section stays for a question; the others leave with their last row, so the title takes the focus.
+		const landing =
+			kind === ThemeCurationKind.ADD_QUESTION
+				? section(id).getByRole("heading", { level: 2 })
+				: page.getByRole("heading", { level: 1 });
+		await expect.element(landing).toHaveFocus();
 		await page.getByRole("button", { name: "Undo" }).click();
 
 		await expect.element(page.getByText("Does caching help?")).toBeVisible();
