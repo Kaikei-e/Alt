@@ -1,5 +1,9 @@
 <script lang="ts">
-import { badge, type CertRow, THRESHOLDS } from "./model";
+import Section from "#lib/ui/Section.svelte";
+import Status from "#lib/ui/Status.svelte";
+import { ago, duration } from "./format";
+import { type CertRow, THRESHOLDS } from "./model";
+import { stateOf } from "./words";
 
 let {
 	rows,
@@ -10,184 +14,58 @@ let {
 } = $props();
 
 function formatRemaining(sec: number | null): string {
-	if (sec === null || !Number.isFinite(sec)) return "NO DATA";
-	const s = Math.max(0, Math.round(sec));
-	if (s < 60) return `${s}s`;
-	if (s < 3600) {
-		const m = Math.floor(s / 60);
-		return `${m}m (${s}s)`;
-	}
-	const h = Math.floor(s / 3600);
-	const m = Math.floor((s % 3600) / 60);
-	return m > 0 ? `${h}h ${m}m` : `${h}h`;
+	if (sec === null || !Number.isFinite(sec)) return "No data";
+	if (sec <= 0) return `expired ${ago(-sec)}`;
+	return sec >= 172_800 ? `${Math.floor(sec / 86_400)} days` : duration(sec);
 }
 </script>
 
-<section id="certificates" class="certificates" aria-label="Certificates">
-	<header class="section-bar">
-		<h2 class="section-head">Certificates — mTLS Leaf Enrollment</h2>
-		<span class="threshold-meta">
-			remaining {THRESHOLDS.certRemaining.display} · unhealthy enrollment = CRIT
-		</span>
-	</header>
-
-	<div class="table-wrap">
+<div id="certificates">
+	<Section title="Certificates">
+		<p class="t-meta slate note">remaining {THRESHOLDS.certRemaining.display} · unhealthy enrollment = critical</p>
 		{#if !availability.available}
-			<p class="dim">
-				NO DATA — certificate enrollment unavailable{availability.reason ? ` (${availability.reason})` : ""}
-			</p>
+			<p class="t-meta slate note">No data: certificate enrollment unavailable{availability.reason ? ` (${availability.reason})` : ""}</p>
 		{:else if rows.length === 0}
-			<p class="empty">No certificate enrollment metrics reported.</p>
+			<p class="t-meta slate note">No certificate enrollment metrics reported.</p>
 		{:else}
-			<table>
-				<thead>
-					<tr>
-						<th scope="col">State</th>
-						<th scope="col">Job</th>
-						<th scope="col">Enrollment</th>
-						<th scope="col" class="num-col">Remaining</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as r (r.job)}
-						{@const b = badge(r.severity)}
-						<tr data-severity={b.severity}>
-							<td>
-								<span class="state-badge" data-severity={b.severity}>
-									<span class="glyph" aria-hidden="true">{b.glyph}</span>
-									<span>{b.label}</span>
+			<ul>
+				{#each rows as r (r.job)}
+					<li>
+						<Status {...stateOf(r.severity)} />
+						<span class="name">
+							<span class="t-code">{r.job}</span>
+							{#if r.remainingSeconds === null || r.remainingSeconds > 0}
+								<span class="t-meta slate">
+									{r.healthy === null ? "No data" : r.healthy ? "healthy" : "unhealthy"}
 								</span>
-							</td>
-							<td class="job">{r.job}</td>
-							<td class="health">
-								{r.healthy === null
-									? "NO DATA"
-									: r.healthy
-										? "healthy"
-										: "unhealthy"}
-							</td>
-							<td class="num">{formatRemaining(r.remainingSeconds)}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
+							{/if}
+						</span>
+						<span class="t-ui num">{formatRemaining(r.remainingSeconds)}</span>
+					</li>
+				{/each}
+			</ul>
 		{/if}
-	</div>
-</section>
+	</Section>
+</div>
 
 <style>
-	.certificates {
+	.note {
+		padding-top: var(--space-2);
+		overflow-wrap: anywhere;
+	}
+	li {
 		display: grid;
-		gap: 0.5rem;
-		min-width: 0;
+		grid-template-columns: 6rem minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: var(--target);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
-
-	.section-bar {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		border-top: 1px solid var(--obs-rule-strong, var(--surface-border));
-		padding-top: 0.55rem;
+	li:last-child {
+		border-bottom: 0;
 	}
-
-	.section-head {
-		font-family: var(--font-display, var(--font-serif));
-		font-size: 0.92rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		margin: 0;
-		color: var(--alt-charcoal);
-	}
-
-	.threshold-meta {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		color: var(--alt-slate);
-	}
-
-	.table-wrap {
-		width: 100%;
-		max-width: 100%;
-		overflow-x: auto;
-		min-width: 0;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-
-	thead th {
-		font-family: var(--font-body);
-		font-size: 0.66rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--alt-slate);
-		text-align: left;
-		padding: 0.4rem 0.6rem 0.4rem 0;
-		border-bottom: 1px solid var(--alt-charcoal);
-		white-space: nowrap;
-	}
-
-	.num-col {
-		text-align: right;
-	}
-
-	tbody td {
-		padding: 0.5rem 0.6rem 0.5rem 0;
-		font-size: 0.82rem;
-		color: var(--alt-charcoal);
-		border-bottom: 0.5px solid var(--obs-rule, var(--surface-border));
-		vertical-align: baseline;
-	}
-
-	.state-badge {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 0.3rem;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-	}
-
-	.state-badge[data-severity="ok"] {
-		color: var(--obs-good, var(--alt-success));
-	}
-
-	.state-badge[data-severity="warn"] {
-		color: var(--obs-warn, var(--alt-warning));
-	}
-
-	.state-badge[data-severity="crit"] {
-		color: var(--obs-critical, var(--alt-error));
-	}
-
-	.job,
-	.health,
-	.num {
-		font-family: var(--font-mono);
-		font-size: 0.78rem;
-	}
-
-	.num {
-		text-align: right;
-		white-space: nowrap;
-	}
-
-	.empty {
-		color: var(--alt-ash);
-		font-style: italic;
-		margin: 0.4rem 0;
-	}
-
-	.dim {
-		margin: 0.4rem 0;
-		font-family: var(--font-mono);
-		font-size: 0.74rem;
-		color: var(--alt-ash);
+	.name {
+		display: grid;
+		overflow-wrap: anywhere;
 	}
 </style>

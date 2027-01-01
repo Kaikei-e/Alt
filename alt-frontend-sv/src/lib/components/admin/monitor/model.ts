@@ -4,6 +4,7 @@ import {
 	type Series,
 	Step,
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
+import { ago, duration } from "./format";
 
 export type Severity = "ok" | "warn" | "crit" | "nodata" | "stale";
 
@@ -1045,6 +1046,13 @@ function hasCurrentSeriesSample(
 	return false;
 }
 
+function certExpiry(cert: CertRow): string {
+	const left = cert.remainingSeconds ?? 0;
+	return left <= 0
+		? `Certificate for ${cert.job} expired ${ago(-left)}`
+		: `Certificate for ${cert.job} expires in ${duration(left)}`;
+}
+
 export function buildAttention(input: {
 	metrics: MetricMap;
 	streamState: string;
@@ -1196,7 +1204,7 @@ export function buildAttention(input: {
 				text:
 					cert.healthy === false
 						? `Certificate unhealthy for ${cert.job}`
-						: `Certificate expiring soon for ${cert.job} (${Math.round(cert.remainingSeconds ?? 0)}s remaining)`,
+						: certExpiry(cert),
 			});
 		}
 	}
@@ -1216,7 +1224,7 @@ export function buildAttention(input: {
 				severity: b.severity,
 				section: "pipelines",
 				anchor: "#pipelines",
-				text: `Backlog ${b.queue} (${b.job}) oldest age ${Math.round(b.oldestAgeSeconds ?? 0)}s`,
+				text: `Backlog ${b.queue} (${b.job}) oldest age ${duration(b.oldestAgeSeconds ?? 0)}`,
 			});
 		}
 	}
@@ -1225,7 +1233,7 @@ export function buildAttention(input: {
 			severity: pipe.outboxSeverity,
 			section: "pipelines",
 			anchor: "#pipelines",
-			text: `Outbox failed events (24h): ${pipe.outboxFailed24h}`,
+			text: `Outbox failed events (24h): ${Math.round(pipe.outboxFailed24h ?? 0)}`,
 		});
 	}
 
@@ -1251,7 +1259,7 @@ export function buildAttention(input: {
 			severity: "warn",
 			section: "telemetry",
 			anchor: "#attention",
-			text: `Snapshot is stale (${snapFreshness.ageSeconds}s old)`,
+			text: `Snapshot is stale (${duration(snapFreshness.ageSeconds ?? 0)} old)`,
 		});
 	}
 

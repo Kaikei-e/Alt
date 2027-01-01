@@ -31,6 +31,7 @@ const PATHS = [
 	"recap/morning-letter",
 	"stats",
 	"recap/job-status",
+	"admin/monitor",
 	"acolyte/reports/rpt-gutter",
 	`knowledge/themes/${THEME_UNOPENED_ID}`,
 	"augur",

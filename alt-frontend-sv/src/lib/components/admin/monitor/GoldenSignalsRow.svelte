@@ -22,70 +22,40 @@ const hostCpu = $derived(metrics.get("host_cpu_utilization"));
 </script>
 
 <div class="golden" role="group" aria-label="Golden signals">
-	<h3 class="sub-head">Golden signals</h3>
-	<div class="grid">
-		<MetricCard
-			label="Edge p95 latency"
-			metric={latency}
-			threshold={THRESHOLDS.edgeLatencyP95}
-			emptyText={edgeEmptyText(metrics, "edge_latency_p95", evalOpts)}
-			{evalOpts}
-		/>
-		<MetricCard
-			label="Edge traffic"
-			metric={traffic}
-			thresholdText="5m request rate · informational"
-			emptyText={edgeEmptyText(metrics, "edge_rps", evalOpts)}
-			{evalOpts}
-		/>
-		<MetricCard
-			label="Edge 5xx ratio"
-			metric={errorRatio}
-			threshold={THRESHOLDS.edgeErrorRatio}
-			emptyText={edgeEmptyText(metrics, "edge_error_ratio", evalOpts)}
-			{evalOpts}
-		/>
-		<MetricCard
-			label="Host CPU"
-			metric={hostCpu}
-			threshold={THRESHOLDS.hostCpu}
-			{evalOpts}
-		/>
-	</div>
+	<MetricCard
+		label="Edge p95 latency"
+		metric={latency}
+		threshold={THRESHOLDS.edgeLatencyP95}
+		emptyText={edgeEmptyText(metrics, "edge_latency_p95", evalOpts)}
+		{evalOpts}
+	/>
+	<MetricCard
+		label="Edge requests"
+		metric={traffic}
+		thresholdText="5m request rate · informational"
+		emptyText={edgeEmptyText(metrics, "edge_rps", evalOpts)}
+		{evalOpts}
+	/>
+	<MetricCard
+		label="Edge 5xx ratio"
+		metric={errorRatio}
+		threshold={THRESHOLDS.edgeErrorRatio}
+		emptyText={edgeEmptyText(metrics, "edge_error_ratio", evalOpts)}
+		{evalOpts}
+	/>
+	<MetricCard label="Host CPU" metric={hostCpu} threshold={THRESHOLDS.hostCpu} {evalOpts} />
 </div>
 
 <style>
 	.golden {
 		display: grid;
-		gap: 0.5rem;
-		min-width: 0;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-5);
+		padding-top: var(--space-3);
 	}
-
-	.sub-head {
-		font-family: var(--font-body);
-		font-size: 0.72rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		margin: 0;
-		color: var(--alt-slate);
-	}
-
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.7rem;
-		min-width: 0;
-	}
-
-	@media (max-width: 1100px) {
-		.grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-	}
-
-	@media (max-width: 540px) {
-		.grid {
-			grid-template-columns: 1fr;
+	@media (width >= 64rem) {
+		.golden {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
 	}
 </style>

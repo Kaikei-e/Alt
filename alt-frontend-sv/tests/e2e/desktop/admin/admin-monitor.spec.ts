@@ -2,6 +2,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillJson } from "../../utils/mockHelpers";
 import {
 	buildAuditWatchResponse,
+	buildFleetWatchResponse,
 	buildNoRulesWatchResponse,
 	buildStaleWatchResponse,
 	fulfillWatchStream,
@@ -33,7 +34,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await page.goto("/admin/monitor");
 
 		await expect(
-			page.getByRole("heading", { name: "System Monitor" }),
+			page.getByRole("heading", { name: "System Monitor", level: 1 }),
 		).toBeVisible();
 		await expect(page.getByTestId("header-timezone")).toContainText(
 			/Times in \S+/,
@@ -41,7 +42,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		const attention = page.locator("#attention");
 		await expect(attention).toBeVisible();
-		await expect(attention).toContainText("CRIT");
+		await expect(attention).toContainText("Critical");
 		await expect(attention).toContainText(/Edge SLO page burn active/i);
 		await expect(attention).toContainText(
 			"KnowledgeLoopRecapTopicSnapshotProducerDead",
@@ -62,7 +63,9 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		const edge = page.locator("#edge");
 		await expect(edge).toBeVisible();
-		await expect(edge).toContainText("SLO 99.9% availability at the edge");
+		await expect(page.locator("#budget")).toContainText(
+			"SLO 99.9% availability at the edge",
+		);
 		await expect(edge).toContainText("warn ≥ 0.10% · crit ≥ 1.44%");
 
 		const services = page.locator("#services");
@@ -70,11 +73,11 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		const newsCreatorRow = services.locator('tr[data-service="news-creator"]');
 		await expect(newsCreatorRow).toBeVisible();
 		await expect(newsCreatorRow).toContainText("1/2");
-		await expect(newsCreatorRow).toContainText("CRIT");
+		await expect(newsCreatorRow).toContainText("Partly down");
 
 		const recapEvalRow = services.locator('tr[data-service="recap-evaluator"]');
 		await expect(recapEvalRow).toBeVisible();
-		await expect(recapEvalRow).toContainText("no request metrics");
+		await expect(recapEvalRow).toContainText("–");
 
 		const newsToggleBtn = newsCreatorRow.locator("button[aria-expanded]");
 		await expect(newsToggleBtn).toHaveAttribute("aria-expanded", "false");
@@ -118,8 +121,8 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		await page.setViewportSize({ width: 390, height: 844 });
 		const overflowingChildren = await page.evaluate(() => {
-			const root = document.querySelector("main.monitor");
-			if (!root) return ["missing main.monitor"];
+			const root = document.querySelector(".monitor");
+			if (!root) return ["missing .monitor"];
 			const vw = window.innerWidth;
 			const bad: string[] = [];
 			for (const child of Array.from(root.children)) {
@@ -163,11 +166,14 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		const attention = page.locator("#attention");
 		await expect(attention).toContainText("No snapshot received yet");
 		await expect(attention).not.toContainText("All checks passing");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).toContainText("alerts unknown");
+		await expect(attention.locator(".verdict")).toHaveText(
+			"Waiting for the first reading",
+		);
 
 		const alerts = page.locator("#alerts");
-		await expect(alerts).toContainText("NO DATA");
+		await expect(alerts).toContainText("No data");
 		await expect(alerts).not.toContainText("No firing or pending alerts.");
 
 		mode = "single";
@@ -184,7 +190,10 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await page.clock.runFor(16_000);
 
 		await expect(page.getByTestId("stale-badge")).toBeVisible();
-		await expect(page.getByTestId("stale-badge")).toContainText("STALE");
+		await expect(page.getByTestId("stale-badge")).toContainText("Stale");
+		await expect(attention.locator(".verdict")).toContainText(
+			/^Paused at \d\d:\d\d:\d\d, when /,
+		);
 	});
 
 	test("never renders an OK verdict when record-backed keys have zero series or stale points", async ({
@@ -205,8 +214,8 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(attention).toContainText(
 			"No current samples for edge_rps, host_cpu_utilization, host_memory_utilization, http_rps",
 		);
-		await expect(attention.locator(".verdict-badge")).toContainText("WARN");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).toContainText("attention");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).not.toContainText("All checks passing");
 
 		mode = "stale";
@@ -214,8 +223,34 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(attention).toContainText(
 			"No current samples for edge_rps, host_cpu_utilization, host_memory_utilization, http_rps",
 		);
-		await expect(attention.locator(".verdict-badge")).toContainText("WARN");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).toContainText("attention");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).not.toContainText("All checks passing");
+	});
+
+	test("sets the error budget, certificates and queues side by side, and keeps its values through a paused change of range", async ({
+		page,
+	}) => {
+		await page.route(WATCH_URL, (route) =>
+			fulfillWatchStream(route, [buildFleetWatchResponse()]),
+		);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/admin/monitor");
+		await expect(page.locator("#budget")).toBeVisible();
+
+		const top = async (id: string) =>
+			Math.round((await page.locator(id).boundingBox())?.y ?? -1);
+		expect(await top("#certificates")).toBe(await top("#budget"));
+		expect(await top("#pipelines")).toBe(await top("#budget"));
+
+		await page.getByRole("button", { name: "Pause" }).click();
+		await page
+			.getByRole("group", { name: "Time range" })
+			.getByText("6h", { exact: true })
+			.click();
+		await expect(page.locator("#attention .verdict")).toContainText(
+			/^Paused at \d\d:\d\d:\d\d, when /,
+		);
+		await expect(page.locator("#services tr[data-service]")).toHaveCount(24);
 	});
 });

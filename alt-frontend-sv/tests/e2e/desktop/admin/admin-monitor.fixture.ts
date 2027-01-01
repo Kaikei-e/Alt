@@ -760,3 +760,50 @@ export function buildStaleWatchResponse(snapshotIso?: string) {
 	const staleIso = new Date(Date.parse(iso) - 20 * 60 * 1000).toISOString();
 	return buildHealthyBaseWatchResponse(iso, staleIso);
 }
+
+/** The jobs of observability/prometheus/prometheus.yml: 32 of them, 24 services. */
+export const FLEET_JOBS =
+	"prometheus|alertmanager|plecto-proxy|cadvisor|mq-hub|pre-processor|recap-worker|recap-subworker|news-creator|alt-backend|alt-harvester|alt-notifier|alt-data-hub|alt-butterfly-facade-ops|auth-hub|search-indexer|rag-orchestrator-ops|pre-processor-ops|tag-generator|recap-worker-ops|acolyte-orchestrator|recap-subworker-ops|news-creator-ops|knowledge-sovereign-ops|recap-evaluator|mq-hub-ops|knowledge-sovereign|rag-orchestrator|alt-butterfly-facade|tls-handshake|tls-handshake-canary|blackbox-exporter".split(
+		"|",
+	);
+
+/** The stack at its real size: one service down, one partly, an expired certificate. */
+export function buildFleetWatchResponse(snapshotIso?: string) {
+	const iso = snapshotIso ?? new Date().toISOString();
+	const base = buildHealthyBaseWatchResponse(iso, iso);
+	const perJob = (value: (job: string) => number) =>
+		FLEET_JOBS.map((job) => instantSeries({ job }, value(job), iso));
+	const fleet: Record<string, ReturnType<typeof instantSeries>[]> = {
+		availability_services: perJob((job) =>
+			job === "recap-evaluator" || job === "news-creator-ops" ? 0 : 1,
+		),
+		prometheus_scrape_lag: perJob(() => 4),
+		cert_remaining: [
+			instantSeries({ job: "auth-hub" }, 7_140, iso),
+			instantSeries({ job: "mq-hub" }, -300, iso),
+			instantSeries({ job: "alt-backend" }, 72_000, iso),
+		],
+		cert_healthy: [
+			instantSeries({ job: "auth-hub" }, 1, iso),
+			instantSeries({ job: "mq-hub" }, 1, iso),
+			instantSeries({ job: "alt-backend" }, 1, iso),
+		],
+		backlog_oldest_age: [
+			instantSeries(
+				{ job: "pre-processor", queue: "notification_outbox" },
+				784.5,
+				iso,
+			),
+		],
+		// increase() extrapolates, so a count of three arrives with a fraction.
+		outbox_failed_24h: [
+			instantSeries({ job: "alt-harvester" }, 3.0020845, iso),
+		],
+	};
+	return {
+		...base,
+		metrics: base.metrics.map((m) =>
+			fleet[m.key] ? { ...m, series: fleet[m.key] } : m,
+		),
+	};
+}

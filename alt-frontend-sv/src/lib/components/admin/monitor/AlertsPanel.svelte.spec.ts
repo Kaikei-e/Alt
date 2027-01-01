@@ -90,7 +90,7 @@ describe("AlertsPanel", () => {
 			},
 		});
 		expect(unavailableScreen.container.textContent).toContain(
-			"NO DATA — alert state unavailable",
+			"No data: alert state unavailable",
 		);
 	});
 });
