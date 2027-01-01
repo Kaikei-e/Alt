@@ -26,6 +26,7 @@ import {
 	listArticleAnnotations,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
+import "../../routes/layout.css";
 import ArticleCaptureBar from "./ArticleCaptureBar.svelte";
 
 const ARTICLE_ID = "01938e82-7c00-7a7b-9b10-100000000011";
@@ -140,6 +141,18 @@ describe("ArticleCaptureBar", () => {
 		expect(getComputedStyle(question.element()).backgroundColor).not.toBe(
 			"rgba(0, 0, 0, 0)",
 		);
+
+		await page.getByRole("button", { name: "Add a quote" }).click();
+		await expect
+			.element(page.getByRole("button", { name: "Use selection as quote" }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("textbox", { name: "Your note" }))
+			.toBeInTheDocument();
+		// The reader's own choice is marked in their colour.
+		await expect
+			.poll(() => getComputedStyle(question.element()).backgroundColor)
+			.toBe("rgb(29, 79, 145)");
 
 		const composer = page.getByTestId("article-capture-composer").element();
 		const quote = composer.querySelector("textarea");

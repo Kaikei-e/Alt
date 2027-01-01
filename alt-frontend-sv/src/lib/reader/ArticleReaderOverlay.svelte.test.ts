@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page as testPage } from "vitest/browser";
+import { page as testPage, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { ReaderOverlayRouteState } from "./types.js";
 
@@ -80,6 +80,15 @@ import {
 	replaceReaderOverlayItems,
 	resetReaderOverlaySessions,
 } from "./reader-overlay.svelte.js";
+
+// On a narrow screen Read today and Fetch live behind More.
+async function openMore() {
+	const more = testPage.getByRole("button", { name: "More", exact: true });
+	await expect.element(more).toBeInTheDocument();
+	if (more.element().getAttribute("aria-expanded") === "false") {
+		await more.click();
+	}
+}
 
 describe("ArticleReaderOverlay + shallow routing", () => {
 	beforeEach(async () => {
@@ -399,14 +408,15 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(testPage.getByText("Toggle queue body."))
 			.toBeInTheDocument();
 
+		await openMore();
 		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
 		await expect.element(toggleBtn).toHaveAccessibleName("Read today");
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 
 		await toggleBtn.click();
 
-		await expect.element(toggleBtn).toHaveAccessibleName("In Read today");
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "true");
+		await expect
+			.element(toggleBtn)
+			.toHaveAccessibleName("Remove from Read today");
 		expect(queueArticle).toHaveBeenCalledWith(expect.anything(), {
 			articleId: "art-toggle-1",
 			surface: ReadingSurface.OTHER,
@@ -415,13 +425,12 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await toggleBtn.click();
 
 		await expect.element(toggleBtn).toHaveAccessibleName("Read today");
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 		expect(unqueueArticle).toHaveBeenCalledWith(expect.anything(), {
 			articleId: "art-toggle-1",
 		});
 	});
 
-	it("fits all nine reader overlay controls in a 360px viewport without horizontal overflow and with >= 36x44 targets", async () => {
+	it("reaches every control at 360px, directly or behind More, with 44px targets and no overflow", async () => {
 		await testPage.viewport(360, 800);
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Mobile bar layout test.</p>",
@@ -473,6 +482,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
 		}
 
+		await openMore();
 		const controls = [
 			testPage.getByTestId("reader-overlay-close").element(),
 			testPage.getByTestId("reader-prev-button").element(),
@@ -492,10 +502,11 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			expect(rect.right).toBeLessThanOrEqual(360);
 		}
 
-		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
-		await toggleBtn.click();
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "true");
-		expect(getComputedStyle(toggleBtn.element()).borderBottomWidth).toBe("2px");
+		await openMore();
+		await testPage.getByTestId("read-today-toggle-button").click();
+		await expect
+			.element(testPage.getByTestId("read-today-toggle-button"))
+			.toHaveAccessibleName("Remove from Read today");
 	});
 
 	it("moves between articles on a bare arrow key but leaves modified arrows alone", async () => {
@@ -573,8 +584,8 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(testPage.getByText("Full queue test body."))
 			.toBeInTheDocument();
 
+		await openMore();
 		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 		await toggleBtn.click();
 
 		expect(queueArticle).not.toHaveBeenCalled();
@@ -583,7 +594,6 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 				testPage.getByText("Read today is full (7). Read or remove one first."),
 			)
 			.toBeInTheDocument();
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 	});
 
 	it("shows a late Read today failure on the article it was for, and on no other", async () => {
@@ -604,6 +614,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			})),
 			currentIndex: 0,
 		});
+		await openMore();
 		const toggle = testPage.getByTestId("read-today-toggle-button");
 		await toggle.click();
 		await testPage.getByTestId("reader-next-button").click();
@@ -639,6 +650,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			],
 			currentIndex: 0,
 		});
+		await openMore();
 		await testPage.getByTestId("read-today-toggle-button").click();
 		currentPageState = {};
 		await expect
@@ -685,13 +697,13 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(testPage.getByText("Unspecified outcome body."))
 			.toBeInTheDocument();
 
+		await openMore();
 		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
 		await toggleBtn.click();
 
 		await expect
 			.element(testPage.getByText("Could not add to Read today."))
 			.toBeInTheDocument();
-		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 	});
 
 	it("renders the editorial rail with excerpt on wide viewports and omits it on narrow viewports", async () => {
@@ -842,18 +854,22 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		const rail = testPage.getByTestId("article-rail");
 		await expect.element(rail).toBeVisible();
+		const summary = testPage.getByTestId("ai-summary");
 		await expect
-			.element(rail.getByTestId("ai-summary"))
+			.element(summary)
 			.toMatchTextContent("既存の日本語要約が最初から表示されます。");
 		await expect
 			.element(rail.getByRole("heading", { name: /^excerpt$/i }))
 			.not.toBeInTheDocument();
 		await expect
-			.element(rail.getByTestId("summary-speech-button"))
+			.element(summary.getByTestId("summary-speech-button"))
 			.toBeVisible();
 		await expect
-			.element(rail.getByTestId("summarize-button"))
-			.toHaveAccessibleName("Re-summarize");
+			.element(testPage.getByTestId("summarize-button"))
+			.toHaveAccessibleName("Hide summary");
+		await expect
+			.element(summary.getByRole("button", { name: "Summarize again" }))
+			.toBeVisible();
 		expect(mockStreamSummarize).not.toHaveBeenCalled();
 
 		// Re-fetch clears the seeded summary and does not re-seed the stale summary
@@ -862,7 +878,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(testPage.getByText("Refetched first body."))
 			.toBeInTheDocument();
 		await expect
-			.element(rail.getByTestId("ai-summary"))
+			.element(testPage.getByTestId("ai-summary"))
 			.not.toBeInTheDocument();
 
 		// Navigating to an unseeded item keeps AI SUMMARY hidden
@@ -871,7 +887,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(testPage.getByText("Second unseeded body."))
 			.toBeInTheDocument();
 		await expect
-			.element(rail.getByTestId("ai-summary"))
+			.element(testPage.getByTestId("ai-summary"))
 			.not.toBeInTheDocument();
 
 		currentPageState = {};
@@ -918,13 +934,13 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.element(rail.getByText("Original English RSS excerpt from publisher."))
 			.toBeVisible();
 		await expect
-			.element(rail.getByTestId("ai-summary"))
+			.element(testPage.getByTestId("ai-summary"))
 			.toMatchTextContent("日本語の AI 要約テキスト。");
 
 		// Case 2: Excerpt duplicates AI SUMMARY (modulo whitespace) -> Excerpt hidden
 		await testPage.getByTestId("reader-next-button").click();
 		await expect
-			.element(rail.getByTestId("ai-summary"))
+			.element(testPage.getByTestId("ai-summary"))
 			.toMatchTextContent("同じ日本語要約テキスト。 二文目です。");
 		await expect
 			.element(rail.getByRole("heading", { name: /^excerpt$/i }))
@@ -1012,7 +1028,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		currentPageState = {};
 	});
 
-	it("renders Translate directly below Re-fetch in desktop rail and in top-right mobile header bar, streaming XSS-safe inline translation and toggling original/translation", async () => {
+	it("keeps Translate in the action row at both widths, streaming XSS-safe inline translation and toggling original/translation", async () => {
 		mockGetFeedContent.mockResolvedValue({
 			content: "<p>Original English article paragraph.</p>",
 			article_id: "art-tr-desktop",
@@ -1060,31 +1076,23 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		const rail = testPage.getByTestId("article-rail");
 		await expect.element(rail).toBeVisible();
 
-		// Right column widened from 22rem (352px) -> 24rem (384px)
+		// The side column is wide enough to write in.
 		const railRect = rail.element().getBoundingClientRect();
-		expect(railRect.width).toBeGreaterThanOrEqual(380);
+		expect(railRect.width).toBeGreaterThanOrEqual(256);
 
-		// Verify exact vertical action ordering: Read today -> Re-fetch -> Translate -> Summarize -> Open original
-		const actionCluster = rail
-			.element()
-			.querySelector(".reader-actions-cluster");
-		expect(actionCluster).not.toBeNull();
-		const orderedTestIds = Array.from(actionCluster?.children ?? []).map(
-			(el) =>
-				el.getAttribute("data-testid") ??
-				el.getAttribute("aria-label") ??
-				el.tagName,
-		);
-		expect(orderedTestIds).toEqual([
-			"read-today-toggle-button",
-			"fetch-button",
-			"translate-button",
+		const orderOf = () =>
+			Array.from(
+				testPage.getByRole("group", { name: "Article actions" }).element()
+					.children,
+			).map((el) => el.getAttribute("data-testid") ?? el.textContent?.trim());
+		expect(orderOf()).toEqual([
 			"summarize-button",
+			"translate-button",
 			"Open original",
 		]);
 
 		// Click Translate -> streams inline translation into article body
-		const translateBtn = rail.getByTestId("translate-button");
+		const translateBtn = testPage.getByTestId("translate-button");
 		await expect.element(translateBtn).toHaveTextContent("Translate");
 		await translateBtn.click();
 
@@ -1119,28 +1127,16 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			expect.objectContaining({ forceRefresh: true, targetLanguage: "ja" }),
 		);
 
-		// Mobile viewport (< 1024px) shows Translate icon in the top-right header bar right after Re-fetch
+		// On a narrow screen the same row gains More.
 		await testPage.viewport(390, 844);
 		await expect
 			.element(testPage.getByTestId("article-rail"))
 			.not.toBeInTheDocument();
-
-		const mobileBar = document.querySelector<HTMLElement>("header.overlay-bar");
-		expect(mobileBar).not.toBeNull();
-		const mobileCluster = mobileBar?.querySelector(".reader-actions-cluster");
-		expect(mobileCluster).not.toBeNull();
-		const mobileOrderedIds = Array.from(mobileCluster?.children ?? []).map(
-			(el) =>
-				el.getAttribute("data-testid") ??
-				el.getAttribute("aria-label") ??
-				el.tagName,
-		);
-		expect(mobileOrderedIds).toEqual([
-			"read-today-toggle-button",
-			"fetch-button",
-			"translate-button",
+		expect(orderOf()).toEqual([
 			"summarize-button",
+			"translate-button",
 			"Open original",
+			"More",
 		]);
 
 		const mobileTranslateBtn = testPage.getByTestId("translate-button");
@@ -1148,11 +1144,8 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect
 			.element(mobileTranslateBtn)
 			.toHaveAttribute("aria-pressed", "true");
-		expect(
-			getComputedStyle(mobileTranslateBtn.element()).borderBottomWidth,
-		).toBe("2px");
 
-		// Tapping mobile top-right translate icon toggles back to original
+		// Pressing it again toggles back to the original
 		await mobileTranslateBtn.click();
 		await expect
 			.element(mobileTranslateBtn)
@@ -1225,6 +1218,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			vi.mocked(queueArticle).mockRejectedValueOnce(new Error("down"));
 			await openMidArticle();
 
+			await openMore();
 			await testPage.getByTestId("read-today-toggle-button").click();
 
 			const error = testPage.getByText("Could not add to Read today.");
@@ -1397,10 +1391,11 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			await expect
 				.element(testPage.getByText("Prefetched reading only body."))
 				.toBeInTheDocument();
-			const rail = testPage.getByTestId("article-rail");
-			await expect.element(rail.getByTestId("summarize-button")).toBeDisabled();
 			await expect
-				.element(rail.getByTestId("summarize-unavailable-note"))
+				.element(testPage.getByTestId("summarize-button"))
+				.toBeDisabled();
+			await expect
+				.element(testPage.getByTestId("summarize-unavailable-note"))
 				.toHaveTextContent("This source is for reading only.");
 			expect(mockGetFeedContent).not.toHaveBeenCalled();
 			expect(mockStreamSummarize).not.toHaveBeenCalled();
@@ -1471,6 +1466,123 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 			currentPageState = {};
 			await unmount();
+		});
+	});
+
+	describe("the reader's own layout", () => {
+		const ID = "01938e82-7c00-7a7b-9b10-000000000902";
+
+		async function open(extra: Record<string, unknown> = {}) {
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>Layout body.</p>",
+				article_id: ID,
+			});
+			await render(ArticleReaderOverlay);
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [
+					{
+						articleId: ID,
+						url: "https://example.com/a",
+						title: "First of two",
+						publishedAt: "2020-01-05T00:00:00Z",
+						...extra,
+					},
+					{ url: "https://example.org/b", title: "Second of two" },
+				],
+				currentIndex: 0,
+			});
+			await expect
+				.element(testPage.getByText("Layout body."))
+				.toBeInTheDocument();
+		}
+
+		it("says where Close goes, and where the article sits in the list", async () => {
+			await testPage.viewport(390, 800);
+			await open();
+
+			const close = testPage.getByTestId("reader-overlay-close");
+			await expect.element(close).toHaveTextContent("Gallery");
+			await expect.element(close).toHaveAccessibleName("Back to Gallery");
+			await expect.element(testPage.getByText("1 of 2")).toBeInTheDocument();
+			await expect
+				.element(testPage.getByTestId("article-masthead"))
+				.toMatchTextContent("example.com · Jan 5, 2020");
+		});
+
+		it("opens More as a disclosure that Escape closes without closing the reader", async () => {
+			await testPage.viewport(360, 800);
+			await open();
+			const back = vi.spyOn(history, "back").mockImplementation(() => {});
+
+			const more = testPage.getByRole("button", { name: "More", exact: true });
+			await expect.element(more).toHaveAttribute("aria-expanded", "false");
+			await more.click();
+			await expect.element(more).toHaveAttribute("aria-expanded", "true");
+			testPage.getByTestId("fetch-button").element().focus();
+
+			await userEvent.keyboard("{Escape}");
+			await expect.element(more).toHaveAttribute("aria-expanded", "false");
+			expect(document.activeElement).toBe(more.element());
+			expect(back).not.toHaveBeenCalled();
+
+			await more.click();
+			await testPage.getByText("Layout body.").click();
+			await expect.element(more).toHaveAttribute("aria-expanded", "false");
+			back.mockRestore();
+		});
+
+		it("hides and shows a summary without asking for another", async () => {
+			await testPage.viewport(390, 800);
+			await open({ initialSummary: "A seeded summary." });
+
+			const toggle = testPage.getByTestId("summarize-button");
+			await expect.element(toggle).toHaveAccessibleName("Hide summary");
+			await expect
+				.element(testPage.getByRole("heading", { name: "Summary by Alt" }))
+				.toBeInTheDocument();
+
+			await toggle.click();
+			await expect
+				.element(testPage.getByTestId("ai-summary"))
+				.not.toBeInTheDocument();
+			await expect.element(toggle).toHaveAccessibleName("Show summary");
+
+			await toggle.click();
+			await expect
+				.element(testPage.getByTestId("ai-summary"))
+				.toBeInTheDocument();
+			expect(mockStreamSummarize).not.toHaveBeenCalled();
+		});
+
+		it("offers the next article of the list at the end", async () => {
+			await testPage.viewport(390, 800);
+			await open();
+
+			const next = testPage.getByTestId("reader-next-article");
+			await expect.element(next).toMatchTextContent("Second of two");
+			await next.getByRole("button", { name: "Read next" }).click();
+			await expect
+				.element(testPage.getByRole("heading", { level: 1 }))
+				.toHaveTextContent("Second of two");
+		});
+
+		it("keeps one takeaway form, and what was typed, through a rotation", async () => {
+			await testPage.viewport(390, 800);
+			await open();
+
+			await testPage.getByRole("button", { name: "Insight" }).click();
+			const note = testPage.getByRole("textbox", { name: "Your note" });
+			await note.fill("Half a thought");
+
+			await testPage.viewport(1440, 900);
+			await expect
+				.element(testPage.getByTestId("article-rail"))
+				.toBeInTheDocument();
+			expect(
+				testPage.getByTestId("article-capture-bar").elements(),
+			).toHaveLength(1);
+			await expect.element(note).toHaveValue("Half a thought");
 		});
 	});
 });

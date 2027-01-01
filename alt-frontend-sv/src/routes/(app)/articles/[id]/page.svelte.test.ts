@@ -156,6 +156,15 @@ const connectError = (
 		headers,
 	);
 
+// On a narrow screen Read today and Fetch live behind More.
+async function openMore() {
+	const more = testPage.getByRole("button", { name: "More", exact: true });
+	await expect.element(more).toBeInTheDocument();
+	if (more.element().getAttribute("aria-expanded") === "false") {
+		await more.click();
+	}
+}
+
 describe("Article page fetch button", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -170,9 +179,10 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toBeInTheDocument();
-		await expect.element(button).toHaveTextContent("Fetching...");
+		await expect.element(button).toHaveTextContent("Fetching…");
 		await expect.element(button).toBeDisabled();
 	});
 
@@ -209,7 +219,7 @@ describe("Article page fetch button", () => {
 		).toBeTruthy();
 	});
 
-	it("shows Re-fetch button after successful fetch", async () => {
+	it("offers Fetch again after a successful fetch", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article content</p>",
 			article_id: "a1",
@@ -217,17 +227,19 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 	});
 
-	it("shows destructive Try again button on fetch error", async () => {
+	it("offers Retry on a fetch error", async () => {
 		mockGetFeedContent.mockRejectedValueOnce(new Error("Network error"));
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Try again");
+		await expect.element(button).toHaveTextContent("Retry");
 	});
 
 	it("calls getFeedContentOnTheFlyClient with forceRefresh on re-fetch", async () => {
@@ -242,8 +254,9 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 
 		await button.click();
 
@@ -266,8 +279,9 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 
 		await button.click();
 
@@ -316,7 +330,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		expect(offenders.length).toBe(0);
 	});
 
-	it("renders AI SUMMARY kicker when summary is present", async () => {
+	it("says Alt wrote the summary", async () => {
 		summarizerOverride = {
 			summary: "Condensed bullet list",
 			buttonState: "success",
@@ -354,7 +368,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 			.toMatchTextContent("Half a sentence before the stream");
 		await expect
 			.element(testPage.getByTestId("summary-interrupted"))
-			.toMatchTextContent("Stream interrupted. Summary may be incomplete.");
+			.toMatchTextContent(
+				"Could not finish the summary. What is shown is incomplete.",
+			);
 	});
 
 	it("shows the summarize error on its own when no text arrived", async () => {
@@ -398,7 +414,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		).toBeNull();
 	});
 
-	it("exposes icon-only actions with accessible labels on mobile", async () => {
+	it("names every action in words on mobile", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article body</p>",
 			article_id: "a1",
@@ -407,8 +423,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await renderPage();
 
 		await expect
-			.element(testPage.getByRole("button", { name: /back to today/i }))
+			.element(testPage.getByRole("button", { name: "Today", exact: true }))
 			.toBeInTheDocument();
+		await openMore();
 		await expect
 			.element(testPage.getByTestId("fetch-button"))
 			.toHaveAttribute("aria-label");
@@ -566,7 +583,7 @@ describe("Article page content states", () => {
 		await expect
 			.element(failed)
 			.toMatchTextContent(
-				"Source content is temporarily unavailable. Please try again shortly.",
+				"Could not load the full text. The source is temporarily unavailable.",
 			);
 		// ADR-000959 §6: the backend's prose must not reach the reader.
 		await expect.element(failed).not.toMatchTextContent("circuit breaker");
@@ -823,11 +840,14 @@ describe("Article page reading session recording", () => {
 			.element(testPage.getByText("Standalone queue toggle."))
 			.toBeInTheDocument();
 
+		await openMore();
 		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
 		await expect.element(toggleBtn).toHaveAccessibleName("Read today");
 		await toggleBtn.click();
 
-		await expect.element(toggleBtn).toHaveAccessibleName("In Read today");
+		await expect
+			.element(toggleBtn)
+			.toHaveAccessibleName("Remove from Read today");
 		expect(queueArticle).toHaveBeenCalledWith(expect.anything(), {
 			articleId: READ_PAGE_ID,
 			surface: ReadingSurface.ARTICLE_PAGE,

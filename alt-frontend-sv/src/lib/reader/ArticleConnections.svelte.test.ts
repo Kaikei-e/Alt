@@ -135,7 +135,7 @@ describe("ArticleConnections", () => {
 		);
 	});
 
-	it("renders title, read date and only the past takeaway note, without a stance block", async () => {
+	it("renders title, read date, the past note as yours and a quote as a passage", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([
 			connection(TARGET_1, {
 				takeaways: [
@@ -175,7 +175,7 @@ describe("ArticleConnections", () => {
 		);
 		await expect.element(page.getByText("Earlier read 12")).toBeInTheDocument();
 		await expect
-			.element(page.getByText("Read Nov 3").first())
+			.element(page.getByText("read Nov 3").first())
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Arenas beat per-object frees"))

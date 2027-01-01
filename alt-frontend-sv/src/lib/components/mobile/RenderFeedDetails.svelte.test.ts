@@ -136,4 +136,20 @@ describe("RenderFeedDetails article body", () => {
 			);
 		}
 	});
+
+	it("marks Japanese text and sets quotations upright behind a hairline", async () => {
+		const body = await show("<p>本文です。</p><blockquote>引用</blockquote>");
+		expect(find(body, ".article-content").getAttribute("lang")).toBe("ja");
+		const quote = getComputedStyle(find(body, "blockquote"));
+		expect(quote.fontStyle).toBe("normal");
+		expect(quote.borderLeftWidth).toBe("1px");
+	});
+
+	it("keeps the body to the reading measure", async () => {
+		await page.viewport(1280, 800);
+		const body = await show(`<p>${"word ".repeat(200)}</p>`);
+		expect(
+			find(body, ".article-content").getBoundingClientRect().width,
+		).toBeLessThanOrEqual(576);
+	});
 });

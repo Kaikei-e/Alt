@@ -106,7 +106,7 @@ describe("EMPTY_CONTENT_ERROR", () => {
 		// through the same formatter is what keeps every surface's wording the
 		// same without re-hardcoding the literal in five components.
 		expect(articleContentErrorMessage(EMPTY_CONTENT_ERROR)).toBe(
-			"Source content unavailable.",
+			"Could not load the full text.",
 		);
 	});
 

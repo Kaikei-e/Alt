@@ -77,7 +77,7 @@ describe("articleContentErrorMessage", () => {
 		expect(message).not.toMatch(/circuit breaker/i);
 		expect(message).not.toMatch(/\[unavailable\]/i);
 		expect(message).toBe(
-			"Source content is temporarily unavailable. Please try again shortly.",
+			"Could not load the full text. The source is temporarily unavailable.",
 		);
 	});
 
@@ -87,7 +87,7 @@ describe("articleContentErrorMessage", () => {
 				new ConnectError("host rate limited", Code.ResourceExhausted),
 			),
 		).toBe(
-			"Source content is temporarily unavailable. Please try again shortly.",
+			"Could not load the full text. The source is temporarily unavailable.",
 		);
 	});
 
@@ -96,21 +96,21 @@ describe("articleContentErrorMessage", () => {
 			articleContentErrorMessage(
 				new ConnectError("no extractable body", Code.NotFound),
 			),
-		).toBe("Source content unavailable.");
+		).toBe("Could not load the full text.");
 	});
 
 	it("never surfaces prose from a plain Error either", () => {
 		expect(
 			articleContentErrorMessage(new Error("pq: relation does not exist")),
-		).toBe("Source content unavailable.");
+		).toBe("Could not load the full text.");
 	});
 
 	it("handles non-Error rejections", () => {
 		expect(articleContentErrorMessage(null)).toBe(
-			"Source content unavailable.",
+			"Could not load the full text.",
 		);
 		expect(articleContentErrorMessage("boom")).toBe(
-			"Source content unavailable.",
+			"Could not load the full text.",
 		);
 	});
 });
