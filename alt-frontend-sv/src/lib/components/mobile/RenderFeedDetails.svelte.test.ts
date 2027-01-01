@@ -14,12 +14,7 @@ const WIDE_TABLE = `<table><thead>${row("th", ["Model", "Architecture", "Encodin
 async function show(content: string) {
 	const { container } = await render(RenderFeedDetails, {
 		props: {
-			feedDetails: {
-				content,
-				article_id: "a-1",
-				og_image_url: "",
-				og_image_proxy_url: "",
-			},
+			content,
 			articleUrl: "https://example.com/posts/1",
 		},
 	});

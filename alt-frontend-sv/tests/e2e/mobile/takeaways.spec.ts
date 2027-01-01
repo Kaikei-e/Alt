@@ -143,7 +143,7 @@ test.describe("Article-end connections (mobile)", () => {
 		const rows = section.getByTestId("article-connection-row");
 		await expect(rows).toHaveCount(2);
 		await expect(rows.first()).toContainText("Zero-copy parsing in practice");
-		await expect(rows.first()).toContainText("Read Nov 3");
+		await expect(rows.first()).toContainText("read Nov 3");
 		await expect(rows.first()).toContainText(
 			"Allocation count matters more than raw throughput",
 		);

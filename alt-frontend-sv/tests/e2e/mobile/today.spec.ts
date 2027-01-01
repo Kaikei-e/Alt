@@ -328,7 +328,7 @@ test.describe("Read today mobile flow", () => {
 			.toEqual(["https://example.com/svelte-5"]);
 	});
 
-	test("reader overlay top bar fits all nine controls including translate at 360px width without overflow", async ({
+	test("reader overlay reaches every control at 360px, directly or behind More, without overflow", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 360, height: 800 });
@@ -363,6 +363,7 @@ test.describe("Read today mobile flow", () => {
 		}));
 		expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
+		await overlay.getByRole("button", { name: "More", exact: true }).click();
 		const controls = [
 			overlay.getByTestId("reader-overlay-close"),
 			overlay.getByTestId("reader-prev-button"),
@@ -380,14 +381,14 @@ test.describe("Read today mobile flow", () => {
 			const box = await control.boundingBox();
 			expect(box).not.toBeNull();
 			if (box) {
-				expect(box.width).toBeGreaterThanOrEqual(36);
+				expect(box.width).toBeGreaterThanOrEqual(44);
 				expect(box.height).toBeGreaterThanOrEqual(44);
 				expect(box.x + box.width).toBeLessThanOrEqual(360.5);
 			}
 		}
 	});
 
-	test("tapping top-right translate icon on mobile reader overlay streams inline translation and toggles original", async ({
+	test("pressing Translate on the mobile reader overlay streams inline translation and toggles original", async ({
 		page,
 	}) => {
 		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
@@ -429,9 +430,7 @@ test.describe("Read today mobile flow", () => {
 			overlay.getByText("Original English mobile article body."),
 		).toBeVisible();
 
-		const translateBtn = overlay
-			.locator("header.overlay-bar")
-			.getByTestId("translate-button");
+		const translateBtn = overlay.getByTestId("translate-button");
 		await expect(translateBtn).toBeVisible();
 		await expect(translateBtn).toBeEnabled();
 		await translateBtn.click();
@@ -444,7 +443,7 @@ test.describe("Read today mobile flow", () => {
 		await expect(translationBody).toContainText("モバイル翻訳の第二段落です。");
 		await expect(translateBtn).toHaveAttribute("aria-pressed", "true");
 
-		// Tapping the top-right translate icon again returns to original text
+		// Pressing it again returns to the original text
 		await translateBtn.click();
 		await expect(
 			overlay.getByText("Original English mobile article body."),

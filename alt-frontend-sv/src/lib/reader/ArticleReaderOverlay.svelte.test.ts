@@ -73,6 +73,7 @@ import {
 } from "#lib/reading/instrumentation.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
+import "../../routes/layout.css";
 import ArticleReaderOverlay from "./ArticleReaderOverlay.svelte";
 import {
 	navigateReaderOverlay,
@@ -621,6 +622,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect
 			.element(testPage.getByRole("heading", { level: 1 }))
 			.toHaveTextContent("Late 2");
+		await openMore();
 		await expect.element(toggle).toBeEnabled();
 
 		answer.reject(new Error("down"));
@@ -1219,7 +1221,13 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			await openMidArticle();
 
 			await openMore();
-			await testPage.getByTestId("read-today-toggle-button").click();
+			const scroller = testPage.getByTestId("reader-overlay-body").element();
+			scroller.scrollTop = 2000;
+			(
+				testPage
+					.getByTestId("read-today-toggle-button")
+					.element() as HTMLElement
+			).click();
 
 			const error = testPage.getByText("Could not add to Read today.");
 			await expect.element(error).toBeInTheDocument();
@@ -1233,7 +1241,9 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			});
 			await openMidArticle();
 
-			await testPage.getByTestId("summarize-button").click();
+			(
+				testPage.getByTestId("summarize-button").element() as HTMLElement
+			).click();
 
 			const goThere = testPage.getByRole("button", { name: "Show summary" });
 			await expect.element(goThere).toBeInTheDocument();
@@ -1252,7 +1262,9 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			streamsSummary(({ fail }) => fail(new Error("Model refused")));
 			await openMidArticle();
 
-			await testPage.getByTestId("summarize-button").click();
+			(
+				testPage.getByTestId("summarize-button").element() as HTMLElement
+			).click();
 
 			const notice = testPage.getByTestId("reader-summary-notice");
 			await expect
@@ -1297,13 +1309,19 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			);
 			const scroller = await openMidArticle();
 
-			await testPage.getByTestId("translate-button").click();
+			(
+				testPage.getByTestId("translate-button").element() as HTMLElement
+			).click();
 			await expect
 				.element(testPage.getByTestId("article-translation-body"))
 				.toBeInTheDocument();
 			expect(scroller.scrollTop).toBeLessThan(500);
 
-			await testPage.getByTestId("translation-show-original").click();
+			(
+				testPage
+					.getByTestId("translation-show-original")
+					.element() as HTMLElement
+			).click();
 			await vi.waitFor(() => expect(scroller.scrollTop).toBe(2000));
 		});
 	});

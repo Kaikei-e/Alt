@@ -74,7 +74,8 @@ export class ArticleTakeaways {
 			this.items = this.#withLocalChanges(this.items);
 			return true;
 		} catch {
-			this.errorMessage = "Could not save takeaway. Please try again.";
+			this.errorMessage =
+				"Could not save your takeaway. Your text is still here.";
 			return false;
 		} finally {
 			this.isSaving = false;
@@ -92,7 +93,7 @@ export class ArticleTakeaways {
 			this.items = this.#withLocalChanges(this.items);
 			this.#removedAt = performance.now();
 		} catch {
-			this.errorMessage = "Could not remove takeaway. Please try again.";
+			this.errorMessage = "Could not remove the takeaway. It is still saved.";
 		} finally {
 			this.removingId = null;
 		}

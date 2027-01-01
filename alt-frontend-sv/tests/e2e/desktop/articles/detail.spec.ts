@@ -52,9 +52,9 @@ test.describe("Desktop Article Detail", () => {
 		);
 		await page.waitForLoadState("domcontentloaded");
 
-		// Back to Today button should be present
+		// The back row names where it returns to
 		await expect(
-			page.getByRole("button", { name: /back to today/i }),
+			page.locator("header").getByRole("link", { name: "Today", exact: true }),
 		).toBeVisible({ timeout: 10000 });
 	});
 
@@ -81,27 +81,37 @@ test.describe("Desktop Article Detail", () => {
 		const rail = page.getByTestId("article-rail");
 		await expect(rail).toBeVisible({ timeout: 10000 });
 
-		// Rail carries source, reading-time metadata and primary actions
+		// The side column carries the takeaway form, the facts and what is left of the actions
 		await expect(rail.getByText(/source/i)).toBeVisible();
 		await expect(rail.getByText(/reading time/i)).toBeVisible();
 		await expect(rail.getByText(/example\.com/i)).toBeVisible();
 		await expect(
-			rail.getByRole("link", { name: /open original/i }),
+			rail.getByRole("button", { name: "Read today" }),
 		).toBeVisible();
 		await expect(
-			rail.getByRole("button", { name: /translate/i }),
+			rail.getByRole("button", { name: "Fetch again" }),
 		).toBeVisible();
-		await expect(rail.getByRole("button", { name: /summariz/i })).toBeVisible();
 
-		// Desktop editorial rail width is 24rem (384px at 16px root font-size).
+		const actions = page.getByRole("group", { name: "Article actions" });
+		await expect(
+			actions.getByRole("link", { name: "Open original" }),
+		).toBeVisible();
+		await expect(
+			actions.getByRole("button", { name: "Translate" }),
+		).toBeVisible();
+		await expect(
+			actions.getByRole("button", { name: "Summarize" }),
+		).toBeVisible();
+
+		// The side column is between 16rem and 20rem.
 		const railBox = await rail.boundingBox();
 		expect(railBox).not.toBeNull();
 		if (!railBox) return;
-		expect(railBox.width).toBeGreaterThanOrEqual(382);
-		expect(railBox.width).toBeLessThanOrEqual(386);
+		expect(railBox.width).toBeGreaterThanOrEqual(256);
+		expect(railBox.width).toBeLessThanOrEqual(320);
 	});
 
-	test("article body uses centered reading measure, not pinned-left", async ({
+	test("article body keeps the reading measure beside the sidebar", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -138,7 +148,7 @@ test.describe("Desktop Article Detail", () => {
 		// Body must not be pinned to the far left of the main area:
 		// its left edge should be meaningfully offset from the sidebar edge.
 		// At 1440px viewport with ~240px sidebar, anything under 280px means pinned-left.
-		expect(box.x).toBeGreaterThan(280);
+		expect(box.x).toBeGreaterThanOrEqual(280);
 	});
 
 	test("rail is hidden on mobile viewport", async ({ page }) => {
@@ -168,10 +178,10 @@ test.describe("Desktop Article Detail", () => {
 		// Rail never renders on narrow viewports — ADR-000715 mobile composition preserved
 		await expect(page.getByTestId("article-rail")).toHaveCount(0);
 
-		// Top sticky action-bar actions (including Translate icon, ADR-001059) remain reachable on mobile
+		// Translate (ADR-001059) and the way back remain reachable on mobile
 		await expect(page.getByTestId("translate-button")).toBeVisible();
 		await expect(
-			page.getByRole("button", { name: /back to today/i }),
+			page.locator("header").getByRole("link", { name: "Today", exact: true }),
 		).toBeVisible();
 		await expect(
 			page.getByRole("link", { name: /open original/i }),

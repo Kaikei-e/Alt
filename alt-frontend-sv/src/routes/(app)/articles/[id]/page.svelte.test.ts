@@ -239,7 +239,7 @@ describe("Article page fetch button", () => {
 
 		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Retry");
+		await expect.element(button).toHaveTextContent("Retry fetch");
 	});
 
 	it("calls getFeedContentOnTheFlyClient with forceRefresh on re-fetch", async () => {
@@ -298,7 +298,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		currentPageURL = new URL(DEFAULT_PAGE_URL);
 	});
 
-	it("renders editorial masthead with page-kicker role and article title", async () => {
+	it("renders the masthead with the article title as its heading", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article body</p>",
 			article_id: "a1",
@@ -308,7 +308,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 
 		const masthead = testPage.getByTestId("article-masthead");
 		await expect.element(masthead).toBeInTheDocument();
-		await expect.element(masthead).toHaveAttribute("data-role", "page-kicker");
+		await expect
+			.element(masthead.getByRole("heading", { level: 1 }))
+			.toBeInTheDocument();
 		await expect.element(masthead).toMatchTextContent("Test Article");
 	});
 
@@ -344,7 +346,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 
 		const summary = testPage.getByTestId("ai-summary");
 		await expect.element(summary).toBeInTheDocument();
-		await expect.element(summary).toMatchTextContent("AI SUMMARY");
+		await expect.element(summary).toMatchTextContent("Summary by Alt");
 		await expect.element(summary).toMatchTextContent("Condensed bullet list");
 	});
 
@@ -387,7 +389,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await renderPage();
 
 		const alert = testPage.getByRole("alert");
-		await expect.element(alert).toMatchTextContent("SUMMARIZE ERROR");
+		await expect
+			.element(alert)
+			.toMatchTextContent("Could not summarize this article.");
 		await expect
 			.element(alert)
 			.toMatchTextContent("Failed to generate summary");
@@ -423,15 +427,15 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await renderPage();
 
 		await expect
-			.element(testPage.getByRole("button", { name: "Today", exact: true }))
+			.element(testPage.getByRole("link", { name: "Today", exact: true }))
 			.toBeInTheDocument();
 		await openMore();
 		await expect
 			.element(testPage.getByTestId("fetch-button"))
-			.toHaveAttribute("aria-label");
+			.toHaveAccessibleName("Fetch again");
 		await expect
 			.element(testPage.getByTestId("summarize-button"))
-			.toHaveAttribute("aria-label");
+			.toHaveAccessibleName("Summarize");
 		await expect
 			.element(testPage.getByRole("link", { name: /open original/i }))
 			.toBeInTheDocument();

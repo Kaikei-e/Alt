@@ -49,14 +49,24 @@ test.describe("Reader controls on a narrow screen", () => {
 		);
 		await expect(page.getByText("Zoomed article body.")).toBeVisible();
 
-		const bar = page.getByLabel("Article actions");
+		await page.getByRole("button", { name: "More", exact: true }).click();
+		const row = page.getByRole("group", { name: "Article actions" });
 		const controls = [
-			...(await bar.getByRole("button").all()),
-			...(await bar.getByRole("link").all()),
+			page.locator("header").getByRole("link", { name: "Today" }),
+			...(await row.getByRole("button").all()),
+			...(await row.getByRole("link").all()),
+			...(await page
+				.getByTestId("reader-more-panel")
+				.getByRole("button")
+				.all()),
 		];
-		expect(controls).toHaveLength(6);
+		// Back; Summarize, Translate, Open original, More; two behind it.
+		expect(controls).toHaveLength(7);
 		for (const control of controls) {
-			await expect(control).toBeInViewport({ ratio: 1 });
+			await control.scrollIntoViewIfNeeded();
+			const box = await control.boundingBox();
+			expect(box?.x).toBeGreaterThanOrEqual(0);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(180);
 		}
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),

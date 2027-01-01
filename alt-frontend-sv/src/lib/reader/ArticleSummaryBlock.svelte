@@ -1,5 +1,7 @@
 <script lang="ts">
-import { Sparkles } from "@lucide/svelte";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
 
 interface Props {
@@ -7,162 +9,95 @@ interface Props {
 }
 
 const { reader }: Props = $props();
+
+const uid = $props.id();
+const headingId = `${uid}-summary`;
+
+const isSpeaking = $derived(
+	reader.speech.state === "playing" || reader.speech.state === "loading",
+);
+const error = $derived(reader.summarizer.summaryError);
 </script>
 
-{#if reader.summarizer.summary}
+{#if reader.summarizer.summary && !reader.isSummaryHidden}
 	<section
-		class="ai-summary"
+		class="summary"
 		data-testid="ai-summary"
-		aria-label="AI summary"
+		aria-labelledby={headingId}
 		bind:this={reader.summaryBlockEl}
 	>
-		<p class="ai-summary__kicker">
-			<Sparkles class="h-[0.75rem] w-[0.75rem]" />
-			<span>AI SUMMARY</span>
-		</p>
-		<div class="ai-summary__body">{reader.summarizer.summary}</div>
-		{#if reader.canPlaySpeech}
-			<div class="summary-speech-controls">
-				<button
-					type="button"
-					class="speech-btn"
+		<h2 class="t-section" id={headingId}>Summary by Alt</h2>
+		<p class="t-body text" lang={langOf(reader.summarizer.summary)}>{reader.summarizer.summary}</p>
+		<div class="a-acts">
+			{#if reader.canPlaySpeech}
+				<Button
+					variant="quiet"
 					data-testid="summary-speech-button"
+					aria-label={isSpeaking ? undefined : "Play summary"}
 					disabled={reader.speech.state === "unavailable"}
 					onclick={reader.toggleSpeech}
 				>
-					{#if reader.speech.state === "playing" || reader.speech.state === "loading"}
-						Stop
-					{:else}
-						Play summary
-					{/if}
-				</button>
-				<span
-					class="speech-status"
-					data-testid="summary-speech-status"
-					role="status"
-					aria-live="polite"
-				>{reader.speechStatusText}</span>
-			</div>
-		{/if}
-		{#if reader.summarizer.summaryError}
+					{isSpeaking ? "Stop" : "Play"}
+				</Button>
+			{/if}
+			{#if !reader.summarizer.isSummarizing && !reader.summaryUnavailable}
+				<Button
+					variant="quiet"
+					onclick={reader.handleSummarize}
+					disabled={!reader.articleContent}
+				>
+					Summarize again
+				</Button>
+			{/if}
+		</div>
+		{#if reader.canPlaySpeech}
 			<p
-				class="ai-summary__interrupted"
-				data-testid="summary-interrupted"
-				role="alert"
-			>
-				Stream interrupted. Summary may be incomplete.
-			</p>
+				class="t-meta slate"
+				data-testid="summary-speech-status"
+				role="status"
+				aria-live="polite"
+			>{reader.speechStatusText}</p>
+		{/if}
+		{#if error}
+			<Notice tone="bad" data-testid="summary-interrupted">
+				Could not finish the summary. What is shown is incomplete.
+			</Notice>
 		{/if}
 	</section>
-{:else if reader.summarizer.summaryError}
+{:else if error && !reader.summarizer.summary}
 	{#if reader.summarizer.summaryUnavailable}
-		<section
-			class="ai-summary ai-summary--muted"
+		<p
+			class="t-meta slate anchor"
 			role="status"
 			data-testid="summary-reading-only"
 			bind:this={reader.summaryBlockEl}
 		>
-			<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
-		</section>
+			{error}
+		</p>
 	{:else}
-		<section
-			class="ai-summary ai-summary--error"
-			role="alert"
-			bind:this={reader.summaryBlockEl}
-		>
-			<p class="ai-summary__kicker">SUMMARIZE ERROR</p>
-			<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
-		</section>
+		<div class="anchor" bind:this={reader.summaryBlockEl}>
+			<Notice tone="bad">
+				{error.startsWith("Could not") ? error : `Could not summarize this article. ${error}`}
+			</Notice>
+		</div>
 	{/if}
 {/if}
 
 <style>
-	.ai-summary {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		padding: 1rem 1.1rem 1.1rem;
-		background: var(--surface-2, #f5f4f1);
-		border: 1px solid var(--surface-border, #c8c8c8);
-		border-left: 3px solid var(--alt-primary, #2f4f4f);
-		/* Clears the standalone page's sticky action bar. */
-		scroll-margin-top: 5rem;
+	.summary {
+		padding: var(--space-4);
+		background: var(--surface-2);
 	}
 
-	.ai-summary--muted {
-		border-left-color: var(--surface-border, #c8c8c8);
-		color: var(--alt-slate, #666666);
+	.summary,
+	.anchor {
+		/* Clears the standalone page's sticky back row. */
+		scroll-margin-top: var(--space-16);
 	}
 
-	.ai-summary--error {
-		border-left-color: var(--alt-error, #8c1d1d);
-	}
-
-	.ai-summary__kicker {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		margin: 0;
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--alt-ash, #999999);
-	}
-
-	.ai-summary__interrupted {
-		margin: 0;
-		padding-left: 0.75rem;
-		border-left: 3px solid var(--alt-error, #8c1d1d);
-		font-family: var(--font-body);
-		font-size: 0.82rem;
-		color: var(--alt-error, #8c1d1d);
-	}
-
-	.ai-summary__body {
-		font-family: var(--font-body);
-		font-size: 1rem;
-		line-height: 1.75;
-		color: var(--alt-charcoal, #1a1a1a);
+	.text {
+		margin-top: var(--space-1);
 		white-space: pre-wrap;
-		word-break: break-word;
 		overflow-wrap: anywhere;
-	}
-
-	.summary-speech-controls {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.speech-btn {
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-primary, #2f4f4f);
-		background: transparent;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		padding: 0.35rem 0.75rem;
-		min-height: 36px;
-		cursor: pointer;
-		transition: background 0.15s ease;
-	}
-
-	.speech-btn:hover:not(:disabled) {
-		background: var(--surface-hover, #f3f1ed);
-	}
-
-	.speech-btn:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
-
-	.speech-status {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		color: var(--alt-slate, #666666);
 	}
 </style>

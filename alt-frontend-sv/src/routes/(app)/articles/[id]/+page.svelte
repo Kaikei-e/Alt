@@ -1,17 +1,17 @@
 <script lang="ts">
-import { ArrowLeft } from "@lucide/svelte";
 import { onMount } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
-import { Button } from "#lib/components/ui/button/index.js";
 import ArticleConnections from "#lib/reader/ArticleConnections.svelte";
-import ArticleEditorialRail from "#lib/reader/ArticleEditorialRail.svelte";
-import ArticleReaderActions from "#lib/reader/ArticleReaderActions.svelte";
 import ArticleReaderBody from "#lib/reader/ArticleReaderBody.svelte";
 import { createArticleReader } from "#lib/reader/createArticleReader.svelte.js";
 import {
 	ReadingSurface,
 	recordSurfaceViewed,
 } from "#lib/reading/instrumentation.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
+import BackHeader from "#lib/ui/BackHeader.svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatMinutes, formatTimeLeft } from "#lib/ui/format.js";
 import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
 import ArticleVisit from "./ArticleVisit.svelte";
@@ -32,6 +32,40 @@ const reader = createArticleReader({
 const railQuery = new MediaQuery("(min-width: 64rem)", false);
 const hasRail = $derived(railQuery.current);
 
+const queueIndex = $derived(
+	readTodayQueue.items.findIndex(
+		(item) => item.articleId === reader.effectiveArticleId,
+	),
+);
+
+const position = $derived(
+	[
+		queueIndex >= 0
+			? `${queueIndex + 1} of ${readTodayQueue.items.length}`
+			: "",
+		reader.readingTimeMinutes ? formatMinutes(reader.readingTimeMinutes) : "",
+	]
+		.filter(Boolean)
+		.join(" · "),
+);
+
+const nextArticle = $derived.by(() => {
+	const item = readTodayQueue.items.find(
+		(q) => q.articleId !== reader.effectiveArticleId && q.url !== paramUrl,
+	);
+	if (!item) return null;
+	const query = new URLSearchParams({ url: item.url, title: item.title });
+	return {
+		heading: "Next in Read today",
+		title: item.title,
+		meta: [item.sourceName, formatTimeLeft(item.expiresAt)]
+			.filter(Boolean)
+			.join(" · "),
+		onread: () =>
+			void goto(`/articles/${encodeURIComponent(item.articleId)}?${query}`),
+	};
+});
+
 onMount(() => {
 	recordSurfaceViewed(ReadingSurface.ARTICLE_PAGE);
 });
@@ -44,124 +78,55 @@ beforeNavigate(({ shallow }) => {
 </script>
 
 <svelte:head>
-	<title>Article — Alt</title>
+	<title>Article - Alt</title>
 </svelte:head>
 
-<div class="article-page">
-	<header class="action-bar" aria-label="Article actions">
-		<Button
-			variant="ghost"
-			size="icon"
-			aria-label="Back to Today"
-			onclick={() => goto("/today")}
-			class="reader-action-btn reader-action-btn--back"
-		>
-			<ArrowLeft class="h-4 w-4" />
-			<span class="reader-action-label">Back</span>
-		</Button>
-
-		{#if !hasRail}
-			<ArticleReaderActions {reader} />
-		{/if}
-	</header>
+<div class="a-page">
+	<div class="back">
+		<BackHeader label="Today" href="/today">
+			{#snippet aside()}
+				{#if position}<span class="t-meta slate">{position}</span>{/if}
+			{/snippet}
+		</BackHeader>
+	</div>
 
 	{#key articleId}
 		{#if articleId}
 			<ArticleVisit {articleId} />
 		{/if}
-		<div class="article-layout">
-			<article class="article-body">
-				<ArticleReaderBody {reader} showInlineSummary={!hasRail}>
-					{#snippet emptyAction()}
-						<Button
-							variant="outline"
-							onclick={() => goto("/today")}
-							class="placeholder-cta mt-1"
-						>
-							Return to Today
-						</Button>
-					{/snippet}
-					{#snippet connections({ articleId })}
-						<ArticleConnections {articleId} />
-					{/snippet}
-				</ArticleReaderBody>
-			</article>
-
-			{#if hasRail}
-				<ArticleEditorialRail {reader} />
-			{/if}
-		</div>
+		<article>
+			<ArticleReaderBody {reader} {hasRail} next={nextArticle}>
+				{#snippet emptyAction()}
+					<Button variant="secondary" onclick={() => goto("/today")}>
+						Return to Today
+					</Button>
+				{/snippet}
+				{#snippet connections({ articleId })}
+					<ArticleConnections {articleId} />
+				{/snippet}
+			</ArticleReaderBody>
+		</article>
 	{/key}
 </div>
 
 <style>
-	.article-page {
-		max-width: 720px;
-		margin: 0 auto;
-		padding: 0 1rem 2rem;
-		color: var(--alt-charcoal, #1a1a1a);
-		font-family: var(--font-body);
+	/* The sticky back row's height, which pinned things stop under. */
+	.a-page {
+		--notice-top: 53px;
+		--rail-top: 64px;
+		--rail-max-height: calc(100vh - 80px);
 	}
 
-	.action-bar {
+	.back {
 		position: sticky;
 		top: 0;
 		z-index: 20;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
-		min-height: 56px;
-		padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0 0.5rem;
-		background: var(--surface-bg, #faf9f7);
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
+		background: var(--surface-bg);
 	}
 
-	.article-layout {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-
-	.article-body {
-		display: flex;
-		flex-direction: column;
-		gap: 1.25rem;
-		padding-top: 1.25rem;
-		min-width: 0;
-	}
-
-	@media (min-width: 640px) {
-		.article-page {
-			padding: 0 1.5rem 3rem;
-		}
-	}
-
-	@media (min-width: 768px) {
-		.article-page {
-			max-width: 820px;
-			padding: 0 2rem 3rem;
-		}
-	}
-
-	/* Editorial rail — desktop progressive enhancement over ADR-000715 */
-	@media (min-width: 64rem) {
-		.article-page {
-			max-width: min(100%, 96rem);
-			padding: 0 2rem 3rem;
-		}
-
-		.article-layout {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr) 24rem;
-			column-gap: 2rem;
-			align-items: start;
-		}
-
-		.article-body {
-			margin-inline: auto;
-			width: 100%;
-			max-width: 72ch;
+	@media (width < 64rem) {
+		.back {
+			padding-top: env(safe-area-inset-top, 0px);
 		}
 	}
 </style>

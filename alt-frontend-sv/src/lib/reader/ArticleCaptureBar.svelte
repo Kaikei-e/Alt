@@ -12,6 +12,11 @@ import {
 import { isUuid } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
+import TextField from "#lib/ui/TextField.svelte";
 import { takeawaysOf } from "./article-takeaways.svelte.js";
 
 interface Props {
@@ -21,16 +26,13 @@ interface Props {
 
 const { articleId, articleTitle = null }: Props = $props();
 
-const uid = $props.id();
-const excerptId = `${uid}-excerpt`;
-const noteId = `${uid}-note`;
-
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
 const takeaways = $derived(validArticleId ? takeawaysOf(validArticleId) : null);
 
 let activeStance = $state<AnnotationStance | null>(null);
 let excerpt = $state("");
 let note = $state("");
+let quoteOpenFor = $state<string | null>(null);
 
 const activeOption = $derived(
 	ANNOTATION_STANCE_OPTIONS.find((opt) => opt.stance === activeStance) ?? null,
@@ -109,8 +111,14 @@ function handleUseSelection() {
 	}
 }
 
+function addQuote() {
+	quoteOpenFor = validArticleId;
+	handleUseSelection();
+}
+
 function handleCancel() {
 	activeStance = null;
+	quoteOpenFor = null;
 	excerpt = "";
 	note = "";
 	if (takeaways) takeaways.errorMessage = null;
@@ -146,123 +154,99 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 
 {#if takeaways}
 	<section
-		class="capture-bar"
+		class="a-section capture"
 		aria-label="Article takeaways"
 		data-testid="article-capture-bar"
 	>
-		<div class="capture-header">
-			<h2 class="capture-heading">Add a takeaway</h2>
-			<div class="stance-row" role="group" aria-label="Capture stance">
-				{#each ANNOTATION_STANCE_OPTIONS as opt (opt.stance)}
-					<button
-						type="button"
-						class="stance-segment"
-						class:stance-segment--active={activeStance === opt.stance}
-						aria-pressed={activeStance === opt.stance}
-						onclick={() => selectStance(opt.stance)}
-					>
-						{opt.label}
-					</button>
-				{/each}
-			</div>
+		<h2 class="t-section">Add a takeaway</h2>
+		<div class="stances">
+			<Segmented
+				label="Capture stance"
+				yours
+				options={ANNOTATION_STANCE_OPTIONS.map((o) => ({ value: o.stance, label: o.label }))}
+				value={activeStance ?? undefined}
+				onchange={selectStance}
+			/>
 		</div>
 
 		{#if activeOption}
 			<form
-				class="capture-composer"
+				class="composer"
 				data-testid="article-capture-composer"
 				onsubmit={(e) => {
 					e.preventDefault();
 					void handleSave();
 				}}
 			>
-				<div class="composer-field">
-					<div class="composer-field-head">
-						<label for={excerptId} class="field-label">Quote (optional)</label>
-						<button
-							type="button"
-							class="quiet-action"
-							onclick={handleUseSelection}
-						>
-							Use selection
-						</button>
+				<TextField
+					label="Your note"
+					type="text"
+					maxlength={MAX_CURATION_TEXT_LENGTH}
+					placeholder={activeOption.placeholder}
+					lang={langOf(note)}
+					readonly={takeaways.isSaving}
+					bind:value={note}
+				/>
+
+				{#if quoteOpenFor === articleId || excerpt}
+					<div>
+						<TextField
+							label="Quote (optional)"
+							multiline
+							rows={2}
+							placeholder="Optional quote from the article"
+							maxlength={MAX_CURATION_TEXT_LENGTH}
+							lang={langOf(excerpt)}
+							readonly={takeaways.isSaving}
+							bind:value={excerpt}
+						/>
+						<Button variant="quiet" onclick={handleUseSelection}>
+							Use selection as quote
+						</Button>
 					</div>
-					<textarea
-						id={excerptId}
-						class="field-input"
-						rows={2}
-						maxlength={MAX_CURATION_TEXT_LENGTH}
-						placeholder="Optional quote from the article"
-						readonly={takeaways.isSaving}
-						bind:value={excerpt}
-					></textarea>
-				</div>
+				{:else}
+					<Button variant="quiet" onclick={addQuote}>Add a quote</Button>
+				{/if}
 
-				<div class="composer-field">
-					<label for={noteId} class="field-label">1-line note</label>
-					<input
-						id={noteId}
-						type="text"
-						class="field-input"
-						maxlength={MAX_CURATION_TEXT_LENGTH}
-						placeholder={activeOption.placeholder}
-						readonly={takeaways.isSaving}
-						bind:value={note}
-					/>
-				</div>
-
-				<div class="composer-actions">
-					<button
-						type="submit"
-						class="save-btn"
-						disabled={!canSave}
-					>
+				<div class="a-acts">
+					<Button variant="secondary" type="submit" disabled={!canSave}>
 						{takeaways.isSaving ? "Saving…" : "Save takeaway"}
-					</button>
-					<button
-						type="button"
-						class="quiet-action"
-						onclick={handleCancel}
-					>
-						Cancel
-					</button>
+					</Button>
+					<Button variant="quiet" onclick={handleCancel}>Cancel</Button>
 				</div>
 			</form>
 		{/if}
 
 		{#if takeaways.errorMessage}
-			<p class="capture-error" role="alert" data-testid="article-capture-error">
+			<Notice tone="bad" data-testid="article-capture-error">
 				{takeaways.errorMessage}
-			</p>
+			</Notice>
 		{/if}
 
 		{#if takeaways.hasLoadFailed}
-			<div class="capture-error" role="alert">
+			<Notice tone="bad">
 				Could not load takeaways.
-				<button
-					type="button"
-					class="quiet-action"
-					onclick={() => void takeaways.load()}
-				>
-					Retry
-				</button>
-			</div>
+				{#snippet action()}
+					<Button variant="quiet" onclick={() => void takeaways.load()}>
+						Retry
+					</Button>
+				{/snippet}
+			</Notice>
 		{/if}
 
 		{#if takeaways.items.length > 0}
-			<ul class="takeaway-list" data-testid="article-takeaway-list">
+			<ul data-testid="article-takeaway-list">
 				{#each takeaways.items as ann (ann.annotationId)}
-					<li class="takeaway-item">
+					<li>
 						<TakeawayEntry
 							stance={ann.stance}
 							note={ann.note}
 							excerpt={ann.excerpt}
 						>
 							{#snippet actions()}
-								<a href={augurHrefFor(ann)} class="quiet-action">Ask Augur</a>
+								<a href={augurHrefFor(ann)}>Ask Augur</a>
 								<button
 									type="button"
-									class="quiet-action"
 									aria-label="Remove takeaway"
 									aria-disabled={takeaways.removingId === ann.annotationId}
 									onclick={() => void takeaways.remove(ann.annotationId)}
@@ -279,161 +263,28 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 {/if}
 
 <style>
-	.capture-bar {
-		margin-top: 1.5rem;
-		padding-top: 1rem;
-		border-top: 1px solid var(--surface-border, #c8c8c8);
-		font-family: var(--font-body);
-		color: var(--alt-charcoal, #1a1a1a);
+	.stances,
+	.composer {
+		margin-top: var(--space-3);
 	}
 
-	.capture-header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
+	.composer > :global(* + *) {
+		margin-top: var(--space-3);
 	}
 
-	.capture-heading {
-		margin: 0;
-		font-family: var(--font-body);
-		font-size: 0.78rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal, #1a1a1a);
-	}
+	/* Four stances do not fit one line of the side column. */
+	@media (width >= 64rem) {
+		.stances :global(.a-seg) {
+			grid-auto-flow: row;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 
-	.stance-row {
-		display: flex;
-		flex-wrap: wrap;
-	}
+		.stances :global(.a-seg > :nth-child(3)) {
+			border-left: 0;
+		}
 
-	.stance-segment {
-		min-height: 44px;
-		padding: 0 0.75rem;
-		margin-left: -1px;
-		border: 1px solid var(--alt-charcoal, #1a1a1a);
-		border-radius: 0;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-charcoal, #1a1a1a);
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.stance-segment:first-child {
-		margin-left: 0;
-	}
-
-	.stance-segment--active {
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-	}
-
-	.capture-composer {
-		margin-top: 0.75rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.65rem;
-	}
-
-	.composer-field {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.composer-field-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.field-label {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-slate, #666666);
-	}
-
-	.field-input {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 0.5rem 0.6rem;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		background: var(--surface-bg, #faf9f7);
-		font-family: var(--font-body);
-		font-size: 0.95rem;
-		line-height: 1.45;
-		color: var(--alt-charcoal, #1a1a1a);
-	}
-
-	.field-input:focus {
-		outline: none;
-		border-color: var(--alt-charcoal, #1a1a1a);
-	}
-
-	.composer-actions {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.save-btn {
-		min-height: 44px;
-		padding: 0 1rem;
-		border: 1.5px solid var(--alt-charcoal, #1a1a1a);
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-		font-family: var(--font-body);
-		font-size: 0.82rem;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.save-btn:disabled {
-		opacity: 0.4;
-		cursor: not-allowed;
-	}
-
-	.quiet-action {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		padding: 0 0.2rem;
-		border: none;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-slate, #666666);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.capture-error {
-		margin: 0.5rem 0 0;
-		padding: 0.4rem 0.65rem;
-		border-left: 3px solid var(--alt-error, #8c1d1d);
-		background: var(--surface-2, #f5f4f1);
-		font-size: 0.82rem;
-		color: var(--alt-error, #8c1d1d);
-	}
-
-	.takeaway-list {
-		list-style: none;
-		margin: 0.75rem 0 0;
-		padding: 0;
-	}
-
-	.takeaway-item {
-		padding: 0.65rem 0 0;
-		border-top: 1px solid var(--surface-border, #c8c8c8);
+		.stances :global(.a-seg > :nth-child(n + 3)) {
+			border-top: var(--rule-control) solid var(--alt-charcoal);
+		}
 	}
 </style>

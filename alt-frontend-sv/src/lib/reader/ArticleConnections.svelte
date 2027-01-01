@@ -6,8 +6,11 @@ import {
 	listArticleConnections,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
-import { formatReadDate } from "#lib/reading/curation-helpers.js";
 import { isUuid, ReadingSurface } from "#lib/reading/reading-events.js";
+import { formatDate, langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import Passage from "#lib/ui/Passage.svelte";
+import Section from "#lib/ui/Section.svelte";
 import { openReaderOverlay } from "./reader-overlay.svelte.js";
 
 interface Props {
@@ -15,9 +18,6 @@ interface Props {
 }
 
 const { articleId }: Props = $props();
-
-const uid = $props.id();
-const headingId = `${uid}-heading`;
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
 
@@ -87,41 +87,41 @@ async function judge(
 </script>
 
 {#if connections.length > 0}
-	<section
-		class="connections"
-		aria-labelledby={headingId}
-		data-testid="article-end-connections"
-	>
-		<h2 id={headingId} class="connections-heading">
-			Related reading
-		</h2>
+	<Section title="Related reading" data-testid="article-end-connections">
 		{#if judgeError}
-			<p class="connections-error" role="alert">{judgeError}</p>
+			<Notice tone="bad">{judgeError}</Notice>
 		{/if}
-		<ul class="connection-list">
+		<ul>
 			{#each connections as item (item.targetArticleId)}
 				{@const takeaway = item.takeaways[0]}
-				{@const body = takeaway ? takeaway.note.trim() || takeaway.excerpt.trim() : ""}
-				{@const readDate = formatReadDate(item.readAt)}
-				<li class="connection-row" data-testid="article-connection-row">
-					<button type="button" class="connection-title" onclick={() => openTarget(item)}>
+				{@const note = takeaway?.note.trim() ?? ""}
+				{@const quote = takeaway?.excerpt.trim() ?? ""}
+				{@const readDate = formatDate(item.readAt)}
+				<li class="connection" data-testid="article-connection-row">
+					<button type="button" class="t-row title" lang={langOf(item.title)} onclick={() => openTarget(item)}>
 						{item.title}
 					</button>
 					{#if readDate}
-						<span class="connection-date">{readDate}</span>
+						<p class="t-meta slate">read {readDate}</p>
 					{/if}
-					{#if body}
-						<p class="connection-note" data-testid="article-connection-note">{body}</p>
+					{#if note}
+						<div class="past" data-testid="article-connection-note">
+							<p class="t-meta yours">Your note</p>
+							<p class="t-note" lang={langOf(note)}>{note}</p>
+						</div>
+					{:else if quote}
+						<div class="past" data-testid="article-connection-note">
+							<Passage text={quote} />
+						</div>
 					{/if}
+					<p class="t-ui question">Is this connected?</p>
 					<div
-						class="judge-row"
+						class="a-seg a-seg--yours"
 						role="group"
 						aria-label={`Is "${item.title}" related to the article you just read?`}
 					>
-						<span class="judge-question">Related?</span>
 						<button
 							type="button"
-							class="judge-action"
 							aria-pressed={item.judgment === ConnectionJudgment.CONNECTED}
 							aria-disabled={pendingTarget === item.targetArticleId}
 							onclick={() => void judge(item, ConnectionJudgment.CONNECTED)}
@@ -130,7 +130,6 @@ async function judge(
 						</button>
 						<button
 							type="button"
-							class="judge-action"
 							aria-pressed={item.judgment === ConnectionJudgment.NOT_CONNECTED}
 							aria-disabled={pendingTarget === item.targetArticleId}
 							onclick={() => void judge(item, ConnectionJudgment.NOT_CONNECTED)}
@@ -141,114 +140,31 @@ async function judge(
 				</li>
 			{/each}
 		</ul>
-	</section>
+	</Section>
 {/if}
 
 <style>
-	.connections {
-		margin-top: 1.5rem;
-		padding-top: 1rem;
-		border-top: 1px solid var(--surface-border, #c8c8c8);
-		font-family: var(--font-body);
-		color: var(--alt-charcoal, #1a1a1a);
+	.connection {
+		padding: var(--space-3) 0 var(--space-4);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
-	.connections-heading {
-		margin: 0;
-		font-family: var(--font-body);
-		font-size: 0.78rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
+	.connection:last-child {
+		border-bottom: 0;
 	}
 
-	.connections-error {
-		margin: 0.5rem 0 0;
-		font-size: 0.82rem;
-		color: var(--alt-error, #8c1d1d);
-	}
-
-	.connection-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-
-	.connection-row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
-		padding: 0.75rem 0;
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
-	}
-
-	.connection-title {
-		align-self: flex-start;
-		min-height: 44px;
-		padding: 0;
-		border: none;
-		background: transparent;
+	.title {
+		display: block;
+		min-height: var(--target-min);
 		text-align: left;
-		font-family: var(--font-display);
-		font-size: 1rem;
-		font-weight: 600;
-		line-height: 1.3;
-		color: var(--alt-primary, #2f4f4f);
-		overflow-wrap: anywhere;
-		cursor: pointer;
-		touch-action: manipulation;
 	}
 
-	.connection-date {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		color: var(--alt-slate, #666666);
+	.past,
+	.question {
+		margin-top: var(--space-2);
 	}
 
-	.connection-note {
-		margin: 0;
-		font-size: 0.88rem;
-		line-height: 1.5;
-		color: var(--alt-slate, #666666);
-		overflow-wrap: anywhere;
-	}
-
-	.judge-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.25rem 0.75rem;
-	}
-
-	.judge-question {
-		font-size: 0.82rem;
-		color: var(--alt-slate, #666666);
-	}
-
-	.judge-action {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		padding: 0 0.2rem;
-		border: none;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-slate, #666666);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.judge-action[aria-pressed="true"] {
-		color: var(--alt-charcoal, #1a1a1a);
-		font-weight: 600;
-		text-decoration: none;
-	}
-
-	.judge-action[aria-disabled="true"] {
-		opacity: 0.6;
-		cursor: default;
+	.question {
+		margin-bottom: var(--space-2);
 	}
 </style>

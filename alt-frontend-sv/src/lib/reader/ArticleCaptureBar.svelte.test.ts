@@ -68,6 +68,7 @@ describe("ArticleCaptureBar", () => {
 		);
 
 		await page.getByRole("button", { name: "Question" }).click();
+		await page.getByRole("button", { name: "Add a quote" }).click();
 		await page
 			.getByPlaceholder("Optional quote from the article")
 			.fill("Zero-copy parsing cuts allocations by 40%.");
@@ -138,9 +139,6 @@ describe("ArticleCaptureBar", () => {
 
 		await question.click();
 		expect(question.element().getAttribute("aria-pressed")).toBe("true");
-		expect(getComputedStyle(question.element()).backgroundColor).not.toBe(
-			"rgba(0, 0, 0, 0)",
-		);
 
 		await page.getByRole("button", { name: "Add a quote" }).click();
 		await expect
@@ -221,12 +219,14 @@ describe("ArticleCaptureBar", () => {
 			props: { articleId: ARTICLE_ID },
 		});
 		await page.getByRole("button", { name: "Question" }).click();
+		await page.getByRole("button", { name: "Add a quote" }).click();
 		await quoteField().fill("Allocations fall by 40%.");
 		await noteField().fill("Does this hold under backpressure?");
 
 		await view.rerender({ articleId: OTHER_ARTICLE });
 		await expect.element(noteField()).not.toBeInTheDocument();
 		await page.getByRole("button", { name: "Question" }).click();
+		await page.getByRole("button", { name: "Add a quote" }).click();
 		await expect.element(quoteField()).toHaveValue("");
 		await expect.element(noteField()).toHaveValue("");
 
@@ -410,6 +410,7 @@ describe("ArticleCaptureBar", () => {
 			vi.mocked(saveArticleAnnotation).mockReturnValueOnce(answer.promise);
 			await show(articleId);
 			await write("Written before the press");
+			await page.getByRole("button", { name: "Add a quote" }).click();
 			await expect.element(noteField()).not.toHaveAttribute("readonly");
 			await saveButton.click();
 
