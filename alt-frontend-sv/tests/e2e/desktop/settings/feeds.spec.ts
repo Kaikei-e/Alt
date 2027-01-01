@@ -324,19 +324,28 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		page,
 	}) => {
 		await gotoDesktopRoute(page, "settings/feeds");
-		const add = page.getByRole("button", { name: "Add feed" });
-		const importer = page.getByRole("button", { name: "Import OPML" });
-		const list = page.getByTestId("inflow-list");
-
-		const beside = await importer.boundingBox();
-		const button = await add.boundingBox();
-		expect(beside?.x).toBeGreaterThan(button?.x ?? 0);
-		expect(beside?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
+		await expect(page.getByTestId("inflow-list")).toBeVisible();
+		// Measured in one go, and again until the new width has been drawn.
+		const places = () =>
+			page.evaluate(() => {
+				const button = (name: string) =>
+					[...document.querySelectorAll("button")]
+						.find((b) => b.textContent?.includes(name))
+						?.getBoundingClientRect();
+				const list = document
+					.querySelector('[data-testid="inflow-list"]')
+					?.getBoundingClientRect();
+				const [add, file] = [button("Add feed"), button("Import OPML")];
+				if (!add || !file || !list) return "not drawn";
+				if (file.top >= list.top) return "under the list";
+				return file.left > add.left && file.top < add.bottom
+					? "beside"
+					: "under";
+			});
+		await expect.poll(places).toBe("beside");
 
 		await page.setViewportSize({ width: 390, height: 844 });
-		const under = await importer.boundingBox();
-		expect(under?.y).toBeGreaterThan((await add.boundingBox())?.y ?? 0);
-		expect(under?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
+		await expect.poll(places).toBe("under");
 	});
 
 	test("keeps the row and the screen where they are when a stopped feed is left", async ({

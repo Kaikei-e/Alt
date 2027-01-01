@@ -7,125 +7,101 @@ import OverviewTab from "#lib/components/dashboard/OverviewTab.svelte";
 import RecapJobsTab from "#lib/components/dashboard/RecapJobsTab.svelte";
 import SummarizationTab from "#lib/components/dashboard/SummarizationTab.svelte";
 import SystemMonitorTab from "#lib/components/dashboard/SystemMonitorTab.svelte";
-import { buttonVariants } from "#lib/components/ui/button/index.js";
 import type { TimeWindow } from "#lib/schema/dashboard.js";
 import { TIME_WINDOWS } from "#lib/schema/dashboard.js";
-import { cn } from "#lib/utils.js";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
 
 let selectedTab = $state(0);
 let timeWindow = $state<TimeWindow>("4h");
 
 const windowSeconds = $derived(TIME_WINDOWS[timeWindow]);
 
-const timeWindowOptions: TimeWindow[] = ["4h", "24h", "3d", "7d"];
+const timeWindowOptions = (["4h", "24h", "3d", "7d"] as const).map((value) => ({
+	value,
+	label: `${value.slice(0, -1)} ${value.slice(-1)}`,
+}));
 
-// Tab organization:
-// 1. Overview - Overall summary
-// 2-4. Pipeline - Processing stages
-// 5-6. Monitoring - System monitoring and analysis
-// 7-8. Jobs - Job management
+// Overview, the three processing stages, monitoring, then jobs.
 const tabs = [
-	// Overview
-	{ name: "Overview", component: OverviewTab },
-	// Pipeline
-	{ name: "Classification", component: ClassificationTab },
-	{ name: "Clustering", component: ClusteringTab },
-	{ name: "Summarization", component: SummarizationTab },
-	// Monitoring
-	{ name: "System Monitor", component: SystemMonitorTab },
-	{ name: "Log Analysis", component: LogAnalysisTab },
-	// Jobs
-	{ name: "Admin Jobs", component: AdminJobsTab },
-	{ name: "Recap Jobs", component: RecapJobsTab },
+	"Overview",
+	"Classification",
+	"Clustering",
+	"Summarization",
+	"System Monitor",
+	"Log Analysis",
+	"Admin Jobs",
+	"Recap Jobs",
 ];
 </script>
 
-<div class="p-8 max-w-7xl mx-auto" data-style="alt-paper">
-	<h1 class="text-3xl font-bold mb-6" style="color: var(--text-primary);">
-		Recap System Evaluation Dashboard
-	</h1>
+<svelte:head>
+	<title>Recap Evaluation - Alt</title>
+</svelte:head>
 
-	<!-- Time Range Selection -->
-	<div class="mb-6">
-		<div
-			class="block text-sm font-medium mb-2"
-			style="color: var(--text-primary);"
+<main class="a-page evaluation">
+	<ScreenHeader title="Recap Evaluation" />
+
+	<div class="controls">
+		<select
+			class="a-input"
+			aria-label="Section"
+			value={selectedTab}
+			onchange={(event) => {
+				selectedTab = Number(event.currentTarget.value);
+			}}
 		>
-			Time Range
-		</div>
-		<div class="flex gap-4">
-			{#each timeWindowOptions as window}
-				<label
-					class="flex items-center gap-2 cursor-pointer"
-					style="color: var(--text-primary);"
-				>
-					<input
-						type="radio"
-						name="timeWindow"
-						value={window}
-						bind:group={timeWindow}
-						class="cursor-pointer"
-					/>
-					<span>{window}</span>
-				</label>
+			{#each tabs as tab, index (tab)}
+				<option value={index}>{tab}, {index + 1} of {tabs.length}</option>
 			{/each}
-		</div>
-	</div>
-
-	<!-- Tabs -->
-	<div class="mb-6">
-		<div
-			class="flex gap-1 border-b"
-			style="border-color: var(--surface-border);"
-		>
-			{#each tabs as tab, index}
-				<button
-					type="button"
-					onclick={() => {
-						selectedTab = index;
-					}}
-					class={cn(
-						buttonVariants({
-							variant: selectedTab === index ? "outline" : "ghost",
-							size: "sm",
-						}),
-						"rounded-none border-b-2 border-t-0 border-l-0 border-r-0",
-						selectedTab === index
-							? "border-b-[var(--text-primary)] bg-[var(--surface-hover)]"
-							: "border-b-transparent",
-					)}
-				>
-					{tab.name}
-				</button>
-			{/each}
-		</div>
-	</div>
-
-	<!-- Tab Content -->
-	<div
-		class="p-6 border"
-		style="
-			background: var(--surface-bg);
-			border-color: var(--surface-border);
-			box-shadow: var(--shadow-sm);
-		"
-	>
-		{#if selectedTab === 0}
-			<OverviewTab {windowSeconds} />
-		{:else if selectedTab === 1}
-			<ClassificationTab {windowSeconds} />
-		{:else if selectedTab === 2}
-			<ClusteringTab {windowSeconds} />
-		{:else if selectedTab === 3}
-			<SummarizationTab {windowSeconds} />
-		{:else if selectedTab === 4}
-			<SystemMonitorTab />
-		{:else if selectedTab === 5}
-			<LogAnalysisTab {windowSeconds} />
-		{:else if selectedTab === 6}
-			<AdminJobsTab {windowSeconds} />
-		{:else if selectedTab === 7}
-			<RecapJobsTab {windowSeconds} />
+		</select>
+		<!-- The system monitor is live: a window changes nothing there. -->
+		{#if selectedTab !== 4}
+			<Segmented
+				label="Time window"
+				options={timeWindowOptions}
+				value={timeWindow}
+				onchange={(value) => {
+					timeWindow = value;
+				}}
+			/>
 		{/if}
 	</div>
-</div>
+
+	{#if selectedTab === 0}
+		<OverviewTab {windowSeconds} />
+	{:else if selectedTab === 1}
+		<ClassificationTab {windowSeconds} />
+	{:else if selectedTab === 2}
+		<ClusteringTab {windowSeconds} />
+	{:else if selectedTab === 3}
+		<SummarizationTab {windowSeconds} />
+	{:else if selectedTab === 4}
+		<SystemMonitorTab />
+	{:else if selectedTab === 5}
+		<LogAnalysisTab {windowSeconds} />
+	{:else if selectedTab === 6}
+		<AdminJobsTab {windowSeconds} />
+	{:else if selectedTab === 7}
+		<RecapJobsTab {windowSeconds} />
+{/if}
+</main>
+
+<style>
+	.controls {
+		display: grid;
+		gap: var(--space-3);
+		margin-top: var(--space-4);
+	}
+	@media (width >= 64rem) {
+		.evaluation {
+			max-width: 72rem;
+			margin: 0 auto;
+			padding: var(--space-7) var(--space-10);
+		}
+		.controls {
+			grid-template-columns: 20rem 20rem;
+			justify-content: space-between;
+		}
+	}
+</style>

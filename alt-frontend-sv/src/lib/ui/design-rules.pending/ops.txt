@@ -1,9 +1,0 @@
-lib/components/dashboard/AdminJobsTab.svelte
-lib/components/dashboard/ClassificationTab.svelte
-lib/components/dashboard/ClusteringTab.svelte
-lib/components/dashboard/LogAnalysisTab.svelte
-lib/components/dashboard/OverviewTab.svelte
-lib/components/dashboard/RecapJobsTab.svelte
-lib/components/dashboard/SummarizationTab.svelte
-lib/components/dashboard/SystemMonitorTab.svelte
-routes/eval-dashboard/+page.svelte

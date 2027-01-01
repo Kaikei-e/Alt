@@ -238,10 +238,16 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await page.goto("/admin/monitor");
 		await expect(page.locator("#budget")).toBeVisible();
 
-		const top = async (id: string) =>
-			Math.round((await page.locator(id).boundingBox())?.y ?? -1);
-		expect(await top("#certificates")).toBe(await top("#budget"));
-		expect(await top("#pipelines")).toBe(await top("#budget"));
+		// Measured in one go: the sections above still grow as their values arrive.
+		const tops = () =>
+			page.evaluate(() =>
+				["#budget", "#certificates", "#pipelines"].map((id) =>
+					Math.round(
+						document.querySelector(id)?.getBoundingClientRect().top ?? -1,
+					),
+				),
+			);
+		await expect.poll(async () => new Set(await tops()).size).toBe(1);
 
 		await page.getByRole("button", { name: "Pause" }).click();
 		await page

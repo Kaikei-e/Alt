@@ -1,6 +1,13 @@
 <script lang="ts">
 import { getJobs } from "#lib/api/client/dashboard.js";
+import { span, words } from "#lib/components/recap/job-status/jobView.js";
 import type { AdminJob } from "#lib/schema/dashboard.js";
+import Figure from "#lib/ui/Figure.svelte";
+import { formatCount } from "#lib/ui/format.js";
+import type { Tone } from "#lib/ui/Mark.svelte";
+import Status from "#lib/ui/Status.svelte";
+import RecordsPanel from "./RecordsPanel.svelte";
+import { CAP, formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -8,229 +15,83 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-let jobs = $state<AdminJob[]>([]);
-let loading = $state(true);
-let error = $state<string | null>(null);
-let requestId = 0;
+const TONES: Record<string, Tone> = {
+	succeeded: "ok",
+	partial: "warn",
+	failed: "bad",
+};
+const jobs = useRecords(() => getJobs(windowSeconds, CAP));
 
-$effect(() => {
-	void loadData();
-});
-
-async function loadData() {
-	const currentRequest = ++requestId;
-	loading = true;
-	error = null;
-	try {
-		const result = await getJobs(windowSeconds, 200);
-		if (currentRequest !== requestId) return;
-		jobs = result;
-	} catch (e) {
-		if (currentRequest !== requestId) return;
-		error = e instanceof Error ? e.message : String(e);
-		console.error("Failed to load admin jobs:", e);
-	} finally {
-		if (currentRequest === requestId) {
-			loading = false;
-		}
-	}
-}
-
-const runningCount = $derived(
-	jobs.filter((j) => j.status === "running").length,
+const running = $derived(
+	jobs.rows.filter((j) => j.status === "running").length,
 );
-const failedCount = $derived(jobs.filter((j) => j.status === "failed").length);
-const succeededCount = $derived(
-	jobs.filter((j) => j.status === "succeeded" || j.status === "partial").length,
+const failed = $derived(jobs.rows.filter((j) => j.status === "failed").length);
+const succeeded = $derived(
+	jobs.rows.filter((j) => j.status === "succeeded" || j.status === "partial")
+		.length,
+);
+const summary = $derived(
+	`${formatCount(failed)} failed, ${formatCount(running)} running, ${formatCount(succeeded)} succeeded or partial ${jobs.rows.length < CAP ? `in the last ${RANGE_WORDS[windowSeconds]}` : `among the newest ${CAP}`}.`,
 );
 
-function getDuration(job: AdminJob): string {
-	if (!job.finished_at) return "N/A";
-	const start = new Date(job.started_at).getTime();
-	const end = new Date(job.finished_at).getTime();
-	const seconds = Math.round((end - start) / 1000);
-	if (seconds < 60) return `${seconds}s`;
-	const minutes = Math.floor(seconds / 60);
-	const remainingSeconds = seconds % 60;
-	return `${minutes}m ${remainingSeconds}s`;
+function duration(job: AdminJob): string {
+	if (!job.finished_at) return "—";
+	const ms = Date.parse(job.finished_at) - Date.parse(job.started_at);
+	return span(Math.round(ms / 1000));
 }
 </script>
 
-<div>
-	<h2 class="text-2xl font-bold mb-4" style="color: var(--text-primary);">
-		Admin Jobs (Graph / Learning)
-	</h2>
+<RecordsPanel title="Admin Jobs (Graph / Learning)" what="admin jobs" {windowSeconds} records={jobs} {summary}>
+	<div class="a-figs">
+		<Figure label="Failed" value={formatCount(failed)} />
+		<Figure label="Running" value={formatCount(running)} />
+		<Figure label="Succeeded or partial" value={formatCount(succeeded)} />
+	</div>
 
-	{#if loading}
-		<div class="p-8 text-center" style="color: var(--text-muted);">
-			Loading...
-		</div>
-	{:else if error}
-		<div class="p-8 text-center" style="color: var(--alt-error);">
-			Error: {error}
-		</div>
-	{:else if jobs.length === 0}
-		<div class="p-8 text-center" style="color: var(--text-muted);">
-			No admin jobs found.
-		</div>
-	{:else}
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-			<div
-				class="p-4 border"
-				style="
-					background: var(--surface-bg);
-					border-color: var(--surface-border);
-					box-shadow: var(--shadow-sm);
-				"
-			>
-				<div class="text-sm mb-1" style="color: var(--text-muted);">
-					Running
-				</div>
-				<div class="text-2xl font-bold" style="color: var(--text-primary);">
-					{runningCount}
-				</div>
-			</div>
-			<div
-				class="p-4 border"
-				style="
-					background: var(--surface-bg);
-					border-color: var(--surface-border);
-					box-shadow: var(--shadow-sm);
-				"
-			>
-				<div class="text-sm mb-1" style="color: var(--text-muted);">
-					Succeeded/Partial
-				</div>
-				<div class="text-2xl font-bold" style="color: var(--text-primary);">
-					{succeededCount}
-				</div>
-			</div>
-			<div
-				class="p-4 border"
-				style="
-					background: var(--surface-bg);
-					border-color: var(--surface-border);
-					box-shadow: var(--shadow-sm);
-				"
-			>
-				<div class="text-sm mb-1" style="color: var(--text-muted);">
-					Failed
-				</div>
-				<div class="text-2xl font-bold" style="color: var(--text-primary);">
-					{failedCount}
-				</div>
-			</div>
-		</div>
-
-		<div
-			class="border overflow-hidden"
-			style="
-				background: var(--surface-bg);
-				border-color: var(--surface-border);
-				box-shadow: var(--shadow-sm);
-			"
-		>
-			<table class="w-full">
-				<thead
-					style="
-						background: var(--surface-hover);
-						border-bottom: 1px solid var(--surface-border);
-					"
-				>
+	<table class="a-table">
+		<thead>
+			<tr>
+				<th scope="col" class="job">Job</th>
+				<th scope="col">Status</th>
+				<th scope="col">Started at</th>
+				<th scope="col" class="r">Duration</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each jobs.rows as job (job.job_id)}
+				<tr class={{ "has-error": job.error }}>
+					<td>
+						<span>{words(job.kind)}</span>
+						<span class="line t-code">{job.job_id}</span>
+					</td>
+					<td><Status tone={TONES[job.status] ?? "none"} label={words(job.status)} /></td>
+					<td class="num">{formatAt(job.started_at)}</td>
+					<td class="r">{duration(job)}</td>
+				</tr>
+				{#if job.error}
 					<tr>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Job ID
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Kind
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Status
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Started At
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Duration
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Error
-						</th>
+						<td class="error" colspan="4">Error: {job.error}</td>
 					</tr>
-				</thead>
-				<tbody style="border-top: 1px solid var(--surface-border);">
-					{#each jobs as job}
-						<tr
-							style="
-								border-bottom: 1px solid var(--surface-border);
-								transition: background 0.2s;
-							"
-							onmouseenter={(e) => {
-								e.currentTarget.style.background = "var(--surface-hover)";
-							}}
-							onmouseleave={(e) => {
-								e.currentTarget.style.background = "transparent";
-							}}
-						>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{job.job_id}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{job.kind}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: {job.status === 'succeeded' || job.status === 'partial' ? 'var(--alt-success)' : job.status === 'failed' ? 'var(--alt-error)' : 'var(--text-primary)'};"
-							>
-								{job.status}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{new Date(job.started_at).toLocaleString()}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{getDuration(job)}
-							</td>
-							<td
-								class="px-6 py-4 text-sm"
-								style="color: {job.error ? 'var(--alt-error)' : 'var(--text-muted)'};"
-							>
-								{job.error || "—"}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
-</div>
+				{/if}
+			{/each}
+		</tbody>
+	</table>
+</RecordsPanel>
 
+<style>
+	.line {
+		display: block;
+		overflow-wrap: anywhere;
+	}
+	.a-table tr.has-error td {
+		border-bottom: 0;
+	}
+	.a-table td.error {
+		height: auto;
+		color: var(--alt-error);
+		overflow-wrap: anywhere;
+	}
+	.job {
+		width: 48%;
+	}
+</style>

@@ -351,6 +351,15 @@ specs = [
 ]
 
 [[rules]]
+name = "recap-evaluation"
+routes = ["src/routes/eval-dashboard"]
+paths = ["src/lib/components/dashboard"]
+specs = [
+  "tests/e2e/desktop/eval-dashboard.spec.ts",
+  "tests/e2e/mobile/tablet-gutters.spec.ts",
+]
+
+[[rules]]
 name = "stats-and-dashboard"
 routes = [
   "src/routes/(app)/stats",
