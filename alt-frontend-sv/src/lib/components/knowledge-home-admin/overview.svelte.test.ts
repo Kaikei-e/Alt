@@ -49,7 +49,7 @@ describe("at a glance", () => {
 
 		await expect.element(page.getByText("0%")).toBeVisible();
 		await expect
-			.element(page.getByText("At risk · 30-day window"))
+			.element(page.getByText("At risk · measured now"))
 			.toBeVisible();
 		await expect.element(page.getByText("6 min")).toBeVisible();
 		await expect.element(page.getByText("Limit 5 min")).toBeVisible();

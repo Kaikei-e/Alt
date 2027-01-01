@@ -44,10 +44,12 @@ describe("SLOs", () => {
 		const rows = container.querySelectorAll("li");
 		expect(rows[0]?.textContent).toContain("Freshness");
 		expect(rows[0]?.textContent).toContain("6 min · target 5 min");
-		expect(rows[0]?.textContent).toContain("100% of budget used");
-		expect(rows[1]?.textContent).toContain("100.00% · target 99.90%");
+		expect(rows[0]?.textContent).toContain("100% of target used");
+		// A constant the server fills in, not a measurement.
+		expect(rows[1]?.textContent).toContain("Not reported");
+		expect(rows[1]?.querySelector(".is-ok")).toBeNull();
 		await expect.element(page.getByText("At risk")).toBeVisible();
-		await expect.element(page.getByText(/30-day window/)).toBeVisible();
+		await expect.element(page.getByText(/30-day/)).not.toBeInTheDocument();
 	});
 
 	it("says when it could not read them", async () => {
