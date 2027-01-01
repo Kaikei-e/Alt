@@ -365,4 +365,26 @@ describe("ArticleConnections", () => {
 			);
 		});
 	});
+
+	it("calls a past question a question", async () => {
+		vi.mocked(listArticleConnections).mockResolvedValue([
+			connection(TARGET_1, {
+				takeaways: [
+					{
+						annotationId: "ann-q",
+						articleId: TARGET_1,
+						stance: AnnotationStance.QUESTION,
+						excerpt: "",
+						note: "Does it hold?",
+						createdAt: new Date(2026, 10, 3),
+					},
+				],
+			}),
+		]);
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
+
+		await expect
+			.element(page.getByTestId("article-connection-note"))
+			.toMatchTextContent("Your question");
+	});
 });

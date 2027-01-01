@@ -74,6 +74,10 @@ import {
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import "../../routes/layout.css";
+import {
+	AnnotationStance,
+	listArticleAnnotations,
+} from "#lib/connect/reading.js";
 import ArticleReaderOverlay from "./ArticleReaderOverlay.svelte";
 import {
 	navigateReaderOverlay,
@@ -1400,6 +1404,60 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect
 			.element(testPage.getByRole("button", { name: "Summarize again" }))
 			.toBeEnabled();
+	});
+
+	it("draws a line under a saved excerpt, on the original only", async () => {
+		const ID = "01938e82-7c00-7a7b-9b10-000000000777";
+		vi.mocked(listArticleAnnotations).mockResolvedValue([
+			{
+				annotationId: "kept",
+				articleId: ID,
+				stance: AnnotationStance.INSIGHT,
+				excerpt: "counts  instructions",
+				note: "",
+				createdAt: new Date(),
+			},
+		]);
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Fuel <em>counts</em> instructions.</p>",
+			article_id: ID,
+		});
+		mockStreamTranslate.mockImplementationOnce(
+			(
+				_transport: unknown,
+				_options: unknown,
+				update: (chunk: string) => void,
+				_rendererOptions: unknown,
+				complete: (result: unknown) => void,
+			) => {
+				update("Translated.");
+				complete({ targetLanguage: "ja" });
+				return new AbortController();
+			},
+		);
+		const marked = () =>
+			[...(CSS.highlights.get("yours") ?? [])].map((range) =>
+				(range as Range).toString(),
+			);
+
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [{ articleId: ID, url: "https://example.com/m", title: "Marked" }],
+			currentIndex: 0,
+		});
+		await vi.waitFor(() => expect(marked()).toEqual(["counts instructions"]));
+		const surface = testPage.getByTestId("article-content-surface").element();
+		expect(surface.querySelector("mark")).toBeNull();
+
+		await testPage.getByTestId("translate-button").click();
+		await vi.waitFor(() => expect(marked()).toEqual([]));
+
+		await testPage.getByTestId("translation-show-original").click();
+		await vi.waitFor(() => expect(marked()).toHaveLength(1));
+
+		currentPageState = {};
+		await vi.waitFor(() => expect(marked()).toEqual([]));
 	});
 
 	describe("reading-only summary restriction", () => {

@@ -18,12 +18,16 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 		listArticleAnnotations: vi.fn(),
 		saveArticleAnnotation: vi.fn(),
 		deleteArticleAnnotation: vi.fn(),
+		listRevisitTakeaways: vi.fn(),
+		resolveTakeawayQuestion: vi.fn(),
 	};
 });
 
 import {
 	deleteArticleAnnotation,
 	listArticleAnnotations,
+	listRevisitTakeaways,
+	resolveTakeawayQuestion,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
 import "../../routes/layout.css";
@@ -35,10 +39,20 @@ async function settle(ms = 60) {
 	await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const revisit = (...ids: string[]) => ({
+	items: ids.map((annotationId) => ({ annotationId })) as Awaited<
+		ReturnType<typeof listRevisitTakeaways>
+	>["items"],
+	selectorVersion: 1,
+	totalCount: ids.length,
+	totalCountCapped: false,
+});
+
 describe("ArticleCaptureBar", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(listArticleAnnotations).mockResolvedValue([]);
+		vi.mocked(listRevisitTakeaways).mockResolvedValue(revisit());
 	});
 
 	it("renders 4 quiet stance pills and opens inline capture on 1-tap, saving takeaway and showing Ask Augur link", async () => {
@@ -533,5 +547,102 @@ describe("ArticleCaptureBar", () => {
 
 		await view.rerender({ articleId: ARTICLE_ID, quiet: true });
 		await expect.element(save).toHaveClass("a-btn--quiet");
+	});
+
+	describe("what the reader asked before", () => {
+		let count = 0;
+		const open = async (unresolved = true) => {
+			const articleId = `01938e82-7c00-7a7b-9b10-3${String(++count).padStart(11, "0")}`;
+			const annotationId = `question-${count}`;
+			vi.mocked(listArticleAnnotations).mockResolvedValue([
+				{
+					annotationId,
+					articleId,
+					stance: AnnotationStance.QUESTION,
+					excerpt: "",
+					note: "Why both limits?",
+					createdAt: new Date(2026, 11, 20, 12),
+				},
+			]);
+			vi.mocked(listRevisitTakeaways).mockResolvedValue(
+				unresolved ? revisit(annotationId) : revisit(),
+			);
+			await render(ArticleCaptureBar, { props: { articleId } });
+			await expect
+				.element(page.getByTestId("takeaway-stance"))
+				.toHaveTextContent("Your question, Dec 20");
+			return annotationId;
+		};
+		const resolve = page.getByRole("button", { name: "Resolve", exact: true });
+
+		it("comes before the form for a new one", async () => {
+			await open();
+			const saved = page.getByTestId("article-takeaway-list").element();
+			const form = page
+				.getByRole("group", { name: "Capture stance" })
+				.element();
+
+			expect(
+				saved.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		});
+
+		it("offers no Resolve for a question that is not known to be open", async () => {
+			await open(false);
+			await settle();
+
+			await expect.element(resolve).not.toBeInTheDocument();
+		});
+
+		it("resolves an open question with a note", async () => {
+			vi.mocked(resolveTakeawayQuestion).mockResolvedValueOnce(undefined);
+			const annotationId = await open();
+
+			await resolve.click();
+			const note = page.getByRole("textbox", { name: "Resolution note" });
+			await expect.element(note).toHaveFocus();
+			await note.fill("  Fuel is for replays  ");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+
+			expect(resolveTakeawayQuestion).toHaveBeenCalledWith(
+				"mock-transport",
+				annotationId,
+				"Fuel is for replays",
+			);
+			await expect.element(resolve).not.toBeInTheDocument();
+			await expect
+				.element(page.getByText("Question marked as resolved"))
+				.toBeInTheDocument();
+			expect(document.activeElement).not.toBe(document.body);
+		});
+
+		it("keeps the note when resolving fails", async () => {
+			vi.mocked(resolveTakeawayQuestion).mockRejectedValueOnce(
+				new Error("down"),
+			);
+			await open();
+
+			await resolve.click();
+			const note = page.getByRole("textbox", { name: "Resolution note" });
+			await note.fill("Half an answer");
+			await page.getByRole("button", { name: "Save", exact: true }).click();
+
+			await expect
+				.element(page.getByText("Could not resolve this question."))
+				.toBeInTheDocument();
+			await expect.element(note).toHaveValue("Half an answer");
+		});
+
+		it("returns the focus to Resolve on Cancel", async () => {
+			await open();
+
+			await resolve.click();
+			await page
+				.getByTestId("article-resolve-form")
+				.getByRole("button", { name: "Cancel" })
+				.click();
+
+			await expect.element(resolve).toHaveFocus();
+		});
 	});
 });
