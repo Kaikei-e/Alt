@@ -39,12 +39,15 @@ export const ACOLYTE_REPORT_RESPONSE = {
 			currentVersion: 2,
 			displayOrder: 0,
 			body: [
-				"Append-only architectures shift database maintenance from mutating in-place rows to managing immutable event partitions and deterministic read projections [1]. When every projection is derived from an ordered log, schema changes become offline or shadow-table replays rather than risky live migrations.",
-				"Across recent engineering reports, teams pair bounded autovacuum workers with incremental materialized views so foreground read latency stays flat during heavy write bursts [2].",
+				"Append-only architectures shift database maintenance from mutating in-place rows to managing immutable event partitions and deterministic read projections [S1]. When every projection is derived from an ordered log, schema changes become offline or shadow-table replays rather than risky live migrations.",
+				"Across recent engineering reports, teams pair bounded autovacuum workers with incremental materialized views so foreground read latency stays flat during heavy write bursts [S2].",
 			].join("\n\n"),
 			citationsJson: JSON.stringify([
 				{
 					claim_id: "1",
+					short_id: "S1",
+					title: "Incremental materialized views over append-only event logs",
+					url: "https://devweekly.example/1",
 					source_id:
 						"Example Dev Weekly: Incremental materialized views over append-only event logs",
 					source_type: "article",
@@ -55,6 +58,9 @@ export const ACOLYTE_REPORT_RESPONSE = {
 				},
 				{
 					claim_id: "2",
+					short_id: "S2",
+					title: "Tuning PostgreSQL vacuum workers for heavy writes",
+					url: "https://devweekly.example/2",
 					source_id:
 						"Example Dev Weekly: Tuning PostgreSQL vacuum workers for heavy writes",
 					source_type: "article",
@@ -65,6 +71,9 @@ export const ACOLYTE_REPORT_RESPONSE = {
 				},
 				{
 					claim_id: "3",
+					short_id: "S3",
+					title: "Structured concurrency patterns for Go worker pipelines",
+					url: "https://devweekly.example/3",
 					source_id:
 						"Example Systems Blog: Structured concurrency patterns for Go worker pipelines",
 					source_type: "article",
@@ -80,12 +89,15 @@ export const ACOLYTE_REPORT_RESPONSE = {
 			currentVersion: 2,
 			displayOrder: 1,
 			body: [
-				"Rebuilding a disposable read model starts by allocating a shadow table and scanning historical log segments in bounded batches [1].",
-				"Once the replay cursor reaches the live tail, dual-write verification checks row counts and hashes before swapping reader pointers [3].",
+				"Rebuilding a disposable read model starts by allocating a shadow table and scanning historical log segments in bounded batches [S1].",
+				"Once the replay cursor reaches the live tail, dual-write verification checks row counts and hashes before swapping reader pointers [S1].",
 			].join("\n\n"),
 			citationsJson: JSON.stringify([
 				{
 					claim_id: "1",
+					short_id: "S1",
+					title: "Incremental materialized views over append-only event logs",
+					url: "https://devweekly.example/1",
 					source_id:
 						"Example Dev Weekly: Incremental materialized views over append-only event logs",
 					source_type: "article",
@@ -100,10 +112,13 @@ export const ACOLYTE_REPORT_RESPONSE = {
 			sectionKey: "vacuum_and_write_paths",
 			currentVersion: 2,
 			displayOrder: 2,
-			body: "Partitioning append tables by time window allows whole segments to be archived or dropped without scanning live indexes [2]. Tuning autovacuum cost limits prevents transaction ID wraparound while preserving predictable p99 query latency.",
+			body: "Partitioning append tables by time window allows whole segments to be archived or dropped without scanning live indexes [S2]. Tuning autovacuum cost limits prevents transaction ID wraparound while preserving predictable p99 query latency.",
 			citationsJson: JSON.stringify([
 				{
 					claim_id: "2",
+					short_id: "S2",
+					title: "Tuning PostgreSQL vacuum workers for heavy writes",
+					url: "https://devweekly.example/2",
 					source_id:
 						"Example Dev Weekly: Tuning PostgreSQL vacuum workers for heavy writes",
 					source_type: "article",
@@ -119,12 +134,15 @@ export const ACOLYTE_REPORT_RESPONSE = {
 			currentVersion: 2,
 			displayOrder: 3,
 			body: [
-				"Keeping both the raw event stream and materialized projections increases disk footprint and requires strict idempotency keys on consumers [3].",
-				"Teams mitigate storage growth by compacting closed partitions after downstream projectors confirm durable checkpoints [4].",
+				"Keeping both the raw event stream and materialized projections increases disk footprint and requires strict idempotency keys on consumers [S3].",
+				"Teams mitigate storage growth by compacting closed partitions after downstream projectors confirm durable checkpoints [S3].",
 			].join("\n\n"),
 			citationsJson: JSON.stringify([
 				{
 					claim_id: "4",
+					short_id: "S3",
+					title: "Zero-copy ring buffers for faster Rust services",
+					url: "https://devweekly.example/3",
 					source_id:
 						"Example Systems Blog: Zero-copy ring buffers for faster Rust services",
 					source_type: "article",

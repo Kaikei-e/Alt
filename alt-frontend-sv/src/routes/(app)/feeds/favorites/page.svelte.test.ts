@@ -266,7 +266,7 @@ describe("Clippings File continuity across a rotation", () => {
 		await expect
 			.element(page.getByRole("alert"))
 			.toMatchTextContent(
-				"Could not remove. The article is still in Favorites.",
+				"Could not confirm the removal. Reload to see if it is still in Favorites.",
 			);
 		expect(cardCount()).toBe(MANY.length);
 		// The offer to undo must not go on saying it was done.

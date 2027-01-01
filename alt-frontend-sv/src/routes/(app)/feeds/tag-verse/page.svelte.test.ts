@@ -1,10 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { fetchTagCloud } from "#lib/connect/index.js";
 import { goto } from "$app/navigation";
+
+const nav = vi.hoisted(() => ({
+	came: undefined as
+		| ((navigation: { type: string; shallow: boolean }) => void)
+		| undefined,
+	kept: undefined as
+		| { capture: () => unknown; restore: (saved: unknown) => void }
+		| undefined,
+}));
 
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
+	afterNavigate: (callback: typeof nav.came) => {
+		nav.came = callback;
+	},
+	snapshot: (options: typeof nav.kept) => {
+		nav.kept = options;
+	},
 }));
 
 // The desktop branch mounts a WebGL scene through Threlte, whose dev tooling
@@ -13,6 +29,23 @@ vi.mock("$app/navigation", () => ({
 // scene; a no-op component is exactly what a Svelte 5 client component is.
 vi.mock("#lib/components/desktop/tag-verse/TagVerseScreen.svelte", () => ({
 	default: () => {},
+}));
+
+vi.mock("#lib/connect/index.js", () => ({
+	createClientTransport: vi.fn(() => ({})),
+	fetchTagCloud: vi.fn().mockResolvedValue({
+		tags: [
+			{
+				tagName: "wasm",
+				articleCount: 24,
+				clusterId: 1,
+				positionX: 0,
+				positionY: 0,
+				positionZ: 0,
+			},
+		],
+		edges: [],
+	}),
 }));
 
 import Page from "./+page.svelte";
@@ -26,45 +59,64 @@ async function settle() {
 }
 
 describe("Tag Verse page", () => {
-	beforeEach(() => {
-		vi.mocked(goto).mockReset();
-		vi.mocked(goto).mockImplementation(async () => {});
-	});
+	const tag = () => page.getByRole("link", { name: "wasm, 24 articles" });
 
-	it("sends a phone-sized arrival to Today", async () => {
+	it("lists the tags on a phone instead of sending the reader away", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle();
 
-		expect(goto).toHaveBeenCalledWith("/today", { replace: true });
+		await expect.element(tag()).toBeVisible();
+		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it("gives the phone notice a way onward", async () => {
+	it("goes between the list and the wide screen as the window turns", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
+		await expect.element(tag()).toBeVisible();
 
-		// The notice is what a reader sees when the redirect is not what
-		// happened — a rotation, or a redirect that did not land — so it has to
-		// carry its own exit rather than assume one.
-		await expect
-			.element(page.getByRole("link", { name: /go to today/i }))
-			.toBeInTheDocument();
-	});
-
-	it("does not navigate just because the window was narrowed", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await render(Page);
 		await settle();
-		expect(goto).not.toHaveBeenCalled();
+		expect(tag().elements()).toHaveLength(0);
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		await settle();
-
-		// Dragging a desktop window across 64rem must not throw the reader out
-		// of the page; the notice above is the answer instead.
+		await expect.element(tag()).toBeVisible();
 		expect(goto).not.toHaveBeenCalled();
-		await expect
-			.element(page.getByRole("link", { name: /go to today/i }))
-			.toBeInTheDocument();
+	});
+});
+
+describe("Tag Verse page keeps what the reader had", () => {
+	const filter = () => page.getByLabelText("Find a tag");
+	const tag = () => page.getByRole("link", { name: "wasm, 24 articles" });
+
+	beforeEach(async () => {
+		vi.mocked(fetchTagCloud).mockClear();
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+	});
+
+	it("keeps the filter and asks for the tags once across a turn and back", async () => {
+		await render(Page);
+		await filter().fill("was");
+
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await settle();
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+
+		await expect.element(filter()).toHaveValue("was");
+		expect(fetchTagCloud).toHaveBeenCalledTimes(1);
+	});
+
+	it("brings the filter back on the way back from a tag", async () => {
+		const first = await render(Page);
+		await filter().fill("was");
+		const saved = nav.kept?.capture();
+		await first.unmount();
+
+		await render(Page);
+		await expect.element(tag()).toBeVisible();
+		nav.came?.({ type: "popstate", shallow: false });
+		nav.kept?.restore(saved);
+
+		await expect.element(filter()).toHaveValue("was");
 	});
 });

@@ -12,6 +12,7 @@ import VisualFeedCard from "#lib/components/desktop/feeds/VisualFeedCard.svelte"
 import EmptyFeedState from "#lib/components/mobile/EmptyFeedState.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
+import { keepRowInPlace } from "#lib/feeds/keep-row-in-place.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
 import { rememberOnBack } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
@@ -54,6 +55,17 @@ let feedSources = $state<ConnectFeedSource[]>([]);
 let isProcessingMarkAsRead = $state(false);
 let isMarkingAsRead = $state(false);
 const requestedOgImageArticleIds = new Set<string>();
+
+// A tablet turned and back is on the same tile again.
+onMount(() =>
+	keepRowInPlace(() =>
+		Array.from(
+			document.querySelectorAll<HTMLElement>(
+				'[data-testid="gallery-grid"] > *',
+			),
+		),
+	),
+);
 
 onMount(async () => {
 	recordSurfaceViewed(ReadingSurface.GALLERY);

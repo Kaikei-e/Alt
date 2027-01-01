@@ -104,13 +104,12 @@ The app uses SvelteKit file-system routing at the root base path. The `(app)` ro
 | `/acolyte` | Acolyte report list | `(app)` |
 | `/acolyte/new` | Start a new Acolyte report | `(app)` |
 | `/acolyte/reports/[id]` | Acolyte report detail | `(app)` |
-| `/knowledge/trail` | Your Trail (Knowledge Trail) | `(app)` |
+| `/knowledge/trail` | Redirects to `/knowledge` | `(app)` |
 | `/recap` | 3-day recap viewer | `(app)` |
 | `/recap/cards` | Topic Cards recap viewer (ranked Japanese story cards with sources) | `(app)` |
 | `/recap/morning-letter` | Morning letter recap | `(app)` |
-| `/recap/evening-pulse` | Evening pulse recap | `(app)` |
 | `/recap/job-status` | Recap generation job status | `(app)` |
-| `/dashboard` | System admin dashboard (desktop only; mobile redirects to feeds) | `(app)` |
+| `/dashboard` | Daily Pulse: the recap, the latest unread articles and the running counts | `(app)` |
 | `/stats` | Feed analytics and trend charts | `(app)` |
 | `/menu` | Mobile menu / navigation hub | `(app)` |
 | `/admin/knowledge-home` | Knowledge Home admin dashboard (SLO, Reproject, Backfill, Projection Health) | `(app)` |
@@ -146,9 +145,9 @@ Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_UR
 - `src/routes`:
     - `(app)/feeds`: Unified feed views (responsive desktop/mobile).
     - `(app)/augur`: AI chat interface.
-    - `(app)/recap/*`: Recap views (3-day, morning letter, evening pulse, job status).
+    - `(app)/recap/*`: Recap views (3-day, topic cards, morning letter, job status).
     - `(app)/settings/feeds`: Feed management.
-    - `(app)/dashboard`: System administration (desktop-only).
+    - `(app)/dashboard`: Daily Pulse, the recap and the latest articles at a glance.
     - `(app)/stats`: Analytics and trend charts.
     - `/home`: Mobile home dashboard.
     - `/login`, `/register`: Authentication pages.
@@ -161,7 +160,8 @@ Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_UR
     - `gen/`: Generated protobuf definitions (feeds, articles, augur, rss, recap, morning_letter, knowledge_home, admin_monitor, etc.).
     - `actions/`: Svelte actions (swipe, infinite-scroll).
     - `schema/`: Validation schemas using Valibot.
-    - `components/`: Reusable UI components (Atomic design-ish).
+    - `ui/`: The shared design parts, their classes, and the test that keeps the screens to them.
+    - `components/`: The screens' own components.
     - `stores/`: Global state using Runes (e.g., `auth.svelte.ts`).
     - `hooks/`: Custom Svelte hooks (e.g., `useFeedStats.svelte.ts` / `useStreamingFeedStats.svelte.ts`, `useKnowledgeHome.svelte.ts`, `useKnowledgeHomeAdmin.svelte.ts`).
 
@@ -181,7 +181,6 @@ Located in `src/lib/connect/`:
 | `knowledge_home.ts` | KnowledgeHomeService client (Knowledge Home items) |
 | `knowledge_trail.ts` | KnowledgeTrailService client (Knowledge Trail footprint spine) |
 | `global_search.ts` | GlobalSearchService client |
-| `evening_pulse.ts` | Evening Pulse client |
 | `acolyte.ts` / `acolyteAutostart.ts` | Acolyte report client (REST wrapper over `/api/v2` pending proto codegen) and autostart/resume URL-param resolution |
 | `admin_monitor.ts` | AdminMonitorService client (system monitor, Prometheus-backed) |
 | `streamingAdapter.ts` | Streaming support utilities for Connect-RPC |
@@ -190,62 +189,31 @@ The REST-to-Connect-RPC migration described in earlier revisions of this documen
 
 ## Components Overview
 
-### Desktop Components (`src/lib/components/desktop/`)
-- `articles/`: Article detail display
-- `augur/`: AI chat interface components
-- `dashboard/`: Admin dashboard panels
-- `feeds/`: Feed list and article display
-- `layout/`: Page layouts and navigation
-- `morning-letter/`: Morning letter display
-- `pulse/`: Evening Pulse display
-- `recap/`: Recap display components
-- `stats/`: Statistics visualizations
-- `tag-trail/`: Tag-based feed browsing
-- `tag-verse/`: Tag Verse 3D visualization (Three.js/Threlte v8, WebGPU with WebGL fallback, HUD panel)
+The look of every screen comes from three places: the tokens in `src/app.css`, the classes in `src/lib/ui/ui.css`, and the parts in `src/lib/ui/`. A screen does not bring its own buttons, rows or colors. What each part is for, and the six rules behind them, are in `alt-frontend-sv/docs/DESIGN_LANGUAGE.md` ([[001285]]).
 
-### Mobile Components (`src/lib/components/mobile/`)
-- `acolyte/`: Mobile Acolyte report list
-- `articles/`: Mobile article detail display
-- `feeds/`: Mobile feed reader with swipe
-- `morning-letter/`: Mobile morning letter
-- `pulse/`: Mobile Evening Pulse display
-- `recap/`: Mobile recap views
-- `search/`: Mobile search interface
-- `tag-trail/`: Mobile tag-based feed browsing
+### Shared design parts (`src/lib/ui/`)
+- Headings: `ScreenHeader`, `BackHeader`, `Section`
+- Reading matter: `Lead`, `ArticleRow`, `Passage`, `SourceList`, `Cite`
+- Controls: `Button`, `Segmented`, `TextField`, `Confirm`
+- Answers: `StateBlock` (loading, empty, failed), `Notice` (a part has failed), `Toast` (something that can be undone), `Status`, `Mark`, `Figure`
+- `format.ts`: the one way dates, times, counts and languages are written
+- `design-rules.test.ts`: fails on a color, size, shadow or corner written into a `.svelte` file. `design-rules.pending/` lists the files that may still break a rule, and only shrinks.
 
-### Other Top-Level Component Groups (`src/lib/components/`)
-- `acolyte/`: Shared Acolyte report components
-- `admin/monitor/`: System monitor panels (`/admin/monitor`)
-- `knowledge-trail/`: Knowledge Trail (Your Trail) display
-- `pulse/`: Shared Evening Pulse components (confidence indicator, rationale, role label, weekly highlight)
-- `search/`: Shared global search components
-- `why/`: `WhyTypography` — shared "why this was surfaced" text component
+### Screens' own components (`src/lib/components/`)
+Most screens are one component for every width, switched at 48rem and 64rem. `desktop/` and `mobile/` keep the names they had and hold the larger parts of a few screens.
+- `layout/`: the frame around every screen, the notice for a stack that is not set up, logout
+- `desktop/layout/Sidebar.svelte`, `mobile/MobileBottomNav.svelte`, `mobile/MobileMenuPage.svelte`: the three ways around, all named from `src/lib/config/navigation.ts`
+- `desktop/feeds/`, `mobile/feeds/`: Library and its panel for the chosen article, Gallery, Swipe
+- `search/`, `mobile/tag-trail/`, `desktop/tag-verse/` (Three.js/Threlte v8, loaded only where the 3D view is shown)
+- `desktop/recap/`, `mobile/recap/`, `recap/`, `morning-letter/`
+- `desktop/augur/`, `theme/`, `acolyte/`
+- `desktop/dashboard/` (Daily Pulse), `desktop/stats/`, `recap/job-status/`, `admin/monitor/`, `knowledge-home-admin/`, `dashboard/` (the evaluation dashboard)
+- `feeds/`: feed settings
+- `ui/`: the `bits-ui` wrappers the parts above build on (dialog, sheet, tooltip and the like)
 
-### Knowledge Home Components (`src/lib/components/knowledge-home/`)
-- `KnowledgeCard` - Knowledge home item card
-- `DegradedModeBanner` - Service quality degradation banner
+The article reader is in `src/lib/reader/`, and what the reader has written is shown by `src/lib/reading/TakeawayEntry.svelte`.
 
-### Knowledge Home Admin Components (`src/lib/components/knowledge-home-admin/`)
-- `AdminTabNavigation` - Admin tab navigation
-- `AlertStatusPanel` - Active alert display
-- `DiffSummaryPanel` - Reproject version diff summary
-- `ErrorBudgetGauge` - SLO error budget gauge
-- `ReprojectActions` - Reproject workflow actions (start/compare/swap/rollback)
-- `ReprojectRunsTable` - Reproject execution history table
-- `SLOSummaryPanel` - SLO status summary panel
-
-### Dashboard Tabs (`src/lib/components/dashboard/`)
-- `OverviewTab`: System overview
-- `ClassificationTab`: Article classification metrics
-- `ClusteringTab`: Clustering metrics
-- `SummarizationTab`: Summarization metrics
-- `AdminJobsTab`: Admin job management
-- `LogAnalysisTab`: Log analysis
-- `RecapJobsTab`: Recap job monitoring
-- `SystemMonitorTab`: System health monitoring
-
-### UI Primitives (`src/lib/components/ui/`)
-Based on `bits-ui`: button, card, input, label, dialog, sheet, accordion, textarea, system-loader, etc.
+No screen renders the files listed in `src/lib/ui/design-rules.pending/unused.txt`.
 
 ## XSS Prevention
 
@@ -275,8 +243,8 @@ For cases where rich HTML must be rendered via Svelte's `{@html}` directive (e.g
 
 ## Design Principles & Invariants
 
-- **Alt-Paper Theme**: Newspaper-style design language tailored for text readability. UI text is written in English.
-- **Flat Text Invariant**: Text elements are treated as flat interface elements; visual depth is expressed strictly through tiles, containers, and micro-transitions, never through text shadows or 3D text styling.
+- **One design system**: every screen follows `alt-frontend-sv/docs/DESIGN_LANGUAGE.md`. One main thing per screen, a typeface for each voice, color only where it means something, lines instead of boxes. UI text is written in English ([[001285]]).
+- **Flat Text Invariant**: Text elements are treated as flat interface elements; there are no shadows, rounded corners or 3D text styling.
 - **Reduced Motion Support**: When `prefers-reduced-motion` is active, depth simulations, parallax effects, and animated blurs are disabled or replaced with dissolve transitions, highlight fades, or color shifts.
 - **Acolyte Product Constraints**: No play/regeneration buttons on the report list view (`/acolyte`); generation is triggered only from detailed review contexts. Two-line UI element is maintained as an Acolyte design feature.
 

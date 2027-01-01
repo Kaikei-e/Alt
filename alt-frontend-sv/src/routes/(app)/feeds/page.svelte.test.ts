@@ -282,7 +282,7 @@ describe("Feeds page continuity across a rotation", () => {
 		await renderPage();
 		await settle(400);
 
-		await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
+		await page.getByRole("button", { name: "Read", exact: true }).click();
 
 		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
 		const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
@@ -640,7 +640,7 @@ describe("Library marks that cross another event", () => {
 			await expect.element(page.getByRole("alert")).toBeInTheDocument();
 			await settle(600);
 
-			await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
+			await page.getByRole("button", { name: "Read", exact: true }).click();
 			const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
 			if (how === "the reader's button") {
 				const item = ctx?.items?.[0];
@@ -664,7 +664,7 @@ describe("Library marks that cross another event", () => {
 		await expect.element(page.getByRole("alert")).toBeInTheDocument();
 		await settle(600);
 
-		await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
+		await page.getByRole("button", { name: "Read", exact: true }).click();
 		const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
 		ctx?.onArticleIdResolved?.(FIRST.normalizedUrl, "article-1");
 		ctx?.onArticlesRead?.(["article-1"]);

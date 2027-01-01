@@ -150,7 +150,7 @@ describe("/feeds/search", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByText("Search query must be at most 100 characters"))
+			.element(page.getByText("Use 100 characters or fewer."))
 			.toBeVisible();
 		expect(searchFeedsClient).not.toHaveBeenCalled();
 	});

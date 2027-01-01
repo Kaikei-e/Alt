@@ -234,6 +234,37 @@ test.describe("Desktop Feeds", () => {
 		await expect(rail.getByText(/example\.com/i)).toBeVisible();
 	});
 
+	test("comes back from a tag's page to the article that was selected", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.route("**/FetchArticleTags", (route) =>
+			fulfillJson(route, { tags: [{ id: "1", name: "tls" }] }),
+		);
+		const withIds = {
+			...CONNECT_FEEDS_RESPONSE,
+			data: CONNECT_FEEDS_RESPONSE.data.map((feed, i) => ({
+				...feed,
+				articleId: `article-${i}`,
+			})),
+		};
+		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
+			fulfillJson(route, withIds),
+		);
+		await feedsPage.goto();
+		await feedsPage.waitForFeedsLoaded();
+
+		await feedsPage.getFeedCardByTitle("Svelte 5 Tips").click();
+		const panel = page.getByRole("region", { name: "Selected article" });
+		await panel.getByRole("link", { name: "tls" }).click();
+		await expect(page).toHaveURL(/articles\/by-tag/);
+		await page.goBack();
+
+		await expect(panel.getByRole("heading", { level: 2 })).toHaveText(
+			"Svelte 5 Tips",
+		);
+	});
+
 	test("lists the rows one under another on large screens", async ({
 		page,
 	}) => {

@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { TagCloudItem } from "#lib/connect/index.js";
 import {
 	filterTagsForIndex,
-	formatCountLabel,
 	sortTagsForIndex,
-	sumTagArticleCounts,
+	tagCountLabel,
 } from "./tagIndex.js";
 
 const SAMPLE_TAGS: TagCloudItem[] = [
@@ -76,16 +75,9 @@ describe("tagIndex pure helpers", () => {
 		expect(filterTagsForIndex(SAMPLE_TAGS, "nonexistent")).toEqual([]);
 	});
 
-	it("sums total articleCount across all tags", () => {
-		expect(sumTagArticleCounts(SAMPLE_TAGS)).toBe(122);
-		expect(sumTagArticleCounts([])).toBe(0);
-	});
-
-	it("pluralizes tag and article counts", () => {
-		expect(formatCountLabel(1, "tag")).toBe("1 tag");
-		expect(formatCountLabel(0, "tag")).toBe("0 tags");
-		expect(formatCountLabel(2, "tag")).toBe("2 tags");
-		expect(formatCountLabel(1, "article")).toBe("1 article");
-		expect(formatCountLabel(45, "article")).toBe("45 articles");
+	it("says how many tags there are, or that only the most used are here", () => {
+		expect(tagCountLabel(1)).toBe("1 tag");
+		expect(tagCountLabel(299)).toBe("299 tags");
+		expect(tagCountLabel(300)).toBe("The 300 most used tags");
 	});
 });

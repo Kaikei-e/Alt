@@ -10,26 +10,19 @@ export class DesktopAcolyteReportPage extends BasePage {
 	private readonly reportId: string;
 
 	readonly title: Locator;
-	readonly statusPill: Locator;
-	readonly generatingPill: Locator;
+	readonly generatingStatus: Locator;
 	readonly updatedBanner: Locator;
 	readonly generateButton: Locator;
 	readonly errorBanner: Locator;
-	readonly emptyHint: Locator;
 
 	constructor(page: Page, reportId = "rep-001") {
 		super(page);
 		this.reportId = reportId;
-		this.title = page.locator(".detail-title");
-		this.statusPill = page.locator(".run-status-pill");
-		this.generatingPill = page.getByText(/generating/i).first();
-		// `.update-banner` is the post-completion refresh banner. Scoping to
-		// the class avoids colliding with the `RunStatusPill` (also
-		// `role="status"`) when it shows the "Updated" kind.
-		this.updatedBanner = page.locator(".update-banner");
-		this.generateButton = page.getByRole("button", { name: /^generate$/i });
-		this.errorBanner = page.locator(".aco-error");
-		this.emptyHint = page.locator(".empty-hint");
+		this.title = page.getByRole("heading", { level: 1 });
+		this.generatingStatus = page.getByText(/writing edition/i);
+		this.updatedBanner = page.getByTestId("update-notice");
+		this.generateButton = page.getByRole("button", { name: /^generate/i });
+		this.errorBanner = page.getByTestId("report-failure");
 	}
 
 	get url(): string {
