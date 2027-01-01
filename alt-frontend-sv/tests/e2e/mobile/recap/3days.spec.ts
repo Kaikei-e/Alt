@@ -32,7 +32,9 @@ test.describe("Mobile 3-Day Recap", () => {
 		await mobile3DayRecapPage.waitForRecapLoaded();
 
 		// Content should be visible (no error)
-		await expect(page.locator("body")).not.toContainText("Error loading recap");
+		await expect(page.locator("body")).not.toContainText(
+			"Could not load the recap.",
+		);
 	});
 
 	test("shows empty state when no data", async ({
@@ -79,7 +81,7 @@ test.describe("Mobile 3-Day Recap", () => {
 			.soft((await mobile3DayRecapPage.retryButton.boundingBox())?.height)
 			.toBeGreaterThanOrEqual(44);
 		await expect(
-			page.getByRole("alert").filter({ hasText: "Error loading recap" }),
+			page.getByRole("alert").filter({ hasText: "Could not load the recap." }),
 		).toBeVisible();
 	});
 

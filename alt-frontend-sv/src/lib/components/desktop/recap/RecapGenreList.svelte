@@ -1,92 +1,49 @@
 <script lang="ts">
-import {
-	BookOpen,
-	Briefcase,
-	Clapperboard,
-	Cpu,
-	Globe,
-	Heart,
-	Sparkles,
-	TrendingUp,
-} from "@lucide/svelte";
+import { genreLabel } from "#lib/reading/recap-summary.js";
 import type { RecapGenre } from "#lib/schema/recap.js";
-import { cn } from "#lib/utils.js";
+import { formatArticles, formatCount } from "#lib/ui/format.js";
 
 interface Props {
 	genres: RecapGenre[];
-	selectedGenre: RecapGenre | null;
-	onSelectGenre: (genre: RecapGenre) => void;
+	activeIndex: number;
+	onselect: (index: number) => void;
 }
 
-let { genres, selectedGenre, onSelectGenre }: Props = $props();
-
-// Map genre names to icons
-const genreIcons: Record<string, typeof Sparkles> = {
-	AI: Cpu,
-	Business: Briefcase,
-	Entertainment: Clapperboard,
-	Technology: Cpu,
-	Health: Heart,
-	Science: BookOpen,
-	Politics: Globe,
-	Sports: TrendingUp,
-};
-
-function getIcon(genreName: string) {
-	return genreIcons[genreName] ?? Sparkles;
-}
-
-function handleSelect(genre: RecapGenre) {
-	onSelectGenre(genre);
-}
+const { genres, activeIndex, onselect }: Props = $props();
 </script>
 
-<div class="border border-[var(--surface-border)] bg-white">
-	<div class="p-4 border-b border-[var(--surface-border)]">
-		<h3 class="text-sm font-semibold text-[var(--text-primary)]">Genres</h3>
-		<p class="text-xs text-[var(--text-secondary)] mt-1">{genres.length} topics</p>
-	</div>
+<ul aria-label="Topics">
+	{#each genres as genre, i (genre.genre)}
+		<li>
+			<button type="button" aria-current={i === activeIndex || undefined} onclick={() => onselect(i)}>
+				<span class="t-ui">{genreLabel(genre.genre)}</span>
+				<span class="t-meta slate">
+					{#if i === activeIndex}{formatArticles(genre.articleCount)}{:else}{formatCount(genre.articleCount)}<span class="sr-only">{genre.articleCount === 1 ? " article" : " articles"}</span>{/if}
+				</span>
+			</button>
+		</li>
+	{/each}
+</ul>
 
-	<ul class="divide-y divide-[var(--surface-border)]">
-		{#each genres as genre}
-			{@const Icon = getIcon(genre.genre)}
-			<li>
-				<button
-					type="button"
-					onclick={() => handleSelect(genre)}
-					class={cn(
-						"w-full text-left px-4 py-3 transition-colors duration-200 hover:bg-[var(--surface-hover)]",
-						selectedGenre?.genre === genre.genre &&
-							"bg-[var(--surface-hover)] border-l-4 border-[var(--accent-primary)]"
-					)}
-				>
-					<div class="flex items-start gap-3">
-						<Icon
-							class={cn(
-								"h-4 w-4 mt-0.5 flex-shrink-0",
-								selectedGenre?.genre === genre.genre
-									? "text-[var(--accent-primary)]"
-									: "text-[var(--text-secondary)]"
-							)}
-						/>
-						<div class="flex-1 min-w-0">
-							<h4
-								class={cn(
-									"text-sm font-medium truncate",
-									selectedGenre?.genre === genre.genre
-										? "text-[var(--accent-primary)]"
-										: "text-[var(--text-primary)]"
-								)}
-							>
-								{genre.genre}
-							</h4>
-							<p class="text-xs text-[var(--text-secondary)] mt-0.5">
-								{genre.articleCount} articles · {genre.clusterCount} clusters
-							</p>
-						</div>
-					</div>
-				</button>
-			</li>
-		{/each}
-	</ul>
-</div>
+<style>
+	button {
+		display: flex;
+		width: 100%;
+		min-height: var(--target);
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding: var(--space-2) var(--space-3);
+		border-bottom: var(--rule-row) solid var(--surface-border);
+		text-align: left;
+		overflow-wrap: anywhere;
+	}
+	button[aria-current] {
+		background: var(--surface-2);
+	}
+	@media (hover: hover) {
+		button:hover {
+			background: var(--surface-2);
+		}
+	}
+</style>

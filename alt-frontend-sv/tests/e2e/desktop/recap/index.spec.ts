@@ -23,12 +23,10 @@ test.describe("Desktop Recap", () => {
 		await recapPage.goto();
 		await recapPage.waitForRecapLoaded();
 
-		// Verify page title (PageHeader has static "Recap" title)
-		await expect(recapPage.pageTitle).toBeVisible();
-		await expect(recapPage.pageTitle).toContainText("Recap");
-
-		// Verify window info is displayed (default is 3-day)
-		await expect(page.getByText("3-day window")).toBeVisible();
+		await expect(recapPage.pageTitle).toHaveText("3-Day Recap");
+		await expect(
+			page.getByText(/Dec 13.* – Dec 20.* · 3 articles/),
+		).toBeVisible();
 
 		// Verify genre list is visible
 		await expect(recapPage.genreList).toBeVisible();
@@ -58,10 +56,11 @@ test.describe("Desktop Recap", () => {
 		// The first genre in the API response ("Technology") should be
 		// auto-selected: its heading and summary should render, and the
 		// genre list should mark it visually selected.
-		await expect(recapPage.getRecapDetailHeading()).toHaveText("Technology");
-		await expect(
-			page.getByText("Major developments in technology this week."),
-		).toBeVisible();
+		await expect(recapPage.recapDetail).toContainText("Technology ·");
+		// The one line of the summary is the headline; the bullets are its points.
+		await expect(recapPage.getRecapDetailHeading()).toHaveText(
+			"Major developments in technology this week.",
+		);
 		await expect.poll(() => recapPage.isGenreSelected("Technology")).toBe(true);
 	});
 
@@ -75,14 +74,14 @@ test.describe("Desktop Recap", () => {
 
 		// Sanity check on the pre-click state so the assertion below proves
 		// a real transition rather than being trivially true either way.
-		await expect(recapPage.getRecapDetailHeading()).toHaveText("Technology");
+		await expect(recapPage.recapDetail).toContainText("Technology ·");
 
 		// Click on AI/ML genre
 		await recapPage.selectGenre("AI/ML");
 
 		// Detail section should update to the newly selected genre's
 		// content and drop the previous genre's content.
-		await expect(recapPage.getRecapDetailHeading()).toHaveText("AI/ML");
+		await expect(recapPage.recapDetail).toContainText("AI/ML ·");
 		await expect(
 			page.getByText("Latest papers and breakthroughs in ML."),
 		).toBeVisible();
@@ -171,7 +170,7 @@ test.describe("Desktop Recap - Genre Selection", () => {
 		for (const genre of genres) {
 			await recapPage.selectGenre(genre);
 			await expect.poll(() => recapPage.isGenreSelected(genre)).toBe(true);
-			await expect(recapPage.getRecapDetailHeading()).toHaveText(genre);
+			await expect(recapPage.recapDetail).toContainText(`${genre} ·`);
 		}
 
 		// Final selection should be AI/ML, and the previously selected
