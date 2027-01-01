@@ -245,7 +245,11 @@ describe("useKnowledgeHomeAdmin", () => {
 
 		await admin.emitArticleUrlBackfill(50, true);
 
-		expect(admin.error?.message).toBe("Failed to run admin action.");
+		expect(admin.actionError).toMatchObject({
+			what: "fix the empty links",
+			reason: "Failed to run admin action.",
+		});
+		expect(admin.error).toBeNull();
 		expect(admin.urlBackfillResult).toBe(null);
 		expect(admin.acting).toBe(false);
 
@@ -264,9 +268,45 @@ describe("useKnowledgeHomeAdmin", () => {
 		await admin.pauseBackfill("job-1");
 
 		expect(admin.health?.checkpointSeq).toBe(42);
-		expect(admin.error?.message).toBe("trigger failed");
+		expect(admin.actionError?.reason).toBe("trigger failed");
+		expect(admin.error).toBeNull();
 		expect(admin.acting).toBe(false);
 		expect(admin.activeJobId).toBe(null);
+	});
+
+	it("keeps a failure through refreshes, until the next action or a dismissal", async () => {
+		const runner = vi.fn().mockRejectedValueOnce(new Error("refused"));
+		const admin = useKnowledgeHomeAdmin(
+			vi.fn().mockResolvedValue({
+				...initialSnapshot,
+				reprojectRuns: [
+					{ reprojectRunId: "r1", fromVersion: "v2", toVersion: "v3" },
+				],
+			}),
+			runner,
+		);
+		await admin.fetchData();
+
+		await admin.swapReproject("r1");
+		await admin.fetchData();
+		expect(admin.actionError).toEqual({
+			kind: "swap",
+			what: "swap to v3",
+			reason: "refused",
+		});
+
+		runner.mockResolvedValue(undefined);
+		const next = admin.pauseBackfill("job-1");
+		expect(admin.actionError).toBeNull();
+		expect(admin.running).toBe("pause");
+		expect(admin.activeJobId).toBe("job-1");
+		await next;
+		expect(admin.running).toBeNull();
+
+		runner.mockRejectedValueOnce(new Error("again"));
+		await admin.triggerBackfill(1);
+		admin.dismissActionError();
+		expect(admin.actionError).toBeNull();
 	});
 
 	it("executes startReproject, swapReproject, and rollbackReproject via actionRunner and refreshes", async () => {
