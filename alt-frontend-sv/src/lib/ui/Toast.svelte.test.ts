@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import "../../routes/layout.css";
@@ -6,7 +6,10 @@ import MobileBottomNav from "#lib/components/mobile/MobileBottomNav.svelte";
 import Toast from "./Toast.svelte";
 
 const item = { id: "t-1", kind: "success" as const, message: "Removed." };
+const undo = { ...item, action: { label: "Undo", run: () => {} } };
 const box = () => page.getByRole("status").element().getBoundingClientRect();
+
+afterEach(() => vi.useRealTimers());
 
 describe("Toast", () => {
 	it.each([360, 390])("sits above the bottom nav at %ipx", async (width) => {
@@ -26,6 +29,21 @@ describe("Toast", () => {
 		expect(800 - box().bottom).toBeLessThanOrEqual(24);
 	});
 
+	it("speaks from a place that was there before the message", async () => {
+		const view = await render(Toast, {
+			props: { items: [], onDismiss: vi.fn() },
+		});
+		const place = page.getByRole("status").element();
+		expect(place.textContent?.trim()).toBe("");
+		expect(place.getBoundingClientRect().height).toBe(0);
+		await view.rerender({ items: [item] });
+		expect(place.isConnected).toBe(true);
+		expect(place.textContent?.trim()).toBe("Removed.");
+		await view.rerender({ items: [{ ...item, id: "t-2" }] });
+		expect(place.isConnected).toBe(true);
+		expect(place.textContent?.trim()).toBe("Removed.");
+	});
+
 	it("shows one message at a time, the latest", async () => {
 		await render(Toast, {
 			props: {
@@ -37,6 +55,31 @@ describe("Toast", () => {
 			.element(page.getByRole("status"))
 			.toHaveTextContent("Marked as read.");
 		expect(page.getByText("Removed.").elements()).toHaveLength(0);
+	});
+
+	it("leaves after six seconds", async () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		await render(Toast, { props: { items: [item], onDismiss } });
+		vi.advanceTimersByTime(5_999);
+		expect(onDismiss).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(onDismiss).toHaveBeenCalledExactlyOnceWith("t-1");
+	});
+
+	it("waits while the reader is on its button", async () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		await render(Toast, { props: { items: [undo], onDismiss } });
+		const button = page.getByRole("button", { name: "Undo" }).element();
+		(button as HTMLElement).focus();
+		await Promise.resolve();
+		vi.advanceTimersByTime(60_000);
+		expect(onDismiss).not.toHaveBeenCalled();
+		(button as HTMLElement).blur();
+		await Promise.resolve();
+		vi.advanceTimersByTime(6_000);
+		expect(onDismiss).toHaveBeenCalledOnce();
 	});
 
 	it("takes the action back and closes", async () => {
@@ -53,15 +96,22 @@ describe("Toast", () => {
 		expect(onDismiss).toHaveBeenCalledExactlyOnceWith("t-1");
 	});
 
-	it("speaks up at once for a failure", async () => {
+	it("speaks up at once for a failure, and stays until it is closed", async () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
 		await render(Toast, {
 			props: {
 				items: [{ ...item, kind: "error", message: "Could not remove it." }],
-				onDismiss: vi.fn(),
+				onDismiss,
 			},
 		});
-		await expect
-			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not remove it.");
+		const alert = page.getByRole("alert");
+		await expect.element(alert).toMatchTextContent(/^Could not remove it\./);
+		vi.advanceTimersByTime(60_000);
+		expect(onDismiss).not.toHaveBeenCalled();
+		(
+			alert.getByRole("button", { name: "Close" }).element() as HTMLElement
+		).click();
+		expect(onDismiss).toHaveBeenCalledExactlyOnceWith("t-1");
 	});
 });

@@ -30,13 +30,14 @@ let {
 const uid = $props.id();
 const fieldId = $derived(id ?? uid);
 const described = $derived(
-	[error && `${uid}-error`, hint && `${uid}-hint`].filter(Boolean).join(" ") ||
+	[hint && `${uid}-hint`, error && `${uid}-error`].filter(Boolean).join(" ") ||
 		undefined,
 );
 </script>
 
 <div class={["a-field", className]}>
 	<label for={fieldId}>{label}</label>
+	{#if hint}<p class="t-meta slate" id="{uid}-hint">{hint}</p>{/if}
 	{#if multiline}
 		<textarea
 			bind:this={element}
@@ -59,5 +60,4 @@ const described = $derived(
 		/>
 	{/if}
 	{#if error}<p class="a-field__err" id="{uid}-error"><Mark tone="bad" />{error}</p>{/if}
-	{#if hint}<p class="t-meta slate" id="{uid}-hint">{hint}</p>{/if}
 </div>

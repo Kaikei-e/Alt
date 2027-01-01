@@ -3,10 +3,7 @@ import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { BREAKPOINT_REM, isDesktop, isMobile } from "./viewport.svelte";
 
-// An iPad Air is 820 CSS px upright and 1180 across in landscape, so it crosses
-// the 64rem breakpoint just by being turned: "the viewport changed after the
-// component mounted" is an ordinary case, not an edge case for someone dragging
-// a desktop window.
+// An iPad Air crosses the 64rem breakpoint just by being turned.
 const PORTRAIT = [820, 1180] as const;
 const LANDSCAPE = [1180, 820] as const;
 

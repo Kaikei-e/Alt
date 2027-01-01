@@ -1,8 +1,8 @@
 import { MediaQuery } from "svelte/reactivity";
 
 /**
- * The `lg` breakpoint, where the sidebar starts, in `rem`, which is the unit
- * TailwindCSS v4 states its own default in.
+ * The `lg` breakpoint, in `rem`, which is the unit TailwindCSS v4 states its own
+ * default in.
  *
  * `rem`, not `px`, and that is the whole point. This app sets no root
  * font-size, so it inherits whatever default the reader has chosen in their
@@ -12,10 +12,7 @@ import { MediaQuery } from "svelte/reactivity";
  * wider pixel width, which is what they need: larger text wants more room per
  * column, not the same room with more columns in it.
  *
- * Stating this in `px` would have been the tempting fix, because it makes the
- * number here and the number in `lg:` visibly the same. It also quietly throws
- * that adaptation away for every `lg:` utility in the app, leaving the reader
- * with text that scales and a layout that does not.
+ * In `px` the number would match `lg:` on sight, but the text would scale and the layout would not.
  */
 export const BREAKPOINT_REM = 64;
 
@@ -39,8 +36,7 @@ const desktopQuery = new MediaQuery(`min-width: ${BREAKPOINT_REM}rem`, false);
  * Parking the result in a plain `const` takes a one-time snapshot and stops
  * following the viewport. That is precisely what this module used to hand out:
  * `const { isDesktop } = useViewport()` evaluated a getter once and bound a
- * dead boolean, so a tablet opened in landscape (iPad Air = 1180 CSS px) got the
- * desktop layout and never came back to mobile without a reload.
+ * dead boolean, so a turned tablet kept the layout it was opened in until a reload.
  *
  * Functions are deliberate rather than an object of getters: the shape that
  * freezes, `{#if isDesktop}`, is a `svelte-check` error (ts2774, "did you mean

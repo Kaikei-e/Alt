@@ -223,9 +223,27 @@ a.external-link::after {
 	--app-bg: var(--surface-bg);
 	--shadow-sm: none;
 	--shadow-md: none;
+	--accent-primary: var(--alt-primary);
+	--alt-glass: var(--surface-bg);
+	--alt-glass-border: var(--surface-border);
+	--alt-text-secondary: var(--alt-slate);
+	--badge-gray-bg: transparent;
+	--badge-gray-border: currentColor;
+	--badge-gray-text: var(--alt-slate);
+	--border-color: var(--surface-border);
+	--destructive: var(--alt-error);
+	--muted: var(--surface-2);
+	--nav-bg: var(--surface-bg);
+}
+
+.animate-shimmer-warm {
+	background: var(--surface-2);
 }
 
 @theme {
+	--color-text-primary: var(--alt-charcoal);
+	--color-text-secondary: var(--alt-slate);
+	--color-text-muted: var(--alt-slate);
 	--text-sm: 0.9375rem;
 	--text-2xl: 1.375rem;
 	--text-3xl: 1.625rem;

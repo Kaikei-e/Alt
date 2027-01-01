@@ -27,9 +27,7 @@ vi.mock("$app/navigation", () => ({
 
 import Page from "./+page.svelte";
 
-// An iPad Air is 820x1180 upright; rotated it is 1180 wide, past the 64rem
-// breakpoint. Both orientations are the same tablet, so a rotation must not
-// leave the reader anywhere they cannot get out of.
+// The same tablet on either side of the 64rem breakpoint: turning it must not leave the reader stuck.
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
 

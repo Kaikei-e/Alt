@@ -46,17 +46,16 @@ function handleFeedGridReady(api: FeedGridApi) {
 }
 
 /**
- * A column of clippings on a phone, three across from `md` up.
+ * A column of clippings on a phone, three across from `lg` up.
  *
  * Two class strings before this: the grid default (`grid-cols-2
  * md:grid-cols-3 lg:grid-cols-3 gap-4`, whose two-column narrow half was dead
- * code — that arm only ever rendered at 768px and up) and the phone list's
+ * code — that arm only ever rendered on a desktop) and the phone list's
  * `flex flex-col`. A single-column grid with no gap is that flex column, so one
  * breakpoint holds both, and `lg:grid-cols-3` stays spelled out because "three
  * across on a wide screen, not four" is a decision someone made on purpose.
  */
-const MORGUE_LIST_CLASS =
-	"grid grid-cols-1 gap-0 md:grid-cols-3 lg:grid-cols-3 md:gap-4";
+const MORGUE_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 </script>
 
 <svelte:head>
@@ -145,7 +144,7 @@ const MORGUE_LIST_CLASS =
 		width: 100%;
 	}
 
-	@media (width >= 48rem) {
+	@media (width >= 64rem) {
 		.morgue-header {
 			padding: 1.5rem 0 0;
 		}
@@ -173,7 +172,7 @@ const MORGUE_LIST_CLASS =
 		line-height: 1.2;
 	}
 
-	@media (width >= 48rem) {
+	@media (width >= 64rem) {
 		.morgue-title {
 			font-size: 1.6rem;
 			font-weight: 800;

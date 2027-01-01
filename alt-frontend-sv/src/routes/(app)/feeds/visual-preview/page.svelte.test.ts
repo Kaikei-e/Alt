@@ -315,7 +315,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 		const live = document.querySelector('.sr-only[aria-live="assertive"]');
 		expect(live?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
-		const toastMessage = document.querySelector(".a-toast[role='alert'] span");
+		const toastMessage = document.querySelector("[role='alert'] .a-toast span");
 		expect(toastMessage?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
 		expect(cardLabels()).toContain(openLabel(FIRST));
 	});

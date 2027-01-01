@@ -29,11 +29,14 @@ Altは、記事を読み、考えを残し、次の1本へ進むための道具�
 | `StateBlock`、`Notice`、`Toast`、`Confirm` | 読み込み中・空・失敗、一部の失敗、取り消せる操作の返事、取り消せない操作の確認 |
 | `Status`、`Figure` | 状態（形・色・言葉）、数と線 |
 
+- `Toast` は6秒で消え、1度に1つだけ出す。失敗には `Notice` を使う。
+- `Confirm` は押したボタンと入れ替わりに出る。やめたときにフォーカスを戻す先を `returnTo` で渡す。
+
 画面の型は [design/screens.md](design/screens.md)、文言と日付は [design/writing.md](design/writing.md) に書く。
 
 ## 検査
 
-[`src/lib/ui/design-rules.test.ts`](../src/lib/ui/design-rules.test.ts) が、`.svelte` の中の16進の色、12px未満の文字、型に無い大きさ、角丸、左の太い帯、大文字の変換、代わりの輪が無い `outline: none`、無くした名前の参照を落とす。`src/lib/ui/design-rules.pending/` の一覧は減らすことだけができる。
+[`src/lib/ui/design-rules.test.ts`](../src/lib/ui/design-rules.test.ts) が、`.svelte` の中の直に書いた色、12px未満の文字、型に無い大きさ、斜体、角丸、左の太い帯、大文字の変換、影、48rem と 64rem 以外の切り替え、代わりの輪が無い `outline: none`、宣言の無いトークンを落とす。`src/lib/ui/design-rules.pending/` の一覧は減らすことだけができる。
 
 ## 色
 
@@ -57,7 +60,9 @@ Altは、記事を読み、考えを残し、次の1本へ進むための道具�
 
 大きさは15種類の型から選ぶ。間の値は作らない。
 
-- `lead` は1画面に1つ。題名が24字を超えたら `title` にする。
+- `lead` は1画面に1つ。題名が24字を超えたら `title` にする。Todayだけは、PCで `lead-wide`（60px）にする（`Lead` の `wide`）。
+- `row` は18px。Today、Tag Trail、Ask Augurの主な一覧だけ、PCで20pxにする（一覧を囲む要素に `wide`）。
+- 斜体は使わない。日本語の書体に斜体が無く、機械的に傾いた字になるため。
 - 見出し（`section`）は先頭だけ大文字にする。全部大文字と、広げた字間は使わない。日本語の題名と並ぶと、そこだけ記号のように見えるため。
 - 日付、件数、時間は `meta` で、等幅数字にする。`code` はIDとコマンドだけ。
 - `title`、`row`、`passage` の数字は `lining-nums` にする。指定しないとPlayfair Displayの数字が上下に揺れ、「3つの方法」の3が沈んで見える。
@@ -93,6 +98,7 @@ Altは、記事を読み、考えを残し、次の1本へ進むための道具�
 - 押した返事は120msで、色だけ変える。
 - 行が抜ける、欄が開くといった変化は200ms（ease-out）で、どこへ動いたかが分かるようにする。
 - 画面を開いたときに、中身を順番に浮き上がらせない。
+- マウスを重ねたときの色は、重ねられる機器だけに出す（`@media (hover: hover)`）。電話では、触った後に色が残って選ばれたように見える。
 - 読み込み中は点1つと言葉。回る輪と、光が流れる灰色の箱は使わない。
 - `prefers-reduced-motion` では、すべて止める。
 

@@ -67,6 +67,7 @@ describe("StateBlock", () => {
 		const status = page.getByRole("status").element();
 		expect(status.textContent).toContain("Loading your library");
 		const style = getComputedStyle(status);
+		expect(style.color).toBe("rgb(26, 26, 26)");
 		expect(style.animationDelay).toBe("0.4s");
 		expect(style.animationFillMode).toBe("both");
 	});
@@ -117,6 +118,7 @@ describe("Confirm", () => {
 				title: "Delete this report?",
 				text: "4 sections and 2 versions are deleted.",
 				confirmLabel: "Delete report",
+				returnTo: () => null,
 				onconfirm,
 				oncancel,
 			},
@@ -132,12 +134,47 @@ describe("Confirm", () => {
 		expect(oncancel).toHaveBeenCalledOnce();
 	});
 
+	it.each(["Keep it", "{Escape}"])(
+		"hands the focus back to the button it replaced on %s",
+		async (way) => {
+			const opener = document.createElement("button");
+			await render(Confirm, {
+				props: {
+					title: "Delete this report?",
+					confirmLabel: "Delete report",
+					returnTo: () => opener,
+					onconfirm: vi.fn(),
+					oncancel: () => document.body.append(opener),
+				},
+			});
+			if (way === "{Escape}") await userEvent.keyboard(way);
+			else await page.getByRole("button", { name: way }).click();
+			await expect.poll(() => document.activeElement).toBe(opener);
+		},
+	);
+
+	it("keeps its buttons to a hand's width on a desktop", async () => {
+		await page.viewport(1280, 800);
+		const { container } = await render(Confirm, {
+			props: {
+				title: "Delete this report?",
+				confirmLabel: "Delete report",
+				returnTo: () => null,
+				onconfirm: vi.fn(),
+				oncancel: vi.fn(),
+			},
+		});
+		const row = container.querySelector(".a-btnrow")?.getBoundingClientRect();
+		expect(row?.width).toBeLessThanOrEqual(420);
+	});
+
 	it("is called off with Escape", async () => {
 		const oncancel = vi.fn();
 		await render(Confirm, {
 			props: {
 				title: "Remove this feed?",
 				confirmLabel: "Remove feed",
+				returnTo: () => null,
 				onconfirm: vi.fn(),
 				oncancel,
 			},
@@ -161,6 +198,21 @@ describe("Figure", () => {
 			[...container.querySelectorAll("dd")].map((dd) => dd.textContent?.trim()),
 		).toEqual(["48,302", "+212 since yesterday"]);
 		expect(container.querySelector("svg")).toBeNull();
+	});
+
+	it("keeps its mark the size of the words beside it", async () => {
+		const { container } = await render(Figure, {
+			props: {
+				label: "Error rate",
+				value: "4%",
+				compare: "limit 1%",
+				tone: "bad",
+				points: [1, 2],
+			},
+		});
+		const mark = container.querySelector("dd svg")?.getBoundingClientRect();
+		expect(mark?.width).toBeLessThanOrEqual(16);
+		expect(mark?.height).toBeLessThanOrEqual(16);
 	});
 
 	it("draws one line and its limit", async () => {

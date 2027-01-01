@@ -1,15 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { useToastStore } from "./toast.svelte";
 
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
-
-it("keeps a message for six seconds", () => {
+it("holds one message, the latest", () => {
 	const toasts = useToastStore();
-	toasts.push("Marked as read.", "success");
-	vi.advanceTimersByTime(5_999);
-	expect(toasts.items).toHaveLength(1);
-	vi.advanceTimersByTime(1);
+	toasts.push("Removed.", "success");
+	const id = toasts.push("Marked as read.", "success");
+	expect(toasts.items.map((item) => item.message)).toEqual(["Marked as read."]);
+	toasts.remove(id);
 	expect(toasts.items).toHaveLength(0);
 });
 

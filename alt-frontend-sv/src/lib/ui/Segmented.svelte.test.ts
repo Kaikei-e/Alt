@@ -34,6 +34,18 @@ describe("Segmented", () => {
 		expect(onchange).toHaveBeenCalledExactlyOnceWith("apart");
 	});
 
+	it("does not answer the pointer while it is disabled", async () => {
+		const view = await render(Segmented, {
+			props: { label: "View", options, value: "connected" },
+		});
+		const other = page.getByRole("button", { name: "Not connected" });
+		const color = () => getComputedStyle(other.element()).backgroundColor;
+		await other.hover();
+		await expect.poll(color).toBe("rgb(240, 237, 230)");
+		await view.rerender({ disabled: true });
+		await expect.poll(color).toBe("rgba(0, 0, 0, 0)");
+	});
+
 	it("paints your own judgement in pencil and a view in charcoal", async () => {
 		const view = await render(Segmented, {
 			props: { label: "View", options, value: "apart" },

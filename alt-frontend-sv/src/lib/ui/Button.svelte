@@ -59,7 +59,15 @@ function press(event: MouseEvent) {
 {/snippet}
 
 {#if href !== undefined}
-	<a bind:this={element} class={look} {href} {onclick} {...rest}>{@render label()}</a>
+	<a
+		bind:this={element}
+		class={look}
+		{href}
+		aria-busy={busy || undefined}
+		aria-disabled={busy || undefined}
+		onclick={press}
+		{...rest}
+	>{@render label()}</a>
 {:else}
 	<button
 		bind:this={element}
