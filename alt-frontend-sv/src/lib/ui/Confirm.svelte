@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import { on } from "svelte/events";
 import Button from "./Button.svelte";
 
@@ -12,6 +12,8 @@ interface Props {
 	cancelLabel?: string;
 	busy?: boolean;
 	busyLabel?: string;
+	/** The button it took the place of, looked up once that is back. */
+	returnTo: () => HTMLElement | null | undefined;
 	onconfirm: () => void;
 	oncancel: () => void;
 }
@@ -23,6 +25,7 @@ const {
 	cancelLabel = "Keep it",
 	busy = false,
 	busyLabel,
+	returnTo,
 	onconfirm,
 	oncancel,
 }: Props = $props();
@@ -33,11 +36,17 @@ let keep = $state<HTMLElement | null>(null);
 // It takes the place of the button that was pressed, so the focus has to come along.
 onMount(() => keep?.focus());
 
+async function cancel() {
+	oncancel();
+	await tick();
+	returnTo()?.focus();
+}
+
 function cancelOnEscape(node: HTMLElement) {
 	return on(node, "keydown", (event) => {
 		if (event.key !== "Escape" || busy) return;
 		event.stopPropagation();
-		oncancel();
+		void cancel();
 	});
 }
 </script>
@@ -55,6 +64,6 @@ function cancelOnEscape(node: HTMLElement) {
 	</p>
 	<div class="a-btnrow">
 		<Button variant="danger" {busy} {busyLabel} onclick={onconfirm}>{confirmLabel}</Button>
-		<Button variant="secondary" bind:element={keep} onclick={oncancel}>{cancelLabel}</Button>
+		<Button variant="secondary" bind:element={keep} onclick={cancel}>{cancelLabel}</Button>
 	</div>
 </div>

@@ -8,7 +8,17 @@ interface Props {
 
 const { items, onDismiss }: Props = $props();
 
+const SHOWN_MS = 6000;
+
 const latest = $derived(items.at(-1));
+let heldId = $state<string>();
+
+$effect(() => {
+	if (!latest || latest.kind === "error" || latest.id === heldId) return;
+	const { id } = latest;
+	const timer = setTimeout(() => onDismiss(id), SHOWN_MS);
+	return () => clearTimeout(timer);
+});
 
 function act(item: ToastItem) {
 	item.action?.run();
@@ -16,18 +26,29 @@ function act(item: ToastItem) {
 }
 </script>
 
-{#if latest}
-	{#key latest.id}
-		<div class="place">
-			<div class="a-toast" role={latest.kind === "error" ? "alert" : "status"}>
-				<span>{latest.message}</span>
-				{#if latest.action}
-					<button type="button" onclick={() => act(latest)}>{latest.action.label}</button>
-				{/if}
-			</div>
+{#snippet message(item: ToastItem)}
+	{#key item.id}
+		<div class="a-toast">
+			<span>{item.message}</span>
+			{#if item.action}
+				<button
+					type="button"
+					onclick={() => act(item)}
+					onfocus={() => { heldId = item.id; }}
+					onblur={() => { heldId = undefined; }}
+				>{item.action.label}</button>
+			{:else if item.kind === "error"}
+				<button type="button" onclick={() => onDismiss(item.id)}>Close</button>
+			{/if}
 		</div>
 	{/key}
-{/if}
+{/snippet}
+
+<div class="place">
+	<!-- It has to be there before the words are, or a screen reader may not say them. -->
+	<div role="status">{#if latest && latest.kind !== "error"}{@render message(latest)}{/if}</div>
+	{#if latest?.kind === "error"}<div role="alert">{@render message(latest)}</div>{/if}
+</div>
 
 <style>
 	.place {

@@ -18,7 +18,7 @@ describe("TextField", () => {
 		expect(field.element().getBoundingClientRect().height).toBeGreaterThan(47);
 	});
 
-	it("explains what fixes it below the field", async () => {
+	it("explains above the field, and says what fixes it below", async () => {
 		const view = await render(TextField, {
 			props: { label: "Title", hint: "Up to 200 characters." },
 		});
@@ -30,8 +30,13 @@ describe("TextField", () => {
 		await expect
 			.element(field)
 			.toHaveAccessibleDescription(
-				"Give the report a title. Up to 200 characters.",
+				"Up to 200 characters. Give the report a title.",
 			);
+		const top = (text: string) =>
+			page.getByText(text).element().getBoundingClientRect().top;
+		const input = field.element().getBoundingClientRect().top;
+		expect(top("Up to 200 characters.")).toBeLessThan(input);
+		expect(top("Give the report a title.")).toBeGreaterThan(input);
 		await expect.element(field).toHaveAttribute("aria-invalid", "true");
 	});
 
