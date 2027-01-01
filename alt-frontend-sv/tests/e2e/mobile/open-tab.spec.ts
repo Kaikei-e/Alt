@@ -285,7 +285,9 @@ test.describe("a tab that stays open past the end of the session", () => {
 
 		await page.locator("#augur-input").press("Enter");
 
-		await expect(page.getByText(/Please try again/)).toBeVisible();
+		await expect(
+			page.getByText("Could not get an answer. Your question is still here."),
+		).toBeVisible();
 		await expect(page.getByText("Your session has ended.")).toHaveCount(0);
 	});
 

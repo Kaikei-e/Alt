@@ -312,7 +312,6 @@ test.describe("README Screenshot Captures", () => {
 			await page.goto(`/augur/${AUGUR_CONVERSATION_ID}`);
 
 			await expect(page.locator(".citation-rail")).toBeVisible();
-			await expect(page.locator(".augur-shell.revealed")).toBeVisible();
 
 			await captureSurface(page, {
 				filename: "augur-desktop.png",

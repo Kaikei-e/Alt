@@ -12,7 +12,6 @@
  * in width, so it is settled in CSS below and never by mounting a second chat.
  */
 import { onDestroy, onMount, tick, untrack } from "svelte";
-import augurAvatar from "#lib/assets/augur-chat.webp";
 import {
 	type AugurCitation,
 	createClientTransport,
@@ -25,6 +24,12 @@ import {
 } from "#lib/reading/curation-helpers.js";
 import { keepDraft } from "#lib/stores/draft.svelte.js";
 import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import BackHeader from "#lib/ui/BackHeader.svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import { parseAugurUserMessage } from "#lib/utils/augur-entry.js";
 import { formatAugurFallbackMessage } from "#lib/utils/augurFallback.js";
 import { isImeKey } from "#lib/utils/ime.js";
@@ -33,20 +38,27 @@ import {
 	type TypewriterReveal,
 } from "#lib/utils/typewriterReveal.js";
 import CitationRail from "./CitationRail.svelte";
-import type { Citation } from "./sources";
+import { type Citation, groupSources } from "./sources";
 import ThreadEntry from "./ThreadEntry.svelte";
 
 type Message = {
 	id: string;
 	message: string;
 	role: "user" | "assistant";
-	timestamp: string;
+	timestamp?: string;
 	citations?: Citation[];
 	relatedCitations?: Citation[];
 	// failed marks a bubble whose text we wrote ourselves (a fallback notice or
 	// an error), so it can be shown to the reader without being replayed to the
 	// model as something it said.
 	failed?: boolean;
+	// What went wrong with this turn, shown under whatever part of the answer arrived.
+	note?: {
+		tone: "bad" | "warn";
+		text: string;
+		detail?: string;
+		retry?: boolean;
+	};
 };
 
 interface Props {
@@ -57,6 +69,8 @@ interface Props {
 	themeId?: string | null;
 	themeTitle?: string | null;
 	onConversationIdChange?: (id: string) => void;
+	/** Clears the screen when the address alone would not. */
+	onNew?: () => void;
 }
 
 const {
@@ -67,6 +81,7 @@ const {
 	themeId = null,
 	themeTitle = null,
 	onConversationIdChange,
+	onNew,
 }: Props = $props();
 
 let messages = $state<Message[]>(untrack(() => [...initialMessages]));
@@ -85,7 +100,9 @@ let currentAbortController: AbortController | null = null;
 // The paced reveal for the assistant turn in flight. One per turn; stopped on
 // error, fallback, destroy — the cancel the old ChatWindow never did.
 let reveal: TypewriterReveal | null = null;
-let revealed = $state(false);
+let stopTurn: (() => void) | null = null;
+let inputEl = $state<HTMLTextAreaElement | null>(null);
+let stopEl = $state<HTMLElement | null>(null);
 
 // A plain `let`, deliberately: the auto-send effect both reads and writes this,
 // and `$state` would make it a dependency of the effect that maintains it.
@@ -95,6 +112,33 @@ let hasMessages = $derived(messages.length > 0);
 
 // The latest assistant turn drives the rail; earlier turns keep their own list under the answer.
 const latestAnswer = $derived(messages.findLast((m) => m.role === "assistant"));
+const sourceCount = $derived(
+	groupSources(latestAnswer?.citations ?? []).sources.length,
+);
+const isPhoneThread = $derived(hasMessages && !isDesktop());
+
+// Before the server names the conversation the address may still hold `?q=`, which a link would not clear.
+function leave(event?: MouseEvent) {
+	if (conversationId || !hasMessages || !onNew) return;
+	if (event?.metaKey || event?.ctrlKey || event?.shiftKey) return;
+	event?.preventDefault();
+	onNew();
+}
+
+async function retry() {
+	const failed = messages.at(-1);
+	const question = messages.at(-2);
+	if (isLoading || !failed?.note || question?.role !== "user") return;
+	if (failed.message) {
+		messages[messages.length - 2] = { ...question, failed: true };
+	} else {
+		messages = messages.slice(0, -2);
+		if (inputValue === question.message) inputValue = "";
+	}
+	await handleSend(question.message);
+	await tick();
+	stopEl?.focus();
+}
 
 function precedingUserQuestionFor(assistantIndex: number): string {
 	for (let i = assistantIndex - 1; i >= 0; i--) {
@@ -128,7 +172,8 @@ async function handlePromoteInsight(msg: Message, assistantIndex: number) {
 		});
 		promotedMessageIds = { ...promotedMessageIds, [msg.id]: true };
 	} catch {
-		promoteError = "Could not save insight to theme. Please try again.";
+		promoteError =
+			"Could not save the insight to the theme. Your answer is still here.";
 	} finally {
 		promotingMessageId = null;
 	}
@@ -212,6 +257,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 async function handleSubmit() {
 	const typed = inputValue.trim();
+	if (!typed) inputEl?.focus();
 	if (!typed || isLoading) return;
 	inputValue = "";
 	await handleSend(typed);
@@ -226,7 +272,6 @@ async function handleSend(messageText: string) {
 		id: `user-${Date.now()}`,
 		message: text,
 		role: "user",
-		timestamp: new Date().toLocaleTimeString(),
 	};
 
 	messages = [...messages, userMessage];
@@ -243,7 +288,6 @@ async function handleSend(messageText: string) {
 			id: `assistant-${Date.now()}`,
 			message: "",
 			role: "assistant",
-			timestamp: new Date().toLocaleTimeString(),
 		},
 	];
 	const currentAssistantMessageIndex = messages.length - 1;
@@ -266,12 +310,42 @@ async function handleSend(messageText: string) {
 		};
 	};
 
+	const endTurn = (patch: Partial<Message>) => {
+		patchAssistantMessage(() => patch);
+		isLoading = false;
+		progressStage = "";
+		statusText = "";
+		isProvisional = false;
+		currentAbortController = null;
+		stopTurn = null;
+		void scrollToBottom().catch((err) => console.error("Scroll error:", err));
+	};
+
 	// Kept out of the history as well, or the model would read the question twice.
 	const returnQuestion = () => {
 		const question = messages[questionIndex];
 		if (bufferedContent || !question) return;
 		messages[questionIndex] = { ...question, failed: true };
 		inputValue ||= text;
+	};
+
+	// Whatever had arrived stays on screen; only an empty turn hands the question back.
+	const breakOff = (error: unknown) => {
+		reveal?.stop();
+		console.error("Chat error:", error);
+		returnQuestion();
+		endTurn({
+			message: bufferedContent,
+			failed: true,
+			note: {
+				tone: "bad",
+				text: bufferedContent
+					? "Could not finish the answer."
+					: "Could not get an answer. Your question is still here.",
+				detail: error instanceof Error ? error.message : "Unknown error",
+				retry: true,
+			},
+		});
 	};
 
 	// One reveal per turn. It is the only writer of the streaming bubble's
@@ -327,57 +401,29 @@ async function handleSend(messageText: string) {
 				// assert the answer the moment the loading pulse clears.
 				reveal?.finish(result.answer || bufferedContent);
 				// Ensure final content is rendered
-				patchAssistantMessage((prev) => ({
+				endTurn({
 					message: result.answer || bufferedContent,
-					citations:
-						result.citations.length > 0
-							? convertCitations(result.citations)
-							: prev.citations,
+					...(result.citations.length > 0 && {
+						citations: convertCitations(result.citations),
+					}),
 					relatedCitations: convertCitations(result.relatedCitations),
-				}));
-				isLoading = false;
-				progressStage = "";
-				statusText = "";
-				isProvisional = false;
-				currentAbortController = null;
-				void scrollToBottom().catch((err) =>
-					console.error("Scroll error:", err),
-				);
+				});
 			},
 			// onFallback: insufficient context
 			(code) => {
 				reveal?.stop();
-				patchAssistantMessage(() => ({
-					message: formatAugurFallbackMessage(code),
+				endTurn({
+					message: "",
 					failed: true,
-				}));
-				isLoading = false;
-				progressStage = "";
-				statusText = "";
-				isProvisional = false;
-				currentAbortController = null;
-				void scrollToBottom().catch((err) =>
-					console.error("Scroll error:", err),
-				);
+					note: {
+						tone: "warn",
+						text: formatAugurFallbackMessage(code),
+						retry: true,
+					},
+				});
 			},
 			// onError: error occurred
-			(error) => {
-				reveal?.stop();
-				console.error("Chat error:", error);
-				returnQuestion();
-				patchAssistantMessage(() => ({
-					message: `Error: ${error.message}. Please try again.`,
-					failed: true,
-				}));
-				isLoading = false;
-				progressStage = "";
-				statusText = "";
-				isProvisional = false;
-				currentAbortController = null;
-				void scrollToBottom().catch((err) =>
-					console.error("Scroll error:", err),
-				);
-			},
+			breakOff,
 			// onProgress: stage updates
 			(stage) => {
 				progressStage = stage;
@@ -393,25 +439,28 @@ async function handleSend(messageText: string) {
 				}
 			},
 		);
+
+		// The server writes the answer out even when nobody is reading, so History gets it.
+		stopTurn = () => {
+			currentAbortController?.abort();
+			reveal?.stop();
+			returnQuestion();
+			endTurn({
+				message: bufferedContent,
+				failed: !bufferedContent,
+				note: {
+					tone: "warn",
+					text: "Stopped. Augur keeps writing; look in History for the answer.",
+				},
+			});
+			void tick().then(() => inputEl?.focus());
+		};
 	} catch (error) {
-		reveal?.stop();
-		console.error("Chat error:", error);
-		returnQuestion();
-		patchAssistantMessage(() => ({
-			message: `Error: ${error instanceof Error ? error.message : "Unknown error"}. Please try again.`,
-			failed: true,
-		}));
-		isLoading = false;
-		statusText = "";
-		isProvisional = false;
-		await scrollToBottom();
+		breakOff(error);
 	}
 }
 
 onMount(() => {
-	requestAnimationFrame(() => {
-		revealed = true;
-	});
 	void scrollToBottom().catch((err) => console.error("Scroll error:", err));
 });
 
@@ -460,386 +509,298 @@ $effect(() => {
 });
 </script>
 
-<div class="augur-shell" class:revealed class:is-empty={!hasMessages}>
-	<div class="augur-column">
-		{#if themeId}
-			<div class="theme-context-banner" data-testid="augur-theme-banner">
-				<span class="theme-context-label">
-					Theme: {themeTitle || "Linked Theme"}
-				</span>
-				<a
-					href={`/knowledge/themes/${encodeURIComponent(themeId)}`}
-					class="theme-context-link"
-				>
-					Back to theme
-				</a>
-			</div>
-		{/if}
-		{#if promoteError}
-			<p class="promote-error" role="alert" data-testid="augur-promote-error">
-				{promoteError}
-			</p>
-		{/if}
-		<div bind:this={threadContainer} class="augur-thread" onscroll={handleScroll}>
-			{#if !hasMessages}
-				<!-- Empty state: the invitation -->
-				<div class="augur-empty">
-					<img src={augurAvatar} alt="Augur" class="empty-avatar" />
-					<p class="empty-title">Ask Augur</p>
-					<div class="empty-rule"></div>
+<div class="augur-shell a-page" class:is-empty={!hasMessages}>
+	{#if isPhoneThread}
+		<div class="augur-back">
+			<BackHeader label="Ask Augur" href="/augur" onback={leave}>
+				{#snippet aside()}
+					{#if sourceCount > 0}
+						<span class="t-meta slate">
+							{formatCount(sourceCount)} {sourceCount === 1 ? "source" : "sources"}
+						</span>
+					{/if}
+				{/snippet}
+			</BackHeader>
+		</div>
+	{:else}
+		<ScreenHeader title="Ask Augur">
+			{#snippet action()}
+				<div class="augur-nav">
+					{#if hasMessages}
+						<Button variant="quiet" href="/augur" onclick={leave}>New question</Button>
+					{/if}
+					<Button variant="quiet" href="/augur/history">History</Button>
+				</div>
+			{/snippet}
+		</ScreenHeader>
+	{/if}
+
+	<div class="augur-body">
+		<div class="augur-column">
+			{#if themeId}
+				<div class="theme-context t-meta" data-testid="augur-theme-banner">
+					<span class="theme-context__name slate">
+						Theme: {themeTitle || "Linked Theme"}
+					</span>
+					<a href={`/knowledge/themes/${encodeURIComponent(themeId)}`}>Back to theme</a>
 				</div>
 			{/if}
+			{#if promoteError}
+				<Notice tone="bad" data-testid="augur-promote-error">{promoteError}</Notice>
+			{/if}
+			<div bind:this={threadContainer} class="augur-thread wide" onscroll={handleScroll}>
+				{#each messages as msg, idx (msg.id)}
+					{@const isLast = idx === messages.length - 1}
+					{@const isTurnStreaming = isLast && msg.role === "assistant" && isLoading}
+					<ThreadEntry
+						message={msg.message}
+						role={msg.role}
+						citations={msg.citations}
+						index={idx}
+						headingLevel={isPhoneThread && idx === 0 ? 1 : 2}
+						streaming={isTurnStreaming}
+						sourcesInRail={msg.id === latestAnswer?.id}
+						canPromoteToTheme={Boolean(
+							themeId &&
+								msg.role === "assistant" &&
+								!msg.failed &&
+								msg.message.trim(),
+						)}
+						isPromotedToTheme={Boolean(promotedMessageIds[msg.id])}
+						isPromotingToTheme={promotingMessageId === msg.id}
+						onPromoteToTheme={() => void handlePromoteInsight(msg, idx)}
+					/>
+					{#if msg.note}
+						<div class="turn-note">
+							<Notice tone={msg.note.tone} role="status">
+								{msg.note.text}
+								{#snippet action()}
+									{#if isLast && msg.note?.retry}
+										<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
+									{/if}
+								{/snippet}
+							</Notice>
+							{#if msg.note.detail}
+								<details class="t-meta slate">
+									<summary>Details</summary>
+									<p>{msg.note.detail}</p>
+								</details>
+							{/if}
+						</div>
+					{/if}
+					{#if isTurnStreaming && isProvisional && statusText}
+						<div class="stage-hint t-meta slate" role="status">{statusText}</div>
+					{/if}
+				{/each}
 
-			{#each messages as msg, idx (msg.id)}
-				{@const isTurnStreaming =
-					idx === messages.length - 1 && msg.role === "assistant" && isLoading}
-				<ThreadEntry
-					message={msg.message}
-					role={msg.role}
-					timestamp={msg.timestamp}
-					citations={msg.citations}
-					index={idx}
-					streaming={isTurnStreaming}
-					sourcesInRail={msg.id === latestAnswer?.id}
-					canPromoteToTheme={Boolean(
-						themeId &&
-							msg.role === "assistant" &&
-							!msg.failed &&
-							msg.message.trim(),
-					)}
-					isPromotedToTheme={Boolean(promotedMessageIds[msg.id])}
-					isPromotingToTheme={promotingMessageId === msg.id}
-					onPromoteToTheme={() => void handlePromoteInsight(msg, idx)}
-				/>
-				{#if idx === messages.length - 1 && msg.role === "assistant" && isLoading && isProvisional && statusText}
-					<div class="stage-hint" role="status">
-						{statusText}
+				{#if isLoading && messages[messages.length - 1]?.message === ""}
+					<div class="augur-loading">
+						<p class="a-wait" role="status">
+							<i></i>
+							<span class="loading-text">
+								{statusText || stageStatus(progressStage) || "Consulting the evidence…"}
+							</span>
+						</p>
 					</div>
 				{/if}
-			{/each}
+				{#if isLoading}
+					<Button variant="quiet" bind:element={stopEl} onclick={() => stopTurn?.()}>Stop</Button>
+				{/if}
+			</div>
 
-			{#if isLoading && messages[messages.length - 1]?.message === ""}
-				<div class="augur-loading" role="status">
-					<div class="loading-pulse"></div>
-					<span class="loading-text">{statusText || stageStatus(progressStage) || "Consulting the evidence…"}</span>
-				</div>
-			{/if}
+			<div class="augur-input-area">
+				<form
+					class={["ask", hasMessages && "is-follow"]}
+					onsubmit={(e) => {
+						e.preventDefault();
+						void handleSubmit();
+					}}
+				>
+					<label for="augur-input" class={hasMessages ? "sr-only" : "t-section"}>
+						{hasMessages ? "Ask a follow-up" : "Your question"}
+					</label>
+					<textarea
+						bind:this={inputEl}
+						id="augur-input"
+						class="a-input"
+						bind:value={inputValue}
+						onkeydown={handleKeydown}
+						placeholder={hasMessages ? "Ask a follow-up" : "What would you like to know?"}
+						disabled={isLoading}
+						rows={hasMessages ? 1 : 3}
+					></textarea>
+					<Button type="submit" disabled={isLoading}>Ask</Button>
+				</form>
+				<p class="hint t-meta slate">Enter sends. Shift and Enter adds a line.</p>
+			</div>
 		</div>
 
-		<div class="augur-input-area">
-			<div class="input-rule" aria-hidden="true"></div>
-			<form
-				class="input-row"
-				onsubmit={(e) => {
-					e.preventDefault();
-					void handleSubmit();
-				}}
-			>
-				<textarea
-					id="augur-input"
-					class="input-field"
-					bind:value={inputValue}
-					onkeydown={handleKeydown}
-					placeholder="What would you like to know?"
-					disabled={isLoading}
-					rows={1}
-				></textarea>
-				<button
-					type="submit"
-					class="input-submit"
-					disabled={isLoading || !inputValue.trim()}
-					aria-label="Submit question"
-				>
-					{#if isLoading}
-						<span class="submit-loading"></span>
-					{:else}
-						<span class="submit-word">Submit</span>
-						<span class="submit-arrow" aria-hidden="true">&#8594;</span>
-					{/if}
-				</button>
-			</form>
-			<p class="input-hint">Press Enter to submit, Shift+Enter for new line</p>
+		<div class="augur-rail-slot">
+			<CitationRail
+				citations={latestAnswer?.citations ?? []}
+				relatedCitations={latestAnswer?.relatedCitations ?? []}
+				answered={Boolean(latestAnswer?.message) && !latestAnswer?.failed && !isLoading}
+			/>
 		</div>
 	</div>
-
-	<aside class="augur-rail-slot">
-		<CitationRail
-			citations={latestAnswer?.citations ?? []}
-			relatedCitations={latestAnswer?.relatedCitations ?? []}
-			answered={Boolean(latestAnswer?.message) && !latestAnswer?.failed && !isLoading}
-		/>
-	</aside>
 </div>
 
 <style>
 	/* ===== Shell + column =====
-	   Written phone-first. The 768px query is the same `md` breakpoint
-	   `isDesktop()` answers for, so the layout and the code agree on where the
-	   desktop reading begins; the 1280px query is where the citation rail has
-	   room to sit beside the thread. Below it ThreadEntry's inline citation
-	   footer is the canonical citation surface. */
+	   Written phone-first: below 64rem the thread scrolls and the field stays under it. */
 	.augur-shell {
-		display: grid;
-		grid-template-columns: 1fr;
+		display: flex;
+		flex-direction: column;
 		height: 100%;
-		background: var(--surface-bg, #faf9f7);
+		background: var(--surface-bg);
 		overflow: hidden;
 		overscroll-behavior: none;
-		opacity: 0; transform: translateY(6px);
-		transition: opacity 0.4s ease, transform 0.4s ease;
 	}
-	.augur-shell.revealed { opacity: 1; transform: translateY(0); }
-	.augur-column {
-		display: flex; flex-direction: column;
-		width: 100%; height: 100%;
-		min-height: 0;
+	.augur-shell.a-page {
+		padding-bottom: 0;
+		padding-top: env(safe-area-inset-top, 0px);
 	}
-	.augur-rail-slot { display: none; }
-
-	.theme-context-banner {
+	.augur-back {
+		margin: 0 calc(-1 * var(--space-5));
+		padding: 0 var(--space-5) 0 var(--space-3);
+		border-bottom: var(--rule-head) solid var(--alt-charcoal);
+	}
+	.augur-back > :global(.a-back) {
+		border-bottom: 0;
+	}
+	.augur-nav {
 		display: flex;
+		gap: var(--space-5);
+	}
+	.augur-body,
+	.augur-column {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+		min-width: 0;
+	}
+	.augur-rail-slot {
+		display: none;
+	}
+
+	.theme-context {
+		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		justify-content: space-between;
-		gap: 0.75rem;
-		padding: 0.45rem 1rem;
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
-		background: var(--surface-2, #f5f4f1);
-		font-family: var(--font-mono, "IBM Plex Mono", monospace);
-		font-size: 0.72rem;
-		color: var(--alt-slate, #666);
-		flex-shrink: 0;
+		gap: var(--space-3);
+		min-height: var(--target-min);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
-	.theme-context-label {
+	.theme-context__name {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.theme-context-link {
+	.theme-context > a {
 		flex-shrink: 0;
-		color: var(--alt-primary, #2f4f4f);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-	}
-	.promote-error {
-		margin: 0.5rem 1rem 0;
-		padding: 0.4rem 0.65rem;
-		border-left: 3px solid var(--alt-error, #8c1d1d);
-		background: var(--surface-2, #f5f4f1);
-		font-size: 0.8rem;
-		color: var(--alt-error, #8c1d1d);
+		color: var(--alt-primary);
+		text-underline-offset: 4px;
 	}
 
 	/* ===== Thread ===== */
 	.augur-thread {
-		flex: 1; min-height: 0;
-		overflow-y: auto; overflow-x: hidden;
-		padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 1rem 1rem;
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		padding-bottom: var(--space-5);
 		overscroll-behavior-y: contain;
 		-webkit-overflow-scrolling: touch;
 		/* pinToBottom() owns the pin; Chrome's scroll anchoring fighting the
 		   explicit scrollTop writes makes the reveal judder. */
 		overflow-anchor: none;
 	}
-
-	/* ===== Empty state: the invitation ===== */
-	.augur-empty {
-		display: flex; flex-direction: column;
-		align-items: center; justify-content: center;
-		width: 100%; height: 100%; gap: 0.5rem;
-		text-align: center;
-		box-sizing: border-box;
+	.turn-note {
+		margin-top: var(--space-3);
 	}
-	.empty-avatar {
-		display: block;
-		width: 40px; height: 40px;
-		object-fit: cover;
-		border: 1px solid var(--alt-charcoal, #1a1a1a);
-		filter: saturate(0.85);
-		margin: 0 auto;
+	details > p {
+		overflow-wrap: anywhere;
 	}
-	.empty-title {
-		font-family: var(--font-display, "Playfair Display", serif);
-		font-size: 1.1rem; font-weight: 700;
-		letter-spacing: -0.01em;
-		color: var(--alt-charcoal, #1a1a1a);
-		margin: 0;
+	details > summary {
+		min-height: var(--target-min);
+		align-content: center;
 	}
-	.empty-rule {
-		width: 80px; height: 1px;
-		background: var(--surface-border, #c8c8c8);
-	}
-
-	/* ===== Loading ===== */
 	.augur-loading {
-		display: flex; align-items: center; gap: 0.6rem;
-		padding: 0.5rem 0;
-		color: var(--alt-ash, #999);
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.8rem;
+		padding-top: var(--space-5);
 	}
-	.loading-pulse {
-		width: 6px; height: 6px; border-radius: 50%;
-		background: var(--alt-ash, #999);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-	@keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
-	.loading-text { font-style: italic; }
-
 	.stage-hint {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.7rem; font-style: italic;
-		color: var(--alt-ash, #999);
-		padding: 0.15rem 0 0.5rem;
+		margin-top: var(--space-2);
 	}
 
-	/* ===== Input ===== */
+	/* ===== Question field ===== */
 	.augur-input-area {
 		flex-shrink: 0;
-		background: var(--surface-bg, #faf9f7);
-		padding: 0 1rem 0.75rem;
+		padding: var(--space-3) 0;
+		border-top: var(--rule-row) solid var(--surface-border);
 	}
-	.input-rule {
-		height: 1px; background: var(--surface-border, #c8c8c8);
-		margin-bottom: 0.5rem;
+	.ask {
+		display: grid;
+		gap: var(--space-2);
 	}
-	.input-row {
-		display: flex; gap: 0.5rem; align-items: flex-end;
+	.ask.is-follow {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: var(--space-3);
+		align-items: end;
 	}
-	.input-field {
-		flex: 1 1 auto;
-		min-width: 0;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		/* >= 16px, or iOS Safari zooms the whole page on focus. */
-		font-size: 1rem; line-height: 1.4;
-		padding: 0.5rem 0.6rem;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		border-radius: 0;
-		background: transparent;
-		color: var(--alt-charcoal, #1a1a1a);
+	.ask > textarea {
 		resize: none;
-		min-height: 44px; max-height: 100px;
-		transition: border-color 0.15s;
+		max-height: calc(2 * var(--space-16));
 	}
-	.input-field::placeholder {
-		color: var(--alt-ash, #999); font-style: italic;
+	.ask.is-follow > textarea {
+		field-sizing: content;
 	}
-	.input-field:focus {
-		outline: none; border-color: var(--alt-charcoal, #1a1a1a);
-	}
-	.input-field:disabled {
-		opacity: 0.5; cursor: not-allowed;
-	}
-	.input-submit {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 1.2rem; font-weight: 600;
-		width: 44px; height: 44px;
-		display: flex; align-items: center; justify-content: center;
-		border: 1.5px solid var(--alt-charcoal, #1a1a1a);
-		background: transparent;
-		color: var(--alt-charcoal, #1a1a1a);
-		cursor: pointer;
-		transition: background-color 0.2s, color 0.2s;
-		flex-shrink: 0;
-	}
-	.input-submit:active:not(:disabled) {
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-	}
-	.input-submit:disabled {
-		opacity: 0.4; cursor: not-allowed;
-	}
-	.submit-loading {
-		width: 6px; height: 6px; border-radius: 50%;
-		background: var(--alt-ash, #999);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-	/* The word is the desktop affordance, the arrow the phone one. Both are
-	   inside one button whose accessible name is its aria-label, so swapping
-	   them in CSS changes nothing a screen reader hears. */
-	.submit-word { display: none; }
-	.input-hint { display: none; }
-
-	/* ===== Desktop: a centred column, roomier type, the word "Submit" ===== */
-	@media (min-width: 48rem) {
-		.augur-shell {
-			min-height: calc(100dvh - 5rem);
-			height: auto;
-			overflow: visible;
-		}
-		.augur-column {
-			max-width: 720px; margin: 0 auto;
-			padding: 0 1rem;
-			height: calc(100dvh - 5rem);
-		}
-		.augur-thread { padding: 0.5rem 0; }
-		.empty-avatar { width: 48px; height: 48px; }
-		.empty-title { font-size: 1.3rem; }
-		.empty-rule { width: 120px; }
-
-		/* An empty desktop consultation is an invitation, not a waiting room:
-		   the avatar and the box sit together in the middle of the column
-		   rather than at opposite ends of it. */
-		.is-empty .augur-column { justify-content: center; }
-		.is-empty .augur-thread { flex: 0 0 auto; overflow: visible; }
-		.is-empty .augur-empty { height: auto; gap: 0.6rem; margin-bottom: 2rem; }
-		.is-empty .augur-input-area { width: 100%; max-width: 560px; margin: 0 auto; }
-
-		.augur-loading {
-			justify-content: center; padding: 2rem;
-			gap: 0.75rem; font-size: 0.85rem;
-		}
-		.loading-pulse { width: 8px; height: 8px; }
-		.stage-hint { font-size: 0.75rem; padding: 0.25rem 0 0.75rem; }
-
-		.augur-input-area { padding: 0 0 1rem; }
-		.input-rule { display: none; }
-		.input-field {
-			font-size: 0.95rem; line-height: 1.5;
-			padding: 0.6rem 0.75rem;
-			min-height: 60px; max-height: 120px;
-		}
-		.input-submit {
-			font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase;
-			width: auto; height: auto; min-height: 44px;
-			padding: 0.55rem 1.1rem;
-			white-space: nowrap;
-		}
-		.input-submit:hover:not(:disabled) {
-			background: var(--alt-charcoal, #1a1a1a);
-			color: var(--surface-bg, #faf9f7);
-		}
-		.submit-word { display: inline; }
-		.submit-arrow { display: none; }
-		.input-hint {
-			display: block;
-			font-family: var(--font-body, "Source Sans 3", sans-serif);
-			font-size: 0.7rem; font-style: italic;
-			color: var(--alt-ash, #999);
-			margin: 0.4rem 0 0;
-		}
+	.hint {
+		display: none;
+		margin-top: var(--space-2);
 	}
 
-	/* ===== Wide desktop: the citation rail earns its column ===== */
+	/* Before the first question the field leads the screen. */
+	.is-empty .augur-column {
+		overflow-y: auto;
+	}
+	.is-empty .augur-thread {
+		display: none;
+	}
+	.is-empty .augur-input-area {
+		border-top: 0;
+		padding-top: var(--space-5);
+	}
+
 	@media (width >= 64rem) {
 		.augur-shell {
-			grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr);
-			column-gap: var(--space-10);
+			/* What <main> leaves of the window. */
+			height: calc(100dvh - var(--space-2) - var(--space-10));
+			overflow: visible;
 		}
-		.augur-column {
-			margin: 0;
-			margin-left: auto;
+		.augur-body {
+			display: grid;
+			grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr);
+			grid-template-rows: minmax(0, 1fr);
+			column-gap: var(--space-16);
+		}
+		/* A short thread leaves the field right under it; a long one pins it to the foot. */
+		.augur-thread {
+			flex: 0 1 auto;
+		}
+		.augur-input-area {
+			border-top: 0;
+			padding-top: var(--space-5);
+		}
+		.hint {
+			display: block;
 		}
 		.augur-rail-slot {
 			display: block;
-			height: calc(100dvh - 5rem);
+			min-height: 0;
 			overflow-y: auto;
-			position: sticky;
-			top: 0;
 		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.augur-shell { transition: none; opacity: 1; transform: none; }
 	}
 </style>

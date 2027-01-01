@@ -19,6 +19,8 @@ type Props = {
 	streaming?: boolean;
 	/** On a desktop the rail beside the thread lists these, not the turn itself. */
 	sourcesInRail?: boolean;
+	/** 1 where no screen name stands above the question. */
+	headingLevel?: 1 | 2;
 	canPromoteToTheme?: boolean;
 	isPromotedToTheme?: boolean;
 	isPromotingToTheme?: boolean;
@@ -32,6 +34,7 @@ let {
 	index = 0,
 	streaming = false,
 	sourcesInRail = false,
+	headingLevel = 2,
 	canPromoteToTheme = false,
 	isPromotedToTheme = false,
 	isPromotingToTheme = false,
@@ -96,12 +99,13 @@ function citeLinks(node: HTMLElement) {
 				<ArticleScopeCard title={asked.articleTitle} articleId={asked.articleId} />
 			</div>
 		{/if}
-		<h2
+		<svelte:element
+			this={`h${headingLevel}`}
 			class={["entry-question", question.length > 120 ? "t-note" : "t-title"]}
 			lang={langOf(question)}
 		>
 			{question}
-		</h2>
+		</svelte:element>
 		{#if passage?.[1]}
 			<p class="entry-passage t-meta slate" lang={langOf(passage[1])}>{passage[1]}</p>
 		{/if}
