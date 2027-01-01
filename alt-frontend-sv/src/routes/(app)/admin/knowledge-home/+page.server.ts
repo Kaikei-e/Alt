@@ -16,7 +16,7 @@ export const load = async ({ locals }) => {
 				reprojectRuns: [],
 				systemMetrics: null,
 			},
-			error: "Failed to load admin data.",
+			error: "Could not load admin data.",
 		};
 	}
 
@@ -38,7 +38,7 @@ export const load = async ({ locals }) => {
 				reprojectRuns: [],
 				systemMetrics: null,
 			},
-			error: "Failed to load admin data.",
+			error: "Could not load admin data.",
 		};
 	}
 };

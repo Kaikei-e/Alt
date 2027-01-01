@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, tick } from "svelte";
 import { getClientCSRFToken } from "#lib/api/client/core.js";
 import AdminTabNavigation from "#lib/components/knowledge-home-admin/AdminTabNavigation.svelte";
 import AlertStatusPanel from "#lib/components/knowledge-home-admin/AlertStatusPanel.svelte";
@@ -9,8 +9,10 @@ import BackfillJobsTable from "#lib/components/knowledge-home-admin/BackfillJobs
 import DiffSummaryPanel from "#lib/components/knowledge-home-admin/DiffSummaryPanel.svelte";
 import ErrorBudgetBurnRatePanel from "#lib/components/knowledge-home-admin/ErrorBudgetBurnRatePanel.svelte";
 import FeatureFlagPanel from "#lib/components/knowledge-home-admin/FeatureFlagPanel.svelte";
+import GlanceFigures from "#lib/components/knowledge-home-admin/GlanceFigures.svelte";
 import InteractionFunnelPanel from "#lib/components/knowledge-home-admin/InteractionFunnelPanel.svelte";
 import ObservabilityPanel from "#lib/components/knowledge-home-admin/observability/ObservabilityPanel.svelte";
+import { headline } from "#lib/components/knowledge-home-admin/overview.js";
 import ProjectionStatusPanel from "#lib/components/knowledge-home-admin/ProjectionStatusPanel.svelte";
 import ProjectorPipelinePanel from "#lib/components/knowledge-home-admin/ProjectorPipelinePanel.svelte";
 import ReasonDistributionChart from "#lib/components/knowledge-home-admin/ReasonDistributionChart.svelte";
@@ -25,7 +27,6 @@ import SnapshotListPanel from "#lib/components/knowledge-home-admin/SnapshotList
 import SovereignMutationPanel from "#lib/components/knowledge-home-admin/SovereignMutationPanel.svelte";
 import StorageStatsPanel from "#lib/components/knowledge-home-admin/StorageStatsPanel.svelte";
 import StreamHealthPanel from "#lib/components/knowledge-home-admin/StreamHealthPanel.svelte";
-import SystemAtAGlancePanel from "#lib/components/knowledge-home-admin/SystemAtAGlancePanel.svelte";
 import type {
 	BackfillJobData,
 	ReprojectRunData,
@@ -36,6 +37,13 @@ import {
 	useKnowledgeHomeAdmin,
 } from "#lib/hooks/useKnowledgeHomeAdmin.svelte.js";
 import { useSovereignAdmin } from "#lib/hooks/useSovereignAdmin.svelte.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import BackHeader from "#lib/ui/BackHeader.svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount, formatTime } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { browser } from "$app/env";
 
 let {
@@ -62,7 +70,6 @@ let {
 } = $props();
 
 let activeTab = $state("overview");
-let revealed = $state(false);
 
 const fetchSnapshot = async () => {
 	const response = await fetch("/api/admin/knowledge-home", {
@@ -70,7 +77,7 @@ const fetchSnapshot = async () => {
 	});
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new Error(body?.error ?? "Failed to load admin data.");
+		throw new Error(body?.error ?? "Could not load admin data.");
 	}
 	return await response.json();
 };
@@ -88,7 +95,7 @@ const runAdminAction = async (action: KnowledgeHomeAdminActionRequest) => {
 	});
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new Error(body?.error ?? "Failed to run admin action.");
+		throw new Error(body?.error ?? "Could not run that action.");
 	}
 };
 
@@ -100,7 +107,7 @@ const fetchSovereignSnapshot = async () => {
 	});
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new Error(body?.error ?? "Failed to load sovereign data.");
+		throw new Error(body?.error ?? "Could not load storage data.");
 	}
 	return await response.json();
 };
@@ -121,7 +128,7 @@ const runSovereignAction = async (action: {
 	});
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new Error(body?.error ?? "Failed to run sovereign action.");
+		throw new Error(body?.error ?? "Could not run that storage action.");
 	}
 };
 
@@ -135,9 +142,6 @@ onMount(() => {
 	if (browser) {
 		admin.startPolling(10000);
 		sovereign.startPolling(30000);
-		requestAnimationFrame(() => {
-			revealed = true;
-		});
 	}
 });
 
@@ -145,86 +149,112 @@ onDestroy(() => {
 	admin.stopPolling();
 	sovereign.stopPolling();
 });
+
+// Neither is set until the server's answer, good or bad, has been taken in.
+const seeded = $derived(admin.lastUpdatedAt !== null || admin.error !== null);
+const checkedAt = $derived(formatTime(admin.lastUpdatedAt));
+const sentence = $derived(
+	headline({
+		sloStatus: admin.sloStatus,
+		serviceHealth: admin.systemMetrics?.serviceHealth ?? [],
+		staleSince: admin.stale ? checkedAt : null,
+	}),
+);
+const unread = $derived(
+	[
+		!admin.health && "the projection",
+		!admin.sloStatus && "the SLOs",
+		!admin.systemMetrics && "the system metrics",
+	].filter(Boolean),
+);
+
+let headlineElement = $state<HTMLElement>();
+
+async function retry() {
+	await admin.fetchData();
+	await tick();
+	// The button goes with the failure; leave the focus somewhere.
+	if (document.activeElement === document.body) headlineElement?.focus();
+}
 </script>
 
 <svelte:head>
-	<title>Knowledge Home Operations - Alt</title>
+	<title>Knowledge Home - Alt</title>
 </svelte:head>
 
-<div class="ops-page" class:revealed data-role="operations-page">
-	<!-- Page Header -->
-	<header class="ops-header">
-		<div class="ops-header-top">
-			<div class="ops-heading">
-				<h1 class="ops-title">Knowledge Home Operations</h1>
-				<p class="ops-subtitle">Projection health, backfill status, and rollout configuration</p>
-			</div>
-			<div class="ops-actions">
-				<button
-					class="ops-action-btn"
-					disabled={admin.acting || !admin.health}
-					onclick={() => void admin.triggerBackfill(admin.health?.activeVersion ?? 1)}
-				>
-					{admin.acting && admin.activeJobId === null ? "Triggering..." : "Trigger Backfill"}
-				</button>
-				<button
-					class="ops-action-btn"
-					disabled={admin.acting}
-					data-testid="emit-article-url-backfill-button"
-					title="Emit ArticleUrlBackfilled corrective events for articles whose Knowledge Home projection has an empty URL. Run a Full Reproject + Swap afterwards to land the URLs."
-					onclick={() => void admin.emitArticleUrlBackfill(0, false)}
-				>
-					{admin.acting ? "Emitting..." : "Emit URL Backfill"}
-				</button>
-				{#if admin.urlBackfillResult}
-					<span class="ops-status-text" data-testid="url-backfill-result-summary">
-						URL backfill: {admin.urlBackfillResult.eventsAppended} appended /
-						{admin.urlBackfillResult.articlesScanned} scanned
-						{admin.urlBackfillResult.skippedBlockedScheme > 0
-							? ` · ${admin.urlBackfillResult.skippedBlockedScheme} blocked-scheme`
-							: ""}
-						{admin.urlBackfillResult.moreRemaining ? " · more remaining" : ""}
-					</span>
-				{/if}
-				<span class="ops-status-text">
-					{admin.refreshing ? "Updating..." : "Up to date"}
-				</span>
-				<span class="ops-status-text">
-					Last updated: {admin.lastUpdatedLabel}
-				</span>
-			</div>
-		</div>
-		<div class="header-rule"></div>
-	</header>
+{#snippet menu()}
+	<div class="section-menu">
+		<AdminTabNavigation {activeTab} onTabChange={(tab) => (activeTab = tab)} />
+	</div>
+{/snippet}
+
+{#snippet updated()}
+	{#if checkedAt}
+		<span class="t-meta slate num" data-role="updated-at">
+			{admin.stale ? "Loaded" : "Updated"} {checkedAt}
+		</span>
+	{/if}
+{/snippet}
+
+<div class="a-page" data-role="operations-page">
+	{#if isDesktop()}
+		<ScreenHeader plain title="Knowledge Home" action={menu} />
+	{:else}
+		<BackHeader label="Menu" href="/menu" aside={updated} />
+	{/if}
+
+	{#if seeded}
+		<svelte:element
+			this={isDesktop() ? "h2" : "h1"}
+			bind:this={headlineElement}
+			class="headline t-title"
+			data-role="headline"
+			tabindex="-1"
+		>
+			{sentence}
+		</svelte:element>
+		{#if isDesktop()}{@render updated()}{/if}
+	{:else}
+		<StateBlock state="loading" label="Loading Knowledge Home" />
+	{/if}
 
 	{#if admin.error}
-		<div class="ops-error" data-role="error-banner">
-			{admin.error.message}
+		<Notice tone="bad" data-role="error-banner">
+			{admin.stale ? "Could not load admin data." : "Could not complete that action."}
+			{#if admin.stale && checkedAt}Showing what was loaded at {checkedAt}.{/if}
+			<details class="details">
+				<summary>Details</summary>
+				{admin.error.message}
+			</details>
+			{#snippet action()}
+				<Button variant="quiet" onclick={retry}>Retry</Button>
+			{/snippet}
+		</Notice>
+	{:else if seeded && unread.length}
+		<Notice tone="warn" data-role="partial-data">
+			Could not read {unread.join(", ")}.
+			{#snippet action()}
+				<Button variant="quiet" onclick={retry}>Retry</Button>
+			{/snippet}
+		</Notice>
+	{/if}
+
+	{#if !isDesktop()}
+		<div class="picker">
+			<span class="t-section" aria-hidden="true">Section</span>
+			{@render menu()}
 		</div>
 	{/if}
 
-	<div class="ops-tab-section">
-		<AdminTabNavigation
-			activeTab={activeTab}
-			onTabChange={(tab: string) => activeTab = tab}
-		/>
-	</div>
-
-	<div class="ops-content" style="--stagger: 0">
+	<div class="ops-content">
 		{#if activeTab === "overview"}
-			<div class="ops-section" style="--stagger: 1">
-				<SystemAtAGlancePanel
-					overallHealth={admin.sloStatus?.overallHealth ?? null}
-					lagSeconds={admin.systemMetrics?.projector?.lagSeconds ?? null}
-					healthyCount={admin.systemMetrics?.serviceHealth?.filter((s) => s.status === "healthy").length ?? 0}
-					totalServiceCount={admin.systemMetrics?.serviceHealth?.length ?? 0}
-					activeAlertCount={admin.sloStatus?.activeAlerts?.length ?? 0}
-				/>
-			</div>
-			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section" style="--stagger: 2">
-				<ProjectionStatusPanel health={admin.health} />
-				<FeatureFlagPanel flags={admin.flags} />
-				<div class="min-w-0 lg:col-span-2">
+			<GlanceFigures
+				sloStatus={admin.sloStatus}
+				serviceHealth={admin.systemMetrics?.serviceHealth ?? []}
+			/>
+			<div class="overview">
+				<div class="column">
+					<ProjectionStatusPanel health={admin.health} />
 					<BackfillJobsTable
 						jobs={admin.health?.backfillJobs ?? []}
 						disableActions={admin.acting}
@@ -232,19 +262,59 @@ onDestroy(() => {
 						onPause={(job: BackfillJobData) => admin.pauseBackfill(job.jobId)}
 						onResume={(job: BackfillJobData) => admin.resumeBackfill(job.jobId)}
 					/>
+					<div class="acts">
+						<Button
+							variant="secondary"
+							busy={admin.acting && admin.activeJobId === null}
+							busyLabel="Starting…"
+							aria-disabled={admin.acting || !admin.health || undefined}
+							onclick={() => {
+								if (admin.acting || !admin.health) return;
+								void admin.triggerBackfill(admin.health.activeVersion);
+							}}
+						>
+							Start backfill
+						</Button>
+						<Button
+							variant="secondary"
+							aria-disabled={admin.acting || undefined}
+							data-testid="emit-article-url-backfill-button"
+							onclick={() => {
+								if (admin.acting) return;
+								void admin.emitArticleUrlBackfill(0, false);
+							}}
+						>
+							Fix empty links
+						</Button>
+					</div>
+					{#if admin.urlBackfillResult}
+						<p class="t-ui num" role="status" data-testid="url-backfill-result-summary">
+							URL backfill: {formatCount(admin.urlBackfillResult.eventsAppended)} appended /
+							{formatCount(admin.urlBackfillResult.articlesScanned)} scanned
+							{admin.urlBackfillResult.skippedBlockedScheme > 0
+								? ` · ${formatCount(admin.urlBackfillResult.skippedBlockedScheme)} blocked-scheme`
+								: ""}
+							{admin.urlBackfillResult.moreRemaining ? " · more remaining" : ""}
+						</p>
+					{/if}
+					<p class="t-meta slate">
+						Fix empty links adds a correcting event to each article that has no address.
+						Run a full reproject and swap afterwards to land the addresses.
+					</p>
 				</div>
+				<FeatureFlagPanel flags={admin.flags} />
 			</div>
 		{:else if activeTab === "slo"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<SLOSummaryPanel sloStatus={admin.sloStatus} />
 			</div>
-			<div class="ops-section" style="--stagger: 2">
+			<div class="ops-section">
 				<ErrorBudgetBurnRatePanel slis={admin.sloStatus?.slis ?? []} />
 			</div>
-			<div class="ops-section" style="--stagger: 3">
+			<div class="ops-section">
 				<AlertStatusPanel alerts={admin.sloStatus?.activeAlerts ?? []} />
 			</div>
-			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section" style="--stagger: 4">
+			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section">
 				<InteractionFunnelPanel funnel={admin.systemMetrics?.tracking
 						? [
 						{ label: "Exposed", value: admin.systemMetrics.tracking.itemsExposed },
@@ -269,28 +339,28 @@ onDestroy(() => {
 				})()} />
 			</div>
 		{:else if activeTab === "system"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<ServiceHealthGrid services={admin.systemMetrics?.serviceHealth ?? []} />
 			</div>
-			<div class="ops-section" style="--stagger: 2">
+			<div class="ops-section">
 				<ProjectorPipelinePanel projector={admin.systemMetrics?.projector ?? null} />
 			</div>
-			<div class="ops-section" style="--stagger: 3">
+			<div class="ops-section">
 				<StreamHealthPanel stream={admin.systemMetrics?.stream ?? null} />
 			</div>
-			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section" style="--stagger: 4">
+			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section">
 				<RecallPipelinePanel recall={admin.systemMetrics?.recall ?? null} />
 				<SovereignMutationPanel sovereign={admin.systemMetrics?.sovereign ?? null} />
 			</div>
 		{:else if activeTab === "reproject"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<ReprojectActions
 					onStart={(mode: string, fromVersion: string, toVersion: string, rangeStart?: string, rangeEnd?: string) =>
 						void admin.startReproject(mode, fromVersion, toVersion, rangeStart, rangeEnd)}
 					inFlight={admin.acting}
 				/>
 			</div>
-			<div class="ops-section" style="--stagger: 2">
+			<div class="ops-section">
 				<ReprojectRunsTable
 					runs={admin.reprojectRuns}
 					disableActions={admin.acting}
@@ -299,14 +369,14 @@ onDestroy(() => {
 					onRollback={(run: ReprojectRunData) => admin.rollbackReproject(run.reprojectRunId)}
 				/>
 			</div>
-			<div class="ops-section" style="--stagger: 3">
+			<div class="ops-section">
 				<DiffSummaryPanel diff={admin.reprojectDiff} />
 			</div>
 		{:else if activeTab === "storage"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<StorageStatsPanel stats={sovereign.storageStats} />
 			</div>
-			<div class="ops-section" style="--stagger: 2">
+			<div class="ops-section">
 				<SnapshotListPanel
 					snapshots={sovereign.snapshots}
 					latestSnapshot={sovereign.latestSnapshot}
@@ -314,7 +384,7 @@ onDestroy(() => {
 					onCreateSnapshot={() => sovereign.createSnapshot()}
 				/>
 			</div>
-			<div class="ops-section" style="--stagger: 3">
+			<div class="ops-section">
 				<RetentionStatusPanel
 					retentionLogs={sovereign.retentionLogs}
 					eligiblePartitions={sovereign.eligiblePartitions}
@@ -322,21 +392,21 @@ onDestroy(() => {
 					onRunRetention={(dryRun) => sovereign.runRetention(dryRun)}
 				/>
 			</div>
-			<div class="ops-section" style="--stagger: 4">
+			<div class="ops-section">
 				<RetentionRunResultPanel result={sovereign.retentionResult} />
 			</div>
 		{:else if activeTab === "audit"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<AuditActions
 					onRunAudit={(name, version, size) => void admin.runAudit(name, version, size)}
 					inFlight={admin.acting}
 				/>
 			</div>
-			<div class="ops-section" style="--stagger: 2">
+			<div class="ops-section">
 				<AuditResultPanel audit={admin.auditResult} />
 			</div>
 		{:else if activeTab === "observability"}
-			<div class="ops-section" style="--stagger: 1">
+			<div class="ops-section">
 				<ObservabilityPanel />
 			</div>
 		{/if}
@@ -344,190 +414,67 @@ onDestroy(() => {
 </div>
 
 <style>
-	.ops-page {
+	.section-menu {
 		width: 100%;
-		max-width: 1400px;
-		box-sizing: border-box;
-		min-width: 0;
-		margin: 0 auto;
-		padding: 1.5rem 2rem;
-		opacity: 0;
-		transform: translateY(6px);
-		transition: opacity 0.4s ease, transform 0.4s ease;
 	}
-
-	.ops-page.revealed {
-		opacity: 1;
-		transform: translateY(0);
+	.picker {
+		display: grid;
+		gap: var(--space-2);
+		margin-top: var(--space-4);
 	}
-
-	.ops-header {
-		margin-bottom: 1.5rem;
-		min-width: 0;
-	}
-
-	.ops-header-top {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 0.75rem 1rem;
-		margin-bottom: 0.75rem;
-		min-width: 0;
-	}
-
-	.ops-heading {
-		min-width: 0;
-	}
-
-	.ops-title {
-		font-family: var(--font-display);
-		font-size: 1.5rem;
-		font-weight: 700;
-		line-height: 1.2;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
-	.ops-subtitle {
+	.headline {
+		margin-top: var(--space-5);
 		font-family: var(--font-body);
-		font-size: 0.8rem;
-		color: var(--alt-slate);
-		margin: 0.25rem 0 0;
-	}
-
-	.ops-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem 0.75rem;
-		min-width: 0;
-		max-width: 100%;
-	}
-
-	.ops-action-btn {
-		border: 1.5px solid var(--alt-charcoal);
-		background: transparent;
-		color: var(--alt-charcoal);
-		font-family: var(--font-body);
-		font-size: 0.7rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		padding: 0.4rem 0.75rem;
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.ops-action-btn:hover:not(:disabled) {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	.ops-action-btn:disabled {
-		opacity: 0.4;
-		cursor: not-allowed;
-	}
-
-	.ops-status-text {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-ash);
 		overflow-wrap: anywhere;
 	}
-
-	.header-rule {
-		height: 1px;
-		background: var(--surface-border);
+	.a-page :global(.a-notice) {
+		margin-top: var(--space-3);
 	}
-
-	.ops-error {
-		border-left: 3px solid var(--alt-terracotta);
-		background: var(--surface-bg);
-		padding: 0.5rem 1rem;
-		margin-bottom: 1rem;
-		font-family: var(--font-body);
-		font-size: 0.8rem;
-		color: var(--alt-terracotta);
-		overflow-wrap: anywhere;
+	.details {
+		font-weight: 400;
 	}
-
-	.ops-tab-section {
-		margin-bottom: 1.5rem;
-		min-width: 0;
-	}
-
 	.ops-content {
 		display: flex;
 		flex-direction: column;
-		gap: 1.5rem;
+		gap: var(--space-5);
+		margin-top: var(--space-5);
 		min-width: 0;
 	}
-
-	.ops-section {
+	.ops-section,
+	.column {
 		min-width: 0;
-		opacity: 0;
-		animation: section-in 0.3s ease forwards;
-		animation-delay: calc(var(--stagger, 0) * 60ms);
 	}
-
-	@keyframes section-in {
-		to {
-			opacity: 1;
-		}
+	.overview {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-5);
+		align-items: start;
+		min-width: 0;
 	}
-
-	@media (max-width: 48rem) {
-		.ops-page {
-			padding: calc(1rem + env(safe-area-inset-top, 0px))
-				max(1rem, env(safe-area-inset-right, 0px))
-				1.5rem
-				max(1rem, env(safe-area-inset-left, 0px));
-		}
-
-		.ops-header {
-			margin-bottom: 1rem;
-		}
-
-		.ops-header-top {
-			flex-direction: column;
-			align-items: stretch;
-			gap: 0.75rem;
-		}
-
-		.ops-title {
-			font-size: 1.3rem;
-		}
-
-		.ops-actions {
-			width: 100%;
-			justify-content: flex-start;
-		}
-
-		.ops-action-btn {
-			min-height: 2.5rem;
-			padding: 0.5rem 0.75rem;
-		}
-
-		.ops-tab-section {
-			margin-bottom: 1rem;
-		}
-
-		.ops-content {
-			gap: 1.25rem;
-		}
+	.column {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
 	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.ops-page {
-			opacity: 1;
-			transform: none;
-			transition: none;
+	.acts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
+	}
+	.acts > :global(*) {
+		flex: 1 1 auto;
+		white-space: nowrap;
+	}
+	@media (width >= 64rem) {
+		.section-menu {
+			width: 16rem;
 		}
-
-		.ops-section {
-			opacity: 1;
-			animation: none;
+		.overview {
+			grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+			gap: var(--space-7);
+		}
+		.acts > :global(*) {
+			flex: 0 0 auto;
 		}
 	}
 </style>

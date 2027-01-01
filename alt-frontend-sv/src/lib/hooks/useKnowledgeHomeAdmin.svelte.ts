@@ -338,10 +338,6 @@ export function useKnowledgeHomeAdmin(
 		get activeJobId() {
 			return activeJobId;
 		},
-		get lastUpdatedLabel() {
-			if (!lastUpdatedAt) return "never";
-			return lastUpdatedAt.toLocaleTimeString("ja-JP");
-		},
 		get lastUpdatedAt() {
 			return lastUpdatedAt;
 		},

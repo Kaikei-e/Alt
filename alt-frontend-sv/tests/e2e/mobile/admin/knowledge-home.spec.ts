@@ -53,40 +53,49 @@ const RICH_ADMIN_SNAPSHOT = {
 		enableStreamUpdates: true,
 		enableSupersedeUx: false,
 	},
+	// The server's shape: only freshness is measured, in seconds against 300.
 	sloStatus: {
 		overallHealth: "at_risk",
 		slis: [
 			{
 				name: "availability",
-				currentValue: 99.82,
+				currentValue: 100,
 				targetValue: 99.9,
-				unit: "%",
-				status: "burning",
-				errorBudgetConsumedPct: 68.4,
+				unit: "percent",
+				status: "meeting",
+				errorBudgetConsumedPct: 0,
 			},
 			{
 				name: "freshness",
-				currentValue: 18.5,
-				targetValue: 60.0,
-				unit: "s",
-				status: "meeting",
-				errorBudgetConsumedPct: 12.1,
+				currentValue: 372,
+				targetValue: 300,
+				unit: "seconds",
+				status: "burning",
+				errorBudgetConsumedPct: 100,
 			},
 			{
 				name: "action_durability",
-				currentValue: 99.99,
-				targetValue: 99.95,
-				unit: "%",
+				currentValue: 100,
+				targetValue: 99.99,
+				unit: "percent",
 				status: "meeting",
-				errorBudgetConsumedPct: 4.0,
+				errorBudgetConsumedPct: 0,
 			},
 			{
 				name: "stream_continuity",
-				currentValue: 96.4,
-				targetValue: 99.0,
-				unit: "%",
-				status: "breached",
-				errorBudgetConsumedPct: 92.5,
+				currentValue: 100,
+				targetValue: 99.5,
+				unit: "percent",
+				status: "meeting",
+				errorBudgetConsumedPct: 0,
+			},
+			{
+				name: "correctness_proxy",
+				currentValue: 100,
+				targetValue: 99,
+				unit: "percent",
+				status: "meeting",
+				errorBudgetConsumedPct: 0,
 			},
 		],
 		errorBudgetWindowDays: 30,
@@ -196,8 +205,8 @@ const RICH_ADMIN_SNAPSHOT = {
 				errorMessage: "",
 			},
 			{
-				serviceName: "rask-log-aggregator",
-				endpoint: "http://rask-log-aggregator:9600/health",
+				serviceName: "meilisearch",
+				endpoint: "http://meilisearch:7700/health",
 				status: "unhealthy",
 				latencyMs: 5002,
 				checkedAt: "2026-11-27T12:34:50Z",
@@ -336,10 +345,7 @@ async function assertNoHorizontalOverflow(page: Page, context: string) {
 		}
 
 		const selectors = [
-			".ops-header",
-			".ops-header-top",
-			".ops-actions",
-			".ops-tab-section",
+			'[data-role="headline"]',
 			'[data-role="admin-tab-nav"]',
 			".ops-section",
 			'[data-role="metric-card"]',
@@ -418,14 +424,16 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 	}) => {
 		await page.goto("./admin/knowledge-home");
 
-		await expect(
-			page.getByRole("heading", { name: "Knowledge Home Operations" }),
-		).toBeVisible({ timeout: 10000 });
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+			"The projection is 6 min behind, 1 service is not answering, 1 alert is firing",
+			{ timeout: 10000 },
+		);
+		const section = page.getByRole("combobox", { name: "Section" });
 		await expect(
 			page.getByRole("navigation", { name: "Main navigation" }),
 		).toBeVisible();
 
-		// Overview tab — including after long Emit URL Backfill result appears in header
+		// Overview, including the long URL backfill result
 		await expect(
 			page.getByText("job-running-001").or(page.getByText("75000/150000")),
 		).toBeVisible();
@@ -439,19 +447,19 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		);
 
 		// SLO tab
-		await page.getByRole("button", { name: "SLO" }).click();
+		await section.selectOption("slo");
 		await expect(
 			page.getByText("KnowledgeHomeStreamDisconnectSpike"),
 		).toBeVisible();
 		await assertNoHorizontalOverflow(page, "SLO tab");
 
 		// System tab
-		await page.getByRole("button", { name: "System" }).click();
-		await expect(page.getByText("rask-log-aggregator")).toBeVisible();
+		await section.selectOption("system");
+		await expect(page.getByText("meilisearch")).toBeVisible();
 		await assertNoHorizontalOverflow(page, "System tab");
 
 		// Reproject tab (including Time Range inputs + Compare diff summary)
-		await page.getByRole("button", { name: "Reproject" }).click();
+		await section.selectOption("reproject");
 		await expect(
 			page.getByRole("heading", { name: "Start New Reproject" }),
 		).toBeVisible();
@@ -475,7 +483,7 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		}
 
 		// Storage tab (including dry-run retention result + snapshot confirmation dialog)
-		await page.getByRole("button", { name: "Storage" }).click();
+		await section.selectOption("storage");
 		await expect(page.getByTestId("storage-stats-panel")).toBeVisible();
 		await expect(page.getByTestId("retention-status-panel")).toBeVisible();
 		await page.getByRole("button", { name: "Run Retention (Dry Run)" }).click();
@@ -494,14 +502,14 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		await expect(dialog).not.toBeVisible();
 
 		// Audit tab (including audit results)
-		await page.getByRole("button", { name: "Audit" }).click();
+		await section.selectOption("audit");
 		await expect(page.getByTestId("audit-actions-panel")).toBeVisible();
 		await page.getByRole("button", { name: "Run Audit" }).click();
 		await expect(page.getByTestId("audit-result-panel")).toBeVisible();
 		await assertNoHorizontalOverflow(page, "Audit tab");
 
 		// Observability tab
-		await page.getByRole("button", { name: "Observability" }).click();
+		await section.selectOption("observability");
 		await expect(page.getByLabel("Admin observability")).toBeVisible();
 		await expect(page.getByText("recap-subworker")).toBeVisible({
 			timeout: 10000,

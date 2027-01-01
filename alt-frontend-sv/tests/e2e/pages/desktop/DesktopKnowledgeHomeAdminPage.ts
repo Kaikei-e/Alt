@@ -8,12 +8,8 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	// Page header
 	readonly pageTitle: Locator;
 
-	// Tab navigation
-	readonly tabOverview: Locator;
-	readonly tabSlo: Locator;
-	readonly tabReproject: Locator;
-	readonly tabStorage: Locator;
-	readonly tabAudit: Locator;
+	// Section menu
+	readonly sectionSelect: Locator;
 
 	// Storage tab elements
 	readonly storageStatsPanel: Locator;
@@ -41,15 +37,11 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		super(page);
 
 		this.pageTitle = page.getByRole("heading", {
-			name: "Knowledge Home Operations",
+			level: 1,
+			name: "Knowledge Home",
 		});
 
-		// Tabs
-		this.tabOverview = page.getByRole("button", { name: "Overview" });
-		this.tabSlo = page.getByRole("button", { name: "SLO" });
-		this.tabReproject = page.getByRole("button", { name: "Reproject" });
-		this.tabStorage = page.getByRole("button", { name: "Storage" });
-		this.tabAudit = page.getByRole("button", { name: "Audit" });
+		this.sectionSelect = page.getByRole("combobox", { name: "Section" });
 
 		// Storage tab
 		this.storageStatsPanel = page.getByTestId("storage-stats-panel");
@@ -89,11 +81,11 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	}
 
 	async switchToStorageTab(): Promise<void> {
-		await this.tabStorage.click();
+		await this.sectionSelect.selectOption("storage");
 	}
 
 	async switchToAuditTab(): Promise<void> {
-		await this.tabAudit.click();
+		await this.sectionSelect.selectOption("audit");
 	}
 
 	async waitForAdminLoaded(): Promise<void> {

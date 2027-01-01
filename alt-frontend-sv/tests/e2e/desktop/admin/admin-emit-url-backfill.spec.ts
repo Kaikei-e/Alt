@@ -73,13 +73,13 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		// Counter shape pins ADR-869 wire response: appended / scanned /
 		// blocked-scheme reach the operator.
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"12252 appended",
+			"12,252 appended",
 		);
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"27198 scanned",
+			"27,198 scanned",
 		);
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"14946 blocked-scheme",
+			"14,946 blocked-scheme",
 		);
 		// `moreRemaining` is false → no trailing "more remaining" suffix.
 		await expect(adminPage.urlBackfillResultSummary).not.toContainText(

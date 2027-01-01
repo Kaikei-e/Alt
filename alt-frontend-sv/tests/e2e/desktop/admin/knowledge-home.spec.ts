@@ -36,8 +36,7 @@ test.describe("Knowledge Home Admin - Storage Tab", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		// Storage tab should be visible in navigation
-		await expect(adminPage.tabStorage).toBeVisible();
+		await expect(adminPage.sectionSelect).toBeVisible();
 		await adminPage.switchToStorageTab();
 
 		// Storage stats panel should show table data (wait for sovereign data via client-side polling)
@@ -152,7 +151,7 @@ test.describe("Knowledge Home Admin - Audit Tab", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await expect(adminPage.tabAudit).toBeVisible();
+		await expect(adminPage.sectionSelect).toBeVisible();
 		await adminPage.switchToAuditTab();
 
 		await expect(adminPage.auditActionsPanel).toBeVisible();
@@ -190,8 +189,8 @@ test.describe("Knowledge Home Admin - Audit Tab", () => {
 	});
 });
 
-test.describe("Knowledge Home Admin - Tab Navigation", () => {
-	test("all 5 tabs are present", async ({ page }) => {
+test.describe("Knowledge Home Admin - Section menu", () => {
+	test("offers all seven sections", async ({ page }) => {
 		const adminPage = new DesktopKnowledgeHomeAdminPage(page);
 
 		await page.route(SOVEREIGN_API, (route) =>
@@ -204,10 +203,14 @@ test.describe("Knowledge Home Admin - Tab Navigation", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await expect(adminPage.tabOverview).toBeVisible();
-		await expect(adminPage.tabSlo).toBeVisible();
-		await expect(adminPage.tabReproject).toBeVisible();
-		await expect(adminPage.tabStorage).toBeVisible();
-		await expect(adminPage.tabAudit).toBeVisible();
+		await expect(adminPage.sectionSelect.getByRole("option")).toHaveText([
+			"Overview, 1 of 7",
+			"SLO, 2 of 7",
+			"System, 3 of 7",
+			"Reproject, 4 of 7",
+			"Storage, 5 of 7",
+			"Audit, 6 of 7",
+			"Observability, 7 of 7",
+		]);
 	});
 });
