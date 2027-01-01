@@ -5,7 +5,6 @@ lib/components/ui/card/card-footer.svelte
 lib/components/ui/card/card-title.svelte
 lib/components/ui/card/card.svelte
 routes/(app)/acolyte/new/+page.svelte
-routes/(app)/settings/notifications/+page.svelte
 routes/auth/login/+page.svelte
 routes/error/+page.svelte
 routes/login/+page.svelte
