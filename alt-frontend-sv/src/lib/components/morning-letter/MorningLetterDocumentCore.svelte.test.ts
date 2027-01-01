@@ -138,7 +138,7 @@ describe("MorningLetterDocumentCore sources", () => {
 						{
 							key: "top3",
 							title: "Harbour reopens",
-							narrative: "Calm [3, 4].",
+							narrative: "Calm [3].",
 							bullets: ["Ships return [2]."],
 						},
 					],

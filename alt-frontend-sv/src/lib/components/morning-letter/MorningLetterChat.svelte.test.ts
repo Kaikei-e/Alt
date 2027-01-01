@@ -174,4 +174,20 @@ describe("MorningLetterChat", () => {
 		expect(window.scrollY).toBe(0);
 		room.remove();
 	});
+
+	it("stays put when a long answer is finished", async () => {
+		await page.viewport(393, 600);
+		await render(MorningLetterChat);
+		await box().fill(QUESTION);
+		await ask().click();
+		const done = streamMorningLetterChat.mock.calls[0]?.[4] as Done;
+		window.scrollTo(0, 0);
+
+		done({ answer: "Compilers got faster. ".repeat(80), citations: [] });
+		await expect.element(ask()).not.toHaveAttribute("aria-busy");
+		await new Promise(requestAnimationFrame);
+
+		expect(document.documentElement.scrollHeight).toBeGreaterThan(600);
+		expect(window.scrollY).toBe(0);
+	});
 });
