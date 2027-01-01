@@ -5,10 +5,7 @@ lib/components/mobile/search/SearchFeedsClient.svelte
 lib/components/mobile/search/SearchResultItem.svelte
 lib/components/mobile/search/SearchResults.svelte
 lib/components/mobile/search/SearchWindow.svelte
-lib/components/search/ArticleSearchSection.svelte
-lib/components/search/RecapSearchSection.svelte
 lib/components/search/SearchSectionSkeleton.svelte
-lib/components/search/TagSearchSection.svelte
 routes/(app)/articles/by-tag/+page.svelte
 routes/(app)/feeds/search/+page.svelte
 routes/(app)/search/+page.svelte
