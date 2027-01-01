@@ -8,6 +8,16 @@ import { html } from "./test-snippet";
 const children = html("<span>Save takeaway</span>");
 
 describe("Button", () => {
+	it("centers a short label over a longer busy one", async () => {
+		await render(Button, {
+			props: { children: html("<b>Go</b>"), busyLabel: "Going there now…" },
+		});
+		const box = page.getByRole("button").element().getBoundingClientRect();
+		const word = page.getByText("Go", { exact: true }).element();
+		const { left, right } = word.getBoundingClientRect();
+		expect(Math.abs(left + right - box.left - box.right)).toBeLessThan(2);
+	});
+
 	it("is a button that does not submit, unless told to", async () => {
 		const onclick = vi.fn();
 		await render(Button, { props: { children, onclick } });

@@ -51,7 +51,7 @@ test.describe("desktop sidebar navigation", () => {
 		// The active link is styled with colour and weight alone, which is not
 		// perceivable to a screen reader; aria-current is the announceable part
 		// and the only non-CSS handle a test has on "where am I".
-		await expect(sidebar.getLink("Unread Feeds")).toHaveAttribute(
+		await expect(sidebar.getLink("Library")).toHaveAttribute(
 			"aria-current",
 			"page",
 		);
@@ -76,39 +76,26 @@ test.describe("desktop sidebar navigation", () => {
 	test("navigates to a nested section link", async ({ page, sidebar }) => {
 		await page.goto("./feeds");
 
-		// "Read History" lives under the collapsible Feeds group, which is open on
-		// /feeds because one of its children is the current page.
-		await sidebar.navigateTo("Read History");
+		// Viewed is listed under Library because the reader is on Library.
+		await sidebar.navigateTo("Viewed");
 
 		await expect(page).toHaveURL(/\/feeds\/viewed$/);
-		await expect(sidebar.getLink("Read History")).toHaveAttribute(
+		await expect(sidebar.getLink("Viewed")).toHaveAttribute(
 			"aria-current",
 			"page",
 		);
 	});
 
-	test("expands a collapsed section to reveal its links", async ({
+	test("lists the screens under a destination while the reader is there", async ({
 		page,
 		sidebar,
 	}) => {
 		await page.goto("./feeds");
 
-		const jobStatus = sidebar.getLink("Job Status");
-		await expect(jobStatus).toBeHidden();
-
-		await sidebar.toggleSection("Recap");
-
-		await expect(jobStatus).toBeVisible();
-	});
-
-	test("collapses an expanded section again", async ({ page, sidebar }) => {
-		await page.goto("./feeds");
-
-		await sidebar.toggleSection("Recap");
+		await expect(sidebar.getLink("Job Status")).toHaveCount(0);
+		await sidebar.navigateTo("Statistics");
 		await expect(sidebar.getLink("Job Status")).toBeVisible();
-
-		await sidebar.toggleSection("Recap");
-		await expect(sidebar.getLink("Job Status")).toBeHidden();
+		await expect(sidebar.getLink("Viewed")).toHaveCount(0);
 	});
 
 	test("keeps the sidebar usable after navigating", async ({

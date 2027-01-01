@@ -144,25 +144,38 @@ export function observeEndSentinel(
 		return () => {};
 	}
 	let disconnected = false;
-	const observer = new ObserverCtor(
-		(entries) => {
-			if (entries.some((entry) => entry.isIntersecting)) {
-				onReachedEnd();
-				if (!disconnected) {
-					disconnected = true;
-					observer.disconnect();
-				}
-			}
-		},
-		{ root },
-	);
-	observer.observe(sentinel);
-	return () => {
+	const scroller: EventTarget | null =
+		root ?? (typeof window !== "undefined" ? window : null);
+	const stop = () => {
 		if (!disconnected) {
 			disconnected = true;
 			observer.disconnect();
+			scroller?.removeEventListener?.("scroll", onScroll, true);
 		}
 	};
+	const reach = () => {
+		if (disconnected) return;
+		onReachedEnd();
+		stop();
+	};
+	const observer = new ObserverCtor(
+		(entries) => {
+			if (entries.some((entry) => entry.isIntersecting)) reach();
+		},
+		{ root },
+	);
+	// A jump from above to below the end never intersects, so the observer stays silent.
+	function onScroll() {
+		if (!sentinel.getClientRects?.().length) return;
+		const top = root?.getBoundingClientRect().top ?? 0;
+		if (sentinel.getBoundingClientRect().bottom <= top) reach();
+	}
+	observer.observe(sentinel);
+	scroller?.addEventListener?.("scroll", onScroll, {
+		capture: true,
+		passive: true,
+	});
+	return stop;
 }
 
 export function createReadingInstrumentation(
@@ -405,6 +418,7 @@ interface ReadingSessionAttachmentConfig {
 	observerCtor?: typeof IntersectionObserver;
 	now?: () => number;
 	onReadArticleIds?: (articleIds: string[]) => void;
+	onReachedEnd?: () => void;
 }
 
 function attachReadingSession(
@@ -459,6 +473,7 @@ function attachReadingSession(
 			config.observerRoot,
 			() => {
 				session.markReachedEnd();
+				config.onReachedEnd?.();
 			},
 			config.observerCtor,
 		);
@@ -518,6 +533,7 @@ export interface ElementReadingSessionAttachment {
 	observerCtor?: typeof IntersectionObserver;
 	now?: () => number;
 	onReadArticleIds?: (articleIds: string[]) => void;
+	onReachedEnd?: () => void;
 }
 
 export function attachElementReadingSession(
@@ -543,6 +559,7 @@ export function attachElementReadingSession(
 		observerCtor: params.observerCtor,
 		now: params.now,
 		onReadArticleIds: params.onReadArticleIds,
+		onReachedEnd: params.onReachedEnd,
 	});
 }
 
@@ -557,6 +574,7 @@ export interface WindowReadingSessionAttachment {
 	observerCtor?: typeof IntersectionObserver;
 	now?: () => number;
 	onReadArticleIds?: (articleIds: string[]) => void;
+	onReachedEnd?: () => void;
 }
 
 export function attachWindowReadingSession(
@@ -593,5 +611,6 @@ export function attachWindowReadingSession(
 		observerCtor: params.observerCtor,
 		now: params.now,
 		onReadArticleIds: params.onReadArticleIds,
+		onReachedEnd: params.onReachedEnd,
 	});
 }

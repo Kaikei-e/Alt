@@ -82,7 +82,7 @@ test.describe("Desktop Feeds", () => {
 		await expect(feedsPage.markAsReadButton).toBeVisible();
 		await expect(
 			page.getByRole("button", {
-				name: /fetch article|re-fetch article|fetching article/i,
+				name: /fetch article|fetch again|fetching/i,
 			}),
 		).toBeVisible();
 	});
@@ -191,9 +191,9 @@ test.describe("Desktop Feeds", () => {
 		// Open modal - article should be auto-fetched (mock is set in beforeEach)
 		await feedsPage.selectFeed("AI Trends");
 
-		// Wait for button state to change to "Re-fetch Article" (= content loaded) without clicking
+		// "Fetch again" appears once the content has loaded, without a click
 		await expect(
-			feedsPage.page.getByRole("button", { name: /re-fetch article/i }),
+			feedsPage.page.getByRole("button", { name: "Fetch again" }),
 		).toBeVisible({ timeout: 10000 });
 	});
 

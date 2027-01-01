@@ -40,7 +40,9 @@ describe("ResponsiveLayout", () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(ResponsiveLayout, { props: { children: body } });
 
-		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("navigation", { name: "Primary" }))
+			.toBeInTheDocument();
 	});
 
 	it("swaps to the desktop layout when the tablet is rotated into landscape", async () => {
@@ -53,13 +55,17 @@ describe("ResponsiveLayout", () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await settle();
 
-		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("navigation", { name: "Primary" }))
+			.toBeInTheDocument();
 	});
 
 	it("swaps back to the mobile layout when the tablet is rotated upright again", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(ResponsiveLayout, { props: { children: body } });
-		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("navigation", { name: "Primary" }))
+			.toBeInTheDocument();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await settle();

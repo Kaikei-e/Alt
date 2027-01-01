@@ -1,15 +1,17 @@
 <script lang="ts">
-import { ArrowLeft, Check, ChevronLeft, ChevronRight } from "@lucide/svelte";
+import ChevronLeft from "@lucide/svelte/icons/chevron-left";
 import { onDestroy } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
-import { Button } from "#lib/components/ui/button/index.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import Button from "#lib/ui/Button.svelte";
+import { formatMinutes, formatTimeLeft } from "#lib/ui/format.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import ArticleConnections from "./ArticleConnections.svelte";
-import ArticleEditorialRail from "./ArticleEditorialRail.svelte";
 import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleReaderBody from "./ArticleReaderBody.svelte";
 import { createArticleReader } from "./createArticleReader.svelte.js";
+import { requestHeadingFocus } from "./heading-focus.js";
 import {
 	closeReaderOverlay,
 	getReaderOverlaySession,
@@ -39,6 +41,16 @@ let scrollEl = $state<HTMLDivElement | null>(null);
 let lastScrollUrl: string | null = null;
 const railQuery = new MediaQuery("(min-width: 64rem)", false);
 const hasRail = $derived(railQuery.current);
+
+const PLACES: Partial<Record<ReadingSurface, string>> = {
+	[ReadingSurface.GALLERY]: "Gallery",
+	[ReadingSurface.SWIPE]: "Swipe",
+	[ReadingSurface.TODAY_QUEUE]: "Today",
+	[ReadingSurface.TODAY_REVISIT]: "Today",
+	[ReadingSurface.TAKEAWAY_INDEX]: "Takeaways",
+	[ReadingSurface.THEME_PAGE]: "Themes",
+};
+const place = $derived(PLACES[overlayState.surface]);
 
 const reader = createArticleReader({
 	getArticleId: () => overlayState.article.articleId,
@@ -90,19 +102,54 @@ onDestroy(() => {
 	}
 });
 
+function step(to: number) {
+	// At either end the button pressed is disabled, so the new title takes the focus.
+	if (to === 0 || to === items.length - 1) requestHeadingFocus();
+	navigateReaderOverlay(to);
+}
+
 function handlePrevious() {
-	if (hasPrevious) {
-		navigateReaderOverlay(overlayState.currentIndex - 1);
-	}
+	if (hasPrevious) step(overlayState.currentIndex - 1);
 }
 
 function handleNext() {
-	if (hasNext) {
-		navigateReaderOverlay(overlayState.currentIndex + 1);
-	}
+	if (hasNext) step(overlayState.currentIndex + 1);
 }
 
+const nextArticle = $derived.by(() => {
+	const item = hasNext ? items[overlayState.currentIndex + 1] : undefined;
+	if (!item) return null;
+	const queued = readTodayQueue.items.find(
+		(q) => q.articleId === item.articleId || q.url === item.url,
+	);
+	return {
+		heading: queued ? "Next in Read today" : "Next article",
+		title: item.title ?? item.url,
+		meta: [URL.parse(item.url)?.host, formatTimeLeft(queued?.expiresAt)]
+			.filter(Boolean)
+			.join(" · "),
+		onread: () => {
+			requestHeadingFocus();
+			handleNext();
+		},
+	};
+});
+
+const markAsRead = $derived(
+	session?.onMarkAsRead ? () => void handleMarkAsRead() : undefined,
+);
+
+const position = $derived(
+	[
+		items.length > 1 && overlayState.currentIndex >= 0
+			? `${overlayState.currentIndex + 1} of ${items.length}`
+			: "",
+		reader.readingTimeMinutes ? formatMinutes(reader.readingTimeMinutes) : "",
+	].filter(Boolean),
+);
+
 function handleKeydown(event: KeyboardEvent) {
+	if (event.defaultPrevented) return;
 	const target = event.target as HTMLElement | null;
 	if (
 		target &&
@@ -142,66 +189,53 @@ async function handleMarkAsRead() {
 	aria-label={reader.mastheadTitle}
 	data-testid="reader-overlay"
 >
-	<header class="overlay-bar" aria-label="Article actions">
-		<Button
-			variant="ghost"
-			size="icon"
-			aria-label="Close reader"
+	<header class="a-back overlay-bar">
+		<button
+			type="button"
+			class="a-back__to"
+			aria-label={place ? `Back to ${place}` : undefined}
 			data-testid="reader-overlay-close"
 			onclick={closeReaderOverlay}
-			class="reader-action-btn reader-action-btn--back"
 		>
-			<ArrowLeft class="h-4 w-4" />
-			<span class="reader-action-label">Back</span>
-		</Button>
+			<ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />{place ?? "Back"}
+		</button>
 
-		{#if items.length > 1}
-			<div class="nav-cluster">
+		<div class="place">
+			{#if items.length > 1}
 				<Button
-					variant="outline"
-					size="icon"
+					variant="quiet"
 					aria-label="Previous article"
 					data-testid="reader-prev-button"
 					onclick={handlePrevious}
 					disabled={!hasPrevious}
-					class="reader-action-btn"
 				>
-					<ChevronLeft class="h-4 w-4" />
-					<span class="reader-action-label">Prev</span>
+					Previous
 				</Button>
+			{/if}
+			{#if position.length > 0}
+				<span class="t-meta slate count">
+					{position[0]}{#if position[1]}<span class:minutes={items.length > 1}>{` · ${position[1]}`}</span>{/if}
+				</span>
+			{/if}
+			{#if items.length > 1}
 				<Button
-					variant="outline"
-					size="icon"
+					variant="quiet"
 					aria-label="Next article"
 					data-testid="reader-next-button"
 					onclick={handleNext}
 					disabled={!hasNext}
-					class="reader-action-btn"
 				>
-					<ChevronRight class="h-4 w-4" />
-					<span class="reader-action-label">Next</span>
+					Next
 				</Button>
-			</div>
-		{/if}
-
-		{#if session?.onMarkAsRead}
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label="Mark as Read"
-				data-testid="reader-mark-read-button"
-				onclick={() => void handleMarkAsRead()}
-				disabled={session.isMarkingAsRead?.() ?? false}
-				class="reader-action-btn"
-			>
-				<Check class="h-4 w-4" />
-				<span class="reader-action-label">Mark as Read</span>
-			</Button>
-		{/if}
-
-		{#if !hasRail}
-			<ArticleReaderActions {reader} />
-		{/if}
+			{/if}
+			<ArticleReaderActions
+				{reader}
+				part="bar"
+				{hasRail}
+				onMarkAsRead={markAsRead}
+				isMarkingAsRead={session?.isMarkingAsRead?.() ?? false}
+			/>
+		</div>
 	</header>
 
 	<div
@@ -209,27 +243,21 @@ async function handleMarkAsRead() {
 		bind:this={scrollEl}
 		data-testid="reader-overlay-body"
 	>
-		<div class="overlay-layout">
-			<article class="overlay-article">
-				<ArticleReaderBody
-					{reader}
-					showInlineSummary={!hasRail}
-					fallbackDescription={overlayState.article.fallbackDescription}
-				>
-					{#snippet connections({ articleId })}
-						<ArticleConnections {articleId} />
-					{/snippet}
-				</ArticleReaderBody>
-			</article>
-
-			{#if hasRail}
-				<ArticleEditorialRail
-					{reader}
-					excerpt={overlayState.article.excerpt ??
-						overlayState.article.fallbackDescription}
-				/>
-			{/if}
-		</div>
+		<ArticleReaderBody
+			{reader}
+			{hasRail}
+			publishedAt={overlayState.article.publishedAt}
+			excerpt={overlayState.article.excerpt ??
+				overlayState.article.fallbackDescription}
+			fallbackDescription={overlayState.article.fallbackDescription}
+			next={nextArticle}
+			onMarkAsRead={markAsRead}
+			isMarkingAsRead={session?.isMarkingAsRead?.() ?? false}
+		>
+			{#snippet connections({ articleId })}
+				<ArticleConnections {articleId} />
+			{/snippet}
+		</ArticleReaderBody>
 	</div>
 </div>
 
@@ -240,81 +268,67 @@ async function handleMarkAsRead() {
 		z-index: 50;
 		display: flex;
 		flex-direction: column;
-		background: var(--surface-bg, #faf9f7);
-		color: var(--alt-charcoal, #1a1a1a);
+		background: var(--surface-bg);
+		color: var(--alt-charcoal);
 		font-family: var(--font-body);
 	}
 
 	.overlay-bar {
-		display: flex;
+		container-type: inline-size;
+		position: relative;
+		z-index: 1;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.125rem;
-		min-height: 56px;
-		padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.25rem 0.5rem;
-		background: var(--surface-bg, #faf9f7);
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
 		flex-shrink: 0;
+		margin: 0 var(--space-5);
+		padding-top: env(safe-area-inset-top, 0px);
 	}
 
-	.nav-cluster {
-		display: inline-flex;
+	.place {
+		display: flex;
 		align-items: center;
-		gap: 0;
+		flex-wrap: wrap;
+		gap: 0 var(--space-3);
+		min-width: 0;
+		white-space: nowrap;
+	}
+
+	.place :global(.a-btn) {
+		min-width: var(--target-min);
+		justify-content: center;
 	}
 
 	.overlay-body {
-		--rail-sticky-top: 0px;
-		--rail-max-height: calc(100vh - 5.5rem);
+		--rail-max-height: calc(100vh - 6rem);
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 1.25rem 1rem calc(2rem + env(safe-area-inset-bottom, 0px));
+		padding: 0 var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
 	}
 
-	.overlay-layout {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-
-	.overlay-article {
-		display: flex;
-		flex-direction: column;
-		gap: 1.25rem;
-		width: 100%;
-		max-width: 72ch;
-		margin: 0 auto;
-		min-width: 0;
-	}
-
-	@media (min-width: 640px) {
-		.overlay-bar {
-			gap: 0.5rem;
-			padding-inline: 1.5rem;
+	@media (width < 48rem) {
+		.minutes {
+			display: none;
 		}
 
-		.nav-cluster {
-			gap: 0.25rem;
+		.place {
+			column-gap: var(--space-2);
+		}
+	}
+
+	/* Below this, a 360px phone, More and the count do not fit on one line. */
+	@container (width < 21rem) {
+		.place:has(:global(.bar-more)) .count {
+			display: none;
+		}
+	}
+
+	@media (width >= 64rem) {
+		.overlay-bar {
+			margin: 0 var(--space-10);
 		}
 
 		.overlay-body {
-			padding: 1.5rem 2rem 3rem;
-		}
-	}
-
-	@media (min-width: 64rem) {
-		.overlay-layout {
-			max-width: min(100%, 96rem);
-			margin: 0 auto;
-			display: grid;
-			grid-template-columns: minmax(0, 1fr) 24rem;
-			column-gap: 2rem;
-			align-items: start;
-		}
-
-		.overlay-article {
-			margin-inline: auto;
+			padding: 0 var(--space-10) var(--space-10);
 		}
 	}
 </style>

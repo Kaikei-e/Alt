@@ -22,22 +22,16 @@ export const CONTENT_PENDING_LABEL = "Fetching the full article…";
 /** Shown while the single automatic re-attempt waits out its Retry-After. */
 export const CONTENT_RETRYING_LABEL = "Retrying…";
 
-/** The remedy every terminal state must offer, alongside the retry control. */
-export const READ_ORIGINAL_LABEL = "Read on the original site";
-
-/** The retry control's label, identical on every surface. */
-export const TRY_AGAIN_LABEL = "Try again";
-
 /**
  * What a reading surface's own entry point says once a body the reader never
  * asked for has come back gone.
  *
  * It keeps the noun deliberately. A background fetch that fails leaves nothing
  * on a collapsed card explaining what was attempted, so relabelling the entry
- * point to a bare `TRY_AGAIN_LABEL` asks the reader to repeat an attempt they
+ * point to a bare "Retry" asks the reader to repeat an attempt they
  * never saw — and spends the one control that says "there is an article here"
  * saying it. The verb belongs to the controls next to the notice that names
- * the problem: `TRY_AGAIN_LABEL` and `READ_ORIGINAL_LABEL`, inside the panel.
+ * the problem, inside the panel.
  */
 export const CONTENT_UNAVAILABLE_LABEL = "Article unavailable";
 

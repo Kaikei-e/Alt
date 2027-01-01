@@ -1,8 +1,10 @@
 import {
-	type AnnotationStance,
+	AnnotationStance,
 	type ArticleAnnotationItem,
 	deleteArticleAnnotation,
 	listArticleAnnotations,
+	listTakeaways,
+	resolveTakeawayQuestion,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
@@ -13,6 +15,8 @@ const LOCAL_OVERLAY_TTL_MS = 15_000;
 // After a removal the next row moves up under the pointer.
 const DOUBLE_PRESS_MS = 500;
 const LIST_LIMIT = 20;
+const TAKEAWAY_PAGE_SIZE = 50;
+const TAKEAWAY_PAGES = 5;
 
 export interface TakeawayInput {
 	stance: AnnotationStance;
@@ -27,12 +31,16 @@ export class ArticleTakeaways {
 	isSaving = $state(false);
 	removingId = $state<string | null>(null);
 	errorMessage = $state<string | null>(null);
+	/** Questions known to be unanswered. */
+	openQuestions = $state<string[]>([]);
 
 	#loadSeq = 0;
 	#removedAt = -Infinity;
 	#unsent: { content: string; clientEventId: string } | null = null;
 	#saved = new Map<string, { item: ArticleAnnotationItem; until: number }>();
 	#removed = new Map<string, number>();
+	#open = new Set<string>();
+	#answered = new Set<string>();
 
 	constructor(readonly articleId: string) {}
 
@@ -47,9 +55,64 @@ export class ArticleTakeaways {
 			if (seq !== this.#loadSeq) return;
 			this.items = this.#withLocalChanges(listed);
 			this.hasLoadFailed = false;
+			if (
+				this.items.some((item) => item.stance === AnnotationStance.QUESTION)
+			) {
+				void this.#loadOpenQuestions();
+			}
 		} catch {
 			if (seq === this.#loadSeq) this.hasLoadFailed = true;
 		}
+	}
+
+	// Newest first, so the search can stop once it is past the oldest question.
+	async #loadOpenQuestions(): Promise<void> {
+		const questions = this.items.filter(
+			(item) =>
+				item.stance === AnnotationStance.QUESTION &&
+				!this.#answered.has(item.annotationId),
+		);
+		const wanted = new Set(questions.map((item) => item.annotationId));
+		const oldest = Math.min(
+			...questions.map((item) => item.createdAt?.getTime() ?? 0),
+		);
+		let pageToken = "";
+		try {
+			for (let page = 0; wanted.size > 0 && page < TAKEAWAY_PAGES; page++) {
+				const listed = await listTakeaways(getReadingTransport(), {
+					pageSize: TAKEAWAY_PAGE_SIZE,
+					pageToken,
+				});
+				for (const { annotationId, resolvedAt } of listed.items) {
+					if (!wanted.delete(annotationId)) continue;
+					if (resolvedAt) this.#open.delete(annotationId);
+					else this.#open.add(annotationId);
+				}
+				this.#showOpenQuestions();
+				const last = listed.items.at(-1)?.createdAt?.getTime();
+				pageToken = listed.nextPageToken;
+				if (!pageToken || (last !== undefined && last < oldest)) return;
+			}
+		} catch {
+			// What was read before the failure stands.
+		}
+	}
+
+	#showOpenQuestions(): void {
+		this.openQuestions = [...this.#open].filter(
+			(id) => !this.#answered.has(id),
+		);
+	}
+
+	async resolve(annotationId: string, note: string): Promise<boolean> {
+		try {
+			await resolveTakeawayQuestion(getReadingTransport(), annotationId, note);
+		} catch {
+			return false;
+		}
+		this.#answered.add(annotationId);
+		this.#showOpenQuestions();
+		return true;
 	}
 
 	async save(input: TakeawayInput): Promise<boolean> {
@@ -72,9 +135,14 @@ export class ArticleTakeaways {
 				until: Date.now() + LOCAL_OVERLAY_TTL_MS,
 			});
 			this.items = this.#withLocalChanges(this.items);
+			if (item.stance === AnnotationStance.QUESTION) {
+				this.#open.add(item.annotationId);
+				this.#showOpenQuestions();
+			}
 			return true;
 		} catch {
-			this.errorMessage = "Could not save takeaway. Please try again.";
+			this.errorMessage =
+				"Could not save your takeaway. Your text is still here.";
 			return false;
 		} finally {
 			this.isSaving = false;
@@ -92,7 +160,7 @@ export class ArticleTakeaways {
 			this.items = this.#withLocalChanges(this.items);
 			this.#removedAt = performance.now();
 		} catch {
-			this.errorMessage = "Could not remove takeaway. Please try again.";
+			this.errorMessage = "Could not remove the takeaway. It is still saved.";
 		} finally {
 			this.removingId = null;
 		}

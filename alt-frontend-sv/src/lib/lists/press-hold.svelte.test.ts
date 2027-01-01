@@ -40,6 +40,18 @@ describe("createPressHold", () => {
 		expect(pressed).toHaveBeenCalledTimes(1);
 	});
 
+	it("says it is held for 500 ms without dropping anything by itself", async () => {
+		const arrival = createPressHold();
+		expect(arrival.held()).toBe(false);
+		arrival.start();
+		expect(arrival.held()).toBe(true);
+		button.click();
+		expect(pressed).toHaveBeenCalledTimes(1);
+
+		await wait(560);
+		expect(arrival.held()).toBe(false);
+	});
+
 	it("does not follow a link that slid under the finger", () => {
 		hold.start();
 		const press = new MouseEvent("click", { bubbles: true, cancelable: true });

@@ -188,7 +188,7 @@ test.describe("Visual Preview — AI summary speech playback", () => {
 
 		// Once the summary completes, speech button appears with label "Play summary"
 		await expect(speechBtn).toBeVisible({ timeout: 15000 });
-		await expect(speechBtn).toHaveText(/Play summary/i);
+		await expect(speechBtn).toHaveAccessibleName("Play summary");
 	});
 
 	test("tap -> status Playing and 3 decodeAudioData calls", async ({
@@ -258,7 +258,7 @@ test.describe("Visual Preview — AI summary speech playback", () => {
 		await speechBtn.click();
 
 		// Returns to idle with "Play summary"
-		await expect(speechBtn).toHaveText(/Play summary/i);
+		await expect(speechBtn).toHaveAccessibleName("Play summary");
 	});
 
 	test("FailedPrecondition stream error -> 'Speech unavailable', button disabled, summary text still visible", async ({
@@ -306,7 +306,7 @@ test.describe("Visual Preview — AI summary speech playback", () => {
 		).toBeVisible();
 	});
 
-	test("Unavailable error -> 'Couldn't play the summary. Try again.' and the button works again", async ({
+	test("Unavailable error -> 'Could not play the summary. It is still here.' and the button works again", async ({
 		page,
 	}) => {
 		let callCount = 0;
@@ -344,7 +344,7 @@ test.describe("Visual Preview — AI summary speech playback", () => {
 		const statusText = overlay.getByTestId("summary-speech-status");
 		await expect(statusText).toBeVisible();
 		await expect(statusText).toHaveText(
-			"Couldn't play the summary. Try again.",
+			"Could not play the summary. It is still here.",
 		);
 
 		// Button is NOT disabled — retry is allowed

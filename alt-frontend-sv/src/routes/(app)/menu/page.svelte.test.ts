@@ -25,7 +25,11 @@ vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
 }));
 
+vi.mock("#lib/api/client/feeds.js", { spy: true });
+
+import { getUnreadCountClient } from "#lib/api/client/feeds.js";
 import Page from "./+page.svelte";
+import "../../layout.css";
 
 // The same tablet on either side of the 64rem breakpoint: turning it must not leave the reader stuck.
 const PORTRAIT = { width: 820, height: 1180 };
@@ -41,6 +45,8 @@ describe("Menu page", () => {
 		pageState.data = { userRole: "user" };
 		vi.mocked(goto).mockReset();
 		vi.mocked(goto).mockImplementation(async () => {});
+		vi.mocked(getUnreadCountClient).mockReset();
+		vi.mocked(getUnreadCountClient).mockResolvedValue({ count: 1043 });
 	});
 
 	it("hands a desktop arrival over to /feeds, where the sidebar carries the same links", async () => {
@@ -84,38 +90,67 @@ describe("Menu page", () => {
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it("hides the Admin section when userRole is not admin", async () => {
-		pageState.data = { userRole: "user" };
+	it("hides the operator screens when userRole is not admin", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 
 		await expect
-			.element(page.getByRole("heading", { name: "Menu" }))
+			.element(page.getByRole("link", { name: "Statistics" }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole("heading", { name: "Admin" }))
-			.not.toBeInTheDocument();
-		await expect
-			.element(page.getByRole("link", { name: "Knowledge Home Admin" }))
+			.element(page.getByRole("link", { name: "Knowledge Home" }))
 			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("link", { name: "System Monitor" }))
 			.not.toBeInTheDocument();
 	});
 
-	it("renders the Admin section when userRole is admin", async () => {
+	it("lists the operator screens for an admin", async () => {
 		pageState.data = { userRole: "admin" };
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 
 		await expect
-			.element(page.getByRole("heading", { name: "Admin" }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByRole("link", { name: "Knowledge Home Admin" }))
+			.element(page.getByRole("link", { name: "Knowledge Home" }))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("link", { name: "System Monitor" }))
 			.toBeInTheDocument();
+	});
+
+	it("groups the rows under headings and ends with Log out", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		for (const name of ["Browse", "Digest and ask", "Alt"]) {
+			await expect
+				.element(page.getByRole("heading", { level: 2, name, exact: true }))
+				.toBeInTheDocument();
+		}
+		await expect
+			.element(page.getByRole("button", { name: "Log out" }))
+			.toBeInTheDocument();
+		const row = page.getByRole("link", { name: "Favorites" }).element();
+		expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	});
+
+	it("says how much is unread today beside Library", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("link", { name: /^Library/ }))
+			.toMatchTextContent(/1,043 unread today/);
+	});
+
+	it("keeps the rows when the count cannot be read", async () => {
+		vi.mocked(getUnreadCountClient).mockRejectedValue(new Error("down"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle();
+
+		expect(
+			page.getByRole("link", { name: "Library" }).element().textContent?.trim(),
+		).toBe("Library");
 	});
 });

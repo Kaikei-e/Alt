@@ -6,16 +6,22 @@ const SIZES = [
 	{ width: 851, height: 393 },
 ];
 
+const PATHS = [
+	"feeds",
+	"feeds/favorites",
+	"feeds/viewed",
+	"search",
+	"feeds/search",
+	"feeds/swipe/visual-preview",
+	"articles/by-tag?tag=example",
+	"today",
+	"menu",
+	"dashboard",
+	"articles/01938e82-7c00-7a7b-9b10-000000000001?url=https%3A%2F%2Fexample.com%2Fa&title=A",
+];
+
 for (const viewport of SIZES) {
-	for (const path of [
-		"feeds",
-		"feeds/favorites",
-		"feeds/viewed",
-		"feeds/swipe/visual-preview",
-		"search",
-		"feeds/search",
-		"articles/by-tag?tag=example",
-	]) {
+	for (const path of PATHS) {
 		test(`/${path} keeps its margins without the sidebar at ${viewport.width}px`, async ({
 			page,
 		}) => {

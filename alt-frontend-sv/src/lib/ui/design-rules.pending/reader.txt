@@ -1,9 +1,0 @@
-lib/components/mobile/RenderFeedDetails.svelte
-lib/reader/ArticleCaptureBar.svelte
-lib/reader/ArticleConnections.svelte
-lib/reader/ArticleEditorialRail.svelte
-lib/reader/ArticleReaderActions.svelte
-lib/reader/ArticleReaderBody.svelte
-lib/reader/ArticleReaderOverlaySession.svelte
-lib/reader/ArticleSummaryBlock.svelte
-routes/(app)/articles/[id]/+page.svelte

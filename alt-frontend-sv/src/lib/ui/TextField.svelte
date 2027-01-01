@@ -12,6 +12,8 @@ type Props = Omit<HTMLInputAttributes & HTMLTextareaAttributes, "value"> & {
 	/** What to do about it, not what went wrong. */
 	error?: string;
 	multiline?: boolean;
+	/** For a lone field whose name the screen's heading already shows. */
+	hideLabel?: boolean;
 	element?: HTMLInputElement | HTMLTextAreaElement | null;
 };
 
@@ -21,6 +23,7 @@ let {
 	hint,
 	error,
 	multiline = false,
+	hideLabel = false,
 	element = $bindable(null),
 	id,
 	class: className,
@@ -36,7 +39,7 @@ const described = $derived(
 </script>
 
 <div class={["a-field", className]}>
-	<label for={fieldId}>{label}</label>
+	<label for={fieldId} class={{ "sr-only": hideLabel }}>{label}</label>
 	{#if hint}<p class="t-meta slate" id="{uid}-hint">{hint}</p>{/if}
 	{#if multiline}
 		<textarea

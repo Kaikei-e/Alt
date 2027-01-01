@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
 	CONNECT_ARTICLE_CONTENT_RESPONSE,
 	CONNECT_MARK_AS_READ_RESPONSE,
@@ -127,13 +128,20 @@ test.describe("Read today mobile flow", () => {
 		await queueDone;
 		expect(markAsReadCalls).toBe(1);
 
+		// Only from here: the swipe above needs real frames.
+		await page.clock.install();
 		await gotoMobileRoute(page, "today");
-		await expect(page.getByTestId("today-queue-count")).toContainText("1 / 7");
+		await expect(page.getByTestId("today-queue-count")).toContainText(
+			"1 of 7 articles",
+		);
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
+		await expect(page.getByText(/^Your /)).toBeVisible();
+		// Remove is held back on purpose for half a second after the lead's reason arrives.
+		await page.clock.fastForward(600);
 		await page.getByRole("button", { name: /Remove AI Trends/i }).click();
 		await expect(page.getByText("Nothing queued.")).toBeVisible();
-		await expect(page.getByTestId("today-queue-count")).toContainText("0 / 7");
+		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
 	});
 
 	test("left swipe passes, right swipe queues, and UNDO works for both", async ({
@@ -328,7 +336,7 @@ test.describe("Read today mobile flow", () => {
 			.toEqual(["https://example.com/svelte-5"]);
 	});
 
-	test("reader overlay top bar fits all nine controls including translate at 360px width without overflow", async ({
+	test("reader overlay reaches every control at 360px, directly or behind More, without overflow", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 360, height: 800 });
@@ -363,6 +371,7 @@ test.describe("Read today mobile flow", () => {
 		}));
 		expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
+		await overlay.getByRole("button", { name: "More", exact: true }).click();
 		const controls = [
 			overlay.getByTestId("reader-overlay-close"),
 			overlay.getByTestId("reader-prev-button"),
@@ -380,14 +389,83 @@ test.describe("Read today mobile flow", () => {
 			const box = await control.boundingBox();
 			expect(box).not.toBeNull();
 			if (box) {
-				expect(box.width).toBeGreaterThanOrEqual(36);
+				expect(box.width).toBeGreaterThanOrEqual(44);
 				expect(box.height).toBeGreaterThanOrEqual(44);
 				expect(box.x + box.width).toBeLessThanOrEqual(360.5);
 			}
 		}
 	});
 
-	test("tapping top-right translate icon on mobile reader overlay streams inline translation and toggles original", async ({
+	/** Opens the first of two gallery articles and scrolls until More joins the bar. */
+	async function scrolledOverlayBar(page: Page, width: number) {
+		await page.setViewportSize({ width, height: 640 });
+		for (const path of [
+			CONNECT_RPC_PATHS.getAllFeeds,
+			CONNECT_RPC_PATHS.getUnreadFeeds,
+		]) {
+			await page.route(path, (route) => fulfillJson(route, buildDeck(2)));
+		}
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: [], cap: 7, readCountSince: 0 }),
+		);
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+			fulfillJson(route, {
+				url: "https://example.com/deck-1",
+				content: "<p>A long paragraph of the article body.</p>".repeat(80),
+				articleId: deckUuid(1),
+			}),
+		);
+
+		await gotoMobileRoute(page, "feeds/visual-preview");
+		await page.getByTestId("gallery-tile").first().click();
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay.getByText("A long paragraph").first()).toBeVisible();
+		await overlay.getByTestId("reader-overlay-body").evaluate((el) => {
+			el.scrollTop = 2000;
+		});
+
+		const more = overlay.getByRole("button", { name: "More actions" });
+		await expect(more).toBeInViewport();
+		const tops = [];
+		for (const control of [
+			overlay.getByTestId("reader-overlay-close"),
+			overlay.getByTestId("reader-prev-button"),
+			overlay.getByTestId("reader-next-button"),
+			more,
+		]) {
+			const box = await control.boundingBox();
+			tops.push((box?.y ?? 0) + (box?.height ?? 0) / 2);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+		}
+		expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(8);
+
+		return { overlay, more };
+	}
+
+	test("reader overlay shows where the article sits beside More at 390px", async ({
+		page,
+	}) => {
+		const { overlay } = await scrolledOverlayBar(page, 390);
+
+		await expect(overlay.getByText("1 of 2")).toBeVisible();
+	});
+
+	test("reader overlay keeps previous, next and More on one line at 360px once scrolled", async ({
+		page,
+	}) => {
+		const { overlay, more } = await scrolledOverlayBar(page, 360);
+
+		await more.click();
+		await overlay
+			.getByRole("group", { name: "All article actions" })
+			.getByRole("button", { name: "Translate" })
+			.click();
+		await expect(
+			overlay.getByTestId("article-translation-banner"),
+		).toBeAttached();
+	});
+
+	test("pressing Translate on the mobile reader overlay streams inline translation and toggles original", async ({
 		page,
 	}) => {
 		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
@@ -429,9 +507,7 @@ test.describe("Read today mobile flow", () => {
 			overlay.getByText("Original English mobile article body."),
 		).toBeVisible();
 
-		const translateBtn = overlay
-			.locator("header.overlay-bar")
-			.getByTestId("translate-button");
+		const translateBtn = overlay.getByTestId("translate-button");
 		await expect(translateBtn).toBeVisible();
 		await expect(translateBtn).toBeEnabled();
 		await translateBtn.click();
@@ -444,7 +520,7 @@ test.describe("Read today mobile flow", () => {
 		await expect(translationBody).toContainText("モバイル翻訳の第二段落です。");
 		await expect(translateBtn).toHaveAttribute("aria-pressed", "true");
 
-		// Tapping the top-right translate icon again returns to original text
+		// Pressing it again returns to the original text
 		await translateBtn.click();
 		await expect(
 			overlay.getByText("Original English mobile article body."),
@@ -496,11 +572,13 @@ test.describe("Read today mobile flow", () => {
 		await queueDone;
 
 		await gotoMobileRoute(page, "today");
-		await expect(page.getByTestId("today-queue-count")).toContainText("1 / 7");
+		await expect(page.getByTestId("today-queue-count")).toContainText(
+			"1 of 7 articles",
+		);
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
 		// Open from /today, scroll to bottom, dwell >= 1s, and close overlay
-		await page.getByText("AI Trends").click();
+		await page.getByRole("button", { name: "Read AI Trends" }).click();
 		const overlay = page.getByTestId("reader-overlay");
 		await expect(overlay).toBeVisible();
 		await expect(overlay.getByText(/Paragraph 1:/)).toBeVisible();
@@ -517,7 +595,7 @@ test.describe("Read today mobile flow", () => {
 		await expect(overlay).toBeHidden();
 
 		await expect(page.getByText("Nothing queued.")).toBeVisible();
-		await expect(page.getByTestId("today-queue-count")).toContainText("0 / 7");
+		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
 	});
 
 	test("right swipe whose QueueArticle is rejected restores the card and shows the notice", async ({

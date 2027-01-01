@@ -1,357 +1,292 @@
 <script lang="ts">
-import {
-	Bookmark,
-	BookmarkCheck,
-	Download,
-	ExternalLink,
-	Languages,
-	Loader2,
-	RefreshCw,
-	Sparkles,
-} from "@lucide/svelte";
-import { Button } from "#lib/components/ui/button/index.js";
+import { on } from "svelte/events";
+import Button from "#lib/ui/Button.svelte";
 import { READING_ONLY_SUMMARY_MESSAGE } from "#lib/utils/errorClassification.js";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
 
 interface Props {
 	reader: ArticleReader;
+	/** `extras` sits in the side column; `bar` stands in for the row once it has scrolled away. */
+	part?: "row" | "extras" | "bar";
+	/** How much of the top of the screen the pinned back row covers. */
+	topInset?: number;
+	hasRail?: boolean;
+	onMarkAsRead?: () => void;
+	isMarkingAsRead?: boolean;
 }
 
-const { reader }: Props = $props();
+const {
+	reader,
+	part = "row",
+	topInset = 0,
+	hasRail = false,
+	onMarkAsRead,
+	isMarkingAsRead = false,
+}: Props = $props();
+
 const uid = $props.id();
-const summaryUnavailableNoteId = `${uid}-summarize-unavailable`;
+const noteId = `${uid}-summarize-unavailable`;
+const panelId = `${uid}-more`;
+
+let isOpen = $state(false);
+let moreEl = $state<HTMLElement | null>(null);
+let wrapperEl = $state<HTMLElement | null>(null);
+let isRowAway = $state(false);
+
+// A failed body leaves nothing to summarize or translate, and the failure has its own way out.
+const hasNoBody = $derived(
+	reader.contentPhase === "failed" && !reader.articleContent,
+);
+
+$effect(() => {
+	void reader.articleUrl;
+	void hasRail;
+	isOpen = false;
+});
+
+$effect(() => {
+	const row = reader.actionRowEl;
+	if (part !== "bar" || !row) return;
+	const observer = new IntersectionObserver(
+		(entries) => {
+			const isIntersecting = entries.at(-1)?.isIntersecting ?? true;
+			// The row is back, so focus leaves the stand-in before it is removed.
+			if (isIntersecting && wrapperEl?.contains(document.activeElement)) {
+				row
+					.querySelector<HTMLElement>("button:not(:disabled), a")
+					?.focus({ preventScroll: true });
+			}
+			isRowAway = !isIntersecting;
+			if (isIntersecting) isOpen = false;
+		},
+		{ rootMargin: `-${topInset}px 0px 0px 0px` },
+	);
+	observer.observe(row);
+	return () => observer.disconnect();
+});
+
+function closeAfterChoice(event: MouseEvent) {
+	if (!(event.target as HTMLElement).closest("button, a")) return;
+	isOpen = false;
+	moreEl?.focus({ preventScroll: true });
+}
+
+const summarizeState = $derived(reader.summarizer.buttonState);
+const summarizeLabel = $derived.by(() => {
+	if (summarizeState === "loading") return "Summarizing…";
+	if (summarizeState === "error") return "Retry summary";
+	if (summarizeState === "success") {
+		return reader.isSummaryHidden ? "Show summary" : "Hide summary";
+	}
+	return "Summarize";
+});
+
+const translateState = $derived(reader.translator.buttonState);
+const translateLabel = $derived.by(() => {
+	if (translateState === "loading") return "Translating…";
+	if (translateState === "error") return "Retry translation";
+	if (translateState === "success") {
+		return reader.translator.showTranslation
+			? "Show original"
+			: "Show translation";
+	}
+	return "Translate";
+});
+
+const fetchLabel = $derived(
+	{
+		loading: "Fetching…",
+		error: "Retry fetch",
+		success: "Fetch again",
+		idle: "Fetch article",
+	}[reader.fetchButtonState],
+);
+
+// Capture phase, so that Escape closes this and not the reader around it.
+function handleKeydown(event: KeyboardEvent) {
+	if (!isOpen || event.key !== "Escape") return;
+	event.preventDefault();
+	event.stopPropagation();
+	isOpen = false;
+	moreEl?.focus();
+}
+
+function handleClick(event: MouseEvent) {
+	if (isOpen && !event.composedPath().includes(wrapperEl as HTMLElement)) {
+		isOpen = false;
+	}
+}
 </script>
 
-<div class="reader-actions-cluster">
+<svelte:window onkeydowncapture={handleKeydown} onclickcapture={handleClick} />
+
+{#snippet extras(inBar: boolean)}
 	<Button
-		data-testid="read-today-toggle-button"
-		aria-label={reader.isQueued ? "In Read today" : "Read today"}
-		aria-pressed={reader.isQueued}
+		variant="quiet"
+		data-testid={inBar ? undefined : "read-today-toggle-button"}
 		onclick={() => void reader.toggleReadToday()}
 		disabled={!reader.canToggleQueue}
-		variant={reader.isQueued ? "default" : "outline"}
-		size="icon"
-		class={reader.isQueued
-			? "reader-action-btn reader-action-btn--primary"
-			: "reader-action-btn"}
 	>
-		{#if reader.isQueued}
-			<BookmarkCheck class="h-4 w-4" />
-			<span class="reader-action-label">In Read today</span>
-		{:else}
-			<Bookmark class="h-4 w-4" />
-			<span class="reader-action-label">Read today</span>
-		{/if}
+		{reader.isQueued ? "Remove from Read today" : "Read today"}
 	</Button>
-
 	<Button
-		data-testid="fetch-button"
-		aria-label={reader.fetchAriaLabel}
+		variant="quiet"
+		data-testid={inBar ? undefined : "fetch-button"}
 		onclick={reader.handleFetch}
 		disabled={reader.fetchButtonState === "loading"}
-		variant={reader.fetchButtonState === "error" ? "destructive" : "outline"}
-		size="icon"
-		class={reader.fetchButtonState === "error"
-			? "reader-action-btn reader-action-btn--error"
-			: "reader-action-btn"}
 	>
-		{#if reader.fetchButtonState === "loading"}
-			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="reader-action-label">Fetching...</span>
-		{:else if reader.fetchButtonState === "error"}
-			<RefreshCw class="h-4 w-4" />
-			<span class="reader-action-label">Try again</span>
-		{:else if reader.fetchButtonState === "success"}
-			<RefreshCw class="h-4 w-4" />
-			<span class="reader-action-label">Re-fetch</span>
-		{:else}
-			<Download class="h-4 w-4" />
-			<span class="reader-action-label">Fetch</span>
-		{/if}
+		{fetchLabel}
 	</Button>
+{/snippet}
 
-	<Button
-		data-testid="translate-button"
-		aria-label={reader.translateAriaLabel}
-		aria-pressed={reader.translator.showTranslation}
-		onclick={reader.handleTranslate}
-		disabled={reader.translator.buttonState === "loading" ||
-			(!reader.articleContent &&
-				reader.translator.buttonState !== "error" &&
-				reader.translator.buttonState !== "success")}
-		variant={reader.translator.buttonState === "error"
-			? "destructive"
-			: reader.translator.showTranslation
-				? "default"
-				: "outline"}
-		size="icon"
-		class={reader.translator.buttonState === "error"
-			? "reader-action-btn reader-action-btn--error"
-			: reader.translator.showTranslation
-				? "reader-action-btn reader-action-btn--primary"
-				: "reader-action-btn"}
-	>
-		{#if reader.translator.buttonState === "loading"}
-			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="reader-action-label">Translating...</span>
-		{:else if reader.translator.buttonState === "error"}
-			<RefreshCw class="h-4 w-4" />
-			<span class="reader-action-label">Try again</span>
-		{:else if reader.translator.buttonState === "success" && reader.translator.showTranslation}
-			<Languages class="h-4 w-4" />
-			<span class="reader-action-label">Show original</span>
-		{:else if reader.translator.buttonState === "success"}
-			<Languages class="h-4 w-4" />
-			<span class="reader-action-label">Show translation</span>
-		{:else}
-			<Languages class="h-4 w-4" />
-			<span class="reader-action-label">Translate</span>
-		{/if}
-	</Button>
-
-	<Button
-		data-testid="summarize-button"
-		aria-label={reader.summarizeAriaLabel}
-		aria-describedby={reader.summaryUnavailable
-			? summaryUnavailableNoteId
-			: undefined}
-		onclick={reader.handleSummarize}
-		disabled={reader.summaryUnavailable ||
-			reader.summarizer.buttonState === "loading" ||
-			(!reader.articleContent &&
-				reader.summarizer.buttonState !== "error" &&
-				reader.summarizer.buttonState !== "success")}
-		variant={reader.summarizer.buttonState === "error" ? "destructive" : "default"}
-		size="icon"
-		class={reader.summarizer.buttonState === "error"
-			? "reader-action-btn reader-action-btn--error"
-			: "reader-action-btn reader-action-btn--primary"}
-	>
-		{#if reader.summarizer.buttonState === "loading"}
-			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="reader-action-label">Summarizing...</span>
-		{:else if reader.summarizer.buttonState === "error"}
-			<RefreshCw class="h-4 w-4" />
-			<span class="reader-action-label">Try again</span>
-		{:else if reader.summarizer.buttonState === "success"}
-			<RefreshCw class="h-4 w-4" />
-			<span class="reader-action-label">Re-summarize</span>
-		{:else}
-			<Sparkles class="h-4 w-4" />
-			<span class="reader-action-label">Summarize</span>
-		{/if}
-	</Button>
-
-	{#if reader.articleUrl}
-		<a
-			href={reader.articleUrl}
-			target="_blank"
-			rel="noopener noreferrer"
-			aria-label="Open original"
-			class="action-link"
+{#snippet primary(inBar: boolean)}
+	{#if !hasNoBody}
+		<Button
+			variant="quiet"
+			data-testid={inBar ? undefined : "summarize-button"}
+			aria-describedby={reader.summaryUnavailable ? noteId : undefined}
+			onclick={summarizeState === "success"
+				? reader.toggleSummary
+				: reader.handleSummarize}
+			disabled={reader.summaryUnavailable ||
+				summarizeState === "loading" ||
+				(!reader.articleContent &&
+					summarizeState !== "error" &&
+					summarizeState !== "success")}
 		>
-			<ExternalLink class="h-4 w-4" />
-			<span class="reader-action-label">Open original</span>
-		</a>
+			{summarizeLabel}
+		</Button>
+		<Button
+			variant="quiet"
+			data-testid={inBar ? undefined : "translate-button"}
+			aria-pressed={reader.translator.showTranslation}
+			onclick={reader.handleTranslate}
+			disabled={translateState === "loading" ||
+				(!reader.articleContent &&
+					translateState !== "error" &&
+					translateState !== "success")}
+		>
+			{translateLabel}
+		</Button>
+		{#if reader.articleUrl}
+			<Button
+				variant="quiet"
+				href={reader.articleUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				Open original
+			</Button>
+		{/if}
 	{/if}
-</div>
+	{#if onMarkAsRead}
+		<Button
+			variant="quiet"
+			data-testid={inBar ? undefined : "reader-mark-read-button"}
+			onclick={onMarkAsRead}
+			disabled={isMarkingAsRead}
+		>
+			Mark as read
+		</Button>
+	{/if}
+{/snippet}
 
-{#if reader.summaryUnavailable}
-	<p
-		class="notice notice--muted"
-		id={summaryUnavailableNoteId}
-		data-testid="summarize-unavailable-note"
-	>
-		{READING_ONLY_SUMMARY_MESSAGE}
-	</p>
-{/if}
+{#if part === "extras"}
+	<div class="a-acts">{@render extras(false)}</div>
+{:else if part === "bar"}
+	{#if isRowAway}
+		<div class="bar" bind:this={wrapperEl}>
+			<Button
+				variant="quiet"
+				class="bar-more"
+				bind:element={moreEl}
+				aria-label="More actions"
+				aria-expanded={isOpen}
+				aria-controls={isOpen ? panelId : undefined}
+				onclick={() => {
+					isOpen = !isOpen;
+				}}
+			>
+				More
+			</Button>
+			{#if isOpen}
+				<div
+					class="a-acts bar-panel"
+					id={panelId}
+					role="group"
+					aria-label="All article actions"
+					{@attach (panel) => on(panel, "click", closeAfterChoice)}
+				>
+					{@render primary(true)}
+					{@render extras(true)}
+					{#if reader.summaryUnavailable}
+						<p class="t-meta slate" id={noteId}>{READING_ONLY_SUMMARY_MESSAGE}</p>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	{/if}
+{:else}
+	<div bind:this={wrapperEl}>
+		<div
+			class="a-acts reader-actions-cluster"
+			role="group"
+			aria-label="Article actions"
+			bind:this={reader.actionRowEl}
+		>
+			{@render primary(false)}
+			{#if !hasRail}
+				<Button
+					variant="quiet"
+					bind:element={moreEl}
+					aria-expanded={isOpen}
+					aria-controls={isOpen ? panelId : undefined}
+					onclick={() => {
+						isOpen = !isOpen;
+					}}
+				>
+					More
+				</Button>
+			{/if}
+		</div>
 
-{#if reader.queueError}
-	<p class="notice notice--error" role="alert" data-testid="reader-queue-error">
-		{reader.queueError}
-	</p>
-{/if}
+		{#if isOpen && !hasRail}
+			<div class="a-acts more" id={panelId} data-testid="reader-more-panel">
+				{@render extras(false)}
+			</div>
+		{/if}
 
-{#if reader.isSummaryOffScreen && !reader.summaryUnavailable}
-	{@const hasFailed = Boolean(reader.summarizer.summaryError)}
-	<p
-		class="notice"
-		class:notice--error={hasFailed}
-		role={hasFailed ? undefined : "status"}
-		data-testid="reader-summary-notice"
-	>
-		<span>
-			{hasFailed ? "Could not summarize this article." : "Summary added."}
-		</span>
-		<button type="button" class="notice-action" onclick={reader.showSummary}>
-			{hasFailed ? "Show details" : "Show summary"}
-		</button>
-	</p>
+		{#if reader.summaryUnavailable}
+			<p class="t-meta slate" id={noteId} data-testid="summarize-unavailable-note">
+				{READING_ONLY_SUMMARY_MESSAGE}
+			</p>
+		{/if}
+	</div>
 {/if}
 
 <style>
-	/* A row of its own under the wrapping action bar. */
-	.notice {
-		flex-basis: 100%;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		column-gap: 0.75rem;
-		margin: 0;
-		padding: 0.25rem 0.75rem;
-		font-family: var(--font-body);
-		font-size: 0.82rem;
-		background: var(--surface-2, #f5f4f1);
-		border-left: 3px solid var(--alt-primary, #2f4f4f);
+	.a-acts > :global(.a-btn) {
+		min-width: var(--target-min);
+		justify-content: flex-start;
 	}
 
-	.notice--muted {
-		color: var(--alt-slate, #666666);
-		border-left-color: var(--surface-border, #c8c8c8);
+	.bar {
+		display: contents;
 	}
 
-	.notice--error {
-		color: var(--alt-error, #8c1d1d);
-		border-left-color: var(--alt-error, #8c1d1d);
+	.bar-panel {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		left: 0;
+		max-height: 60vh;
+		overflow-y: auto;
+		background: var(--surface-bg);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
-	.notice-action {
-		min-height: 44px;
-		padding: 0;
-		border: none;
-		background: transparent;
-		font: inherit;
-		font-weight: 600;
-		color: var(--alt-primary, #2f4f4f);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-	}
-
-	:global(.reader-actions-cluster) {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0;
-		margin-left: auto;
-		min-width: 0;
-	}
-
-	:global(.reader-action-label) {
-		display: none;
-	}
-
-	:global(.reader-action-btn) {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.action-link {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 2.25rem;
-		height: 2.25rem;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		color: var(--interactive-text, #2f4f4f);
-		background: transparent;
-		text-decoration: none;
-		transition: background 0.15s ease;
-	}
-
-	.action-link:hover {
-		background: var(--surface-hover, #f3f1ed);
-	}
-
-	:global(.reader-action-btn):focus-visible,
-	.action-link:focus-visible {
-		outline: 2px solid var(--alt-primary, #2f4f4f);
-		outline-offset: -2px;
-	}
-
-	@media (max-width: 639px) {
-		/* Three buttons beside Back before the cluster takes a row of its own. */
-		:global(.reader-actions-cluster) {
-			flex: 1 1 108px;
-			justify-content: flex-end;
-		}
-
-		:global(.reader-action-btn),
-		.action-link {
-			width: 36px;
-			height: 44px;
-			padding: 0;
-			border: none;
-			background: transparent;
-			box-shadow: none;
-			color: var(--alt-charcoal, #1a1a1a);
-		}
-
-		:global(.reader-action-btn):hover:not(:disabled),
-		.action-link:hover {
-			background: transparent;
-			color: var(--alt-charcoal, #1a1a1a);
-			box-shadow: none;
-		}
-
-		:global(.reader-action-btn):active:not(:disabled),
-		.action-link:active {
-			background: var(--surface-hover, #f3f1ed);
-			color: var(--alt-charcoal, #1a1a1a);
-		}
-
-		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]),
-		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]) {
-			color: var(--alt-primary, #2f4f4f);
-			border-bottom: 2px solid var(--alt-primary, #2f4f4f);
-		}
-
-		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):hover:not(:disabled),
-		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):active:not(:disabled),
-		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]):hover:not(:disabled),
-		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]):active:not(:disabled) {
-			color: var(--alt-primary, #2f4f4f);
-		}
-
-		:global(.reader-action-btn.reader-action-btn--error),
-		:global(.reader-action-btn.reader-action-btn--error):hover:not(:disabled),
-		:global(.reader-action-btn.reader-action-btn--error):active:not(:disabled) {
-			color: var(--alt-error, #8c1d1d);
-		}
-
-		:global(.reader-action-btn):disabled {
-			color: var(--alt-ash, #999999);
-			opacity: 1;
-		}
-	}
-
-	@media (min-width: 640px) {
-		:global(.reader-actions-cluster) {
-			gap: 0.25rem;
-		}
-
-		:global(.reader-action-label) {
-			display: inline;
-		}
-
-		:global(.reader-action-btn) {
-			width: auto;
-			height: auto;
-			gap: 0.4rem;
-			padding: 0.4rem 0.75rem;
-			font-family: var(--font-body);
-			font-size: 0.85rem;
-		}
-
-		.action-link {
-			width: auto;
-			height: auto;
-			min-height: var(--target);
-			gap: 0.4rem;
-			padding: 0.4rem 0.75rem;
-			font-family: var(--font-body);
-			font-size: 0.85rem;
-		}
+	.more {
+		border-top: var(--rule-row) solid var(--surface-border);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 </style>
