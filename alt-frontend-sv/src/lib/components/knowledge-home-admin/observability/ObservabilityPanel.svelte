@@ -22,22 +22,30 @@ const latencyThreshold = {
 	warn: (v: number) => v > 1.0,
 	value: 1.0,
 	text: "Limit 1000 ms",
+	over: "Over limit 1000 ms",
 }; // p95 > 1s
 const errorRateThreshold = {
 	warn: (v: number) => v > 0.01,
 	value: 0.01,
 	text: "Limit 1%",
+	over: "Over limit 1%",
 }; // > 1%
 const dbPoolThreshold = {
 	warn: (v: number) => v > 20,
 	text: "Limit 20 connections",
+	over: "Over limit 20 connections",
 }; // > 20 conns
 const recapRequestThreshold = {
 	warn: (v: number) => v > 3.0,
 	value: 3.0,
 	text: "Limit 3000 ms",
+	over: "Over limit 3000 ms",
 }; // p95 > 3s
-const redisThreshold = { warn: (v: number) => v < 1, text: "Minimum 1" }; // disconnected
+const redisThreshold = {
+	warn: (v: number) => v < 1,
+	text: "Minimum 1",
+	over: "Disconnected",
+}; // disconnected
 
 const allDegraded = $derived(
 	() => stream.metrics.length > 0 && stream.metrics.every((m) => m.degraded),

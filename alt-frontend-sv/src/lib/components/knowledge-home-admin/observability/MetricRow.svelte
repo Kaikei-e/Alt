@@ -10,6 +10,8 @@ type Threshold = {
 	warn?: (v: number) => boolean;
 	value?: number; // optional sparkline reference line
 	text?: string;
+	/** What to say once the limit is passed. */
+	over?: string;
 };
 
 let {
@@ -104,7 +106,7 @@ function formatBytes(n: number): string {
 	<header class="row-head">
 		<span class="label">{label}</span>
 		{#if warn()}
-			<Status tone="warn" label={threshold?.text ? `Over ${threshold.text.toLowerCase()}` : "Over its limit"} />
+			<Status tone="warn" label={threshold?.over ?? "Over its limit"} />
 		{:else if threshold?.text}
 			<span class="limit">{threshold.text}</span>
 		{/if}

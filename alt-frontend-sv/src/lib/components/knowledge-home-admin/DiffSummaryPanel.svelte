@@ -7,7 +7,8 @@ let { diff }: { diff: ReprojectDiffSummaryData | null } = $props();
 
 const parse = $derived((json: string): Record<string, number> | undefined => {
 	try {
-		const value = JSON.parse(json || "{}");
+		// The server sends `null` when it counted no reasons.
+		const value = JSON.parse(json || "null") ?? {};
 		if (Object.values(value).every((n) => typeof n === "number")) return value;
 	} catch {}
 });

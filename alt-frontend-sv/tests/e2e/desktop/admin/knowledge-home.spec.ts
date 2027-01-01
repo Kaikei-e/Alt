@@ -183,9 +183,32 @@ test.describe("Knowledge Home Admin - Audit Tab", () => {
 
 		// Result should appear with mismatch count
 		await expect(adminPage.auditResultPanel).toBeVisible();
-		await expect(
-			adminPage.auditResultPanel.getByText("2", { exact: true }),
-		).toBeVisible();
+		await expect(adminPage.auditResultPanel.getByText("2 of 3")).toBeVisible();
+	});
+});
+
+test.describe("Knowledge Home Admin - a poll that stops answering", () => {
+	test("stops saying the projection is up to date", async ({ page }) => {
+		await page.clock.install();
+		await page.route(SOVEREIGN_API, (route) =>
+			fulfillJson(route, SOVEREIGN_ADMIN_SNAPSHOT),
+		);
+		let polls = 0;
+		await page.route(ADMIN_API, (route) => {
+			polls += 1;
+			// Only the first poll is answered; the rest hang.
+			if (polls === 1) return fulfillJson(route, KNOWLEDGE_HOME_ADMIN_SNAPSHOT);
+		});
+		const adminPage = new DesktopKnowledgeHomeAdminPage(page);
+
+		await adminPage.goto();
+		await adminPage.waitForAdminLoaded();
+		await expect.poll(() => polls).toBeGreaterThan(0);
+		await page.clock.fastForward(40_000);
+
+		await expect(page.locator('[data-role="headline"]')).toHaveText(
+			/last checked at|Could not check/,
+		);
 	});
 });
 

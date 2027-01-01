@@ -19,7 +19,7 @@ let {
 	onSwap,
 	onRollback,
 }: {
-	runs: ReprojectRunData[];
+	runs: ReprojectRunData[] | null;
 	disableActions?: boolean;
 	running?: string | null;
 	failure?: Failure | null;
@@ -47,7 +47,7 @@ let root = $state<HTMLElement>();
 
 // A question about a run that has moved on is withdrawn with it.
 const open = $derived(
-	runs.find(
+	runs?.find(
 		(run) =>
 			run.reprojectRunId === asked?.id &&
 			run.status === (asked.action === "swap" ? "swappable" : "swapped"),
@@ -69,7 +69,9 @@ async function answer(run: ReprojectRunData) {
 
 <Section title="Reprojection runs" bind:heading data-role="reproject-runs">
 	<ActionFailure {failure} {ondismiss} />
-	{#if runs.length === 0}
+	{#if runs === null}
+		<p class="t-body slate">Could not read the reprojection runs.</p>
+	{:else if runs.length === 0}
 		<p class="t-body slate">No reprojection runs.</p>
 	{:else}
 		<ul bind:this={root}>

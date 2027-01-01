@@ -6,16 +6,15 @@ import Section from "#lib/ui/Section.svelte";
 
 let { audit }: { audit: ProjectionAuditData | null } = $props();
 
-const rate = $derived(
-	audit && audit.sampleSize > 0 ? audit.mismatchCount / audit.sampleSize : 0,
-);
-const tone = $derived(
-	audit?.mismatchCount
-		? rate > 0 && rate <= 0.05
-			? "warn"
-			: "bad"
-		: undefined,
-);
+// The server counts how many of its three drift checks failed; a comparison that broke leaves an error.
+const failure = $derived.by(() => {
+	try {
+		return JSON.parse(audit?.detailsJson || "{}").error as string | undefined;
+	} catch {
+		return undefined;
+	}
+});
+const drifted = $derived(audit?.mismatchCount ?? 0);
 
 const details = $derived.by(() => {
 	if (!audit?.detailsJson) return "";
@@ -33,10 +32,10 @@ const details = $derived.by(() => {
 			<Figure label="Projection" value={`${audit.projectionName} v${audit.projectionVersion}`} />
 			<Figure label="Sample size" value={formatCount(audit.sampleSize)} />
 			<Figure
-				label="Mismatches"
-				value={formatCount(audit.mismatchCount)}
-				compare={`${(rate * 100).toFixed(1)}% of the sample`}
-				{tone}
+				label="Checks that drifted"
+				value={failure ? "—" : `${drifted} of 3`}
+				compare={failure ? "Could not compare" : drifted ? "Count, score or empty summaries" : "No drift"}
+				tone={failure || drifted > 1 ? "bad" : drifted ? "warn" : undefined}
 			/>
 		</div>
 		<p class="t-meta slate num meta">

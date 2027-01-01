@@ -34,7 +34,8 @@ export interface KnowledgeHomeAdminSnapshot {
 	health: ProjectionHealthData | null;
 	flags: FeatureFlagsConfigData | null;
 	sloStatus: SLOStatusData | null;
-	reprojectRuns: ReprojectRunData[];
+	/** `null` when they could not be read, which is not the same as there being none. */
+	reprojectRuns: ReprojectRunData[] | null;
 	systemMetrics: SystemMetricsData | null;
 }
 
@@ -59,7 +60,7 @@ export async function fetchKnowledgeHomeAdminSnapshot(
 			getProjectionHealth(transport),
 			getFeatureFlags(transport),
 			getSLOStatus(transport).catch(() => null),
-			listReprojectRuns(transport).catch(() => []),
+			listReprojectRuns(transport).catch(() => null),
 			getSystemMetrics(transport).catch(() => null),
 		]);
 

@@ -239,21 +239,6 @@ const REPROJECT_DIFF_RESPONSE = {
 	},
 };
 
-const RICH_AUDIT_RESULT = {
-	...AUDIT_RESULT,
-	audit: {
-		...AUDIT_RESULT.audit,
-		detailsJson: JSON.stringify({
-			mismatched_items: ["article:1", "article:2"],
-			why_distribution: {
-				new_unread: 420,
-				summary_completed: 310,
-				pulse_need_to_know: 95,
-			},
-		}),
-	},
-};
-
 function buildObservabilityWatchResponse() {
 	const baseMs = Date.parse("2026-11-27T12:30:00.000Z");
 	const makePoints = (values: number[]) =>
@@ -405,7 +390,7 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 				return fulfillJson(route, REPROJECT_DIFF_RESPONSE);
 			}
 			if (body?.action === "run_audit") {
-				return fulfillJson(route, RICH_AUDIT_RESULT);
+				return fulfillJson(route, AUDIT_RESULT);
 			}
 			return fulfillJson(route, { ok: true });
 		});

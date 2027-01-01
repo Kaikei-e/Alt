@@ -14,6 +14,7 @@ import InteractionFunnelPanel from "#lib/components/knowledge-home-admin/Interac
 import ObservabilityPanel from "#lib/components/knowledge-home-admin/observability/ObservabilityPanel.svelte";
 import {
 	headline,
+	isOverdue,
 	lagOf,
 } from "#lib/components/knowledge-home-admin/overview.js";
 import ProjectionStatusPanel from "#lib/components/knowledge-home-admin/ProjectionStatusPanel.svelte";
@@ -63,7 +64,9 @@ let {
 			sloStatus:
 				| import("#lib/connect/knowledge_home_admin.js").SLOStatusData
 				| null;
-			reprojectRuns: import("#lib/connect/knowledge_home_admin.js").ReprojectRunData[];
+			reprojectRuns:
+				| import("#lib/connect/knowledge_home_admin.js").ReprojectRunData[]
+				| null;
 			systemMetrics:
 				| import("#lib/connect/knowledge_home_admin.js").SystemMetricsData
 				| null;
@@ -77,6 +80,8 @@ let activeTab = $state("overview");
 const fetchSnapshot = async () => {
 	const response = await fetch("/api/admin/knowledge-home", {
 		credentials: "include",
+		// A request that never ends would hold back every later poll.
+		signal: AbortSignal.timeout(15_000),
 	});
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
@@ -141,6 +146,14 @@ $effect(() => {
 	admin.seed(data.adminData, data.error ? new Error(data.error) : null);
 });
 
+let now = $state(Date.now());
+onMount(() => {
+	const clock = setInterval(() => {
+		now = Date.now();
+	}, 5000);
+	return () => clearInterval(clock);
+});
+
 onMount(() => {
 	if (browser) {
 		admin.startPolling(10000);
@@ -156,11 +169,12 @@ onDestroy(() => {
 // Neither is set until the server's answer, good or bad, has been taken in.
 const seeded = $derived(admin.lastUpdatedAt !== null || admin.error !== null);
 const checkedAt = $derived(formatTime(admin.lastUpdatedAt));
+const stale = $derived(admin.stale || isOverdue(admin.lastUpdatedAt, now));
 const sentence = $derived(
 	headline({
 		sloStatus: admin.sloStatus,
 		serviceHealth: admin.systemMetrics?.serviceHealth ?? [],
-		staleSince: admin.stale ? checkedAt : null,
+		staleSince: stale ? checkedAt : null,
 	}),
 );
 /** The failure that belongs beside these controls, if any. */
@@ -179,6 +193,7 @@ const unread = $derived(
 		!admin.health && "the projection",
 		!admin.sloStatus && "the SLOs",
 		!admin.systemMetrics && "the system metrics",
+		!admin.reprojectRuns && "the reprojection runs",
 	].filter(Boolean),
 );
 
@@ -205,7 +220,7 @@ async function retry(source: { fetchData: () => Promise<void> } = admin) {
 {#snippet updated()}
 	{#if checkedAt}
 		<span class="t-meta slate num" data-role="updated-at">
-			{admin.stale ? "Loaded" : "Updated"} {checkedAt}
+			{stale ? "Loaded" : "Updated"} {checkedAt}
 		</span>
 	{/if}
 {/snippet}

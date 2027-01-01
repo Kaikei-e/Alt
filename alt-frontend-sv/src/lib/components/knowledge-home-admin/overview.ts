@@ -14,6 +14,11 @@ export function lagOf(slo: SLOStatusData | null): Lag {
 	return { seconds: sli.currentValue, limit: sli.targetValue };
 }
 
+/** Three polls of ten seconds: one slow answer is not a stall. */
+export function isOverdue(loadedAt: Date | null, now: number): boolean {
+	return loadedAt !== null && now - loadedAt.getTime() > 30_000;
+}
+
 export function formatLag(seconds: number): string {
 	const s = Math.round(seconds);
 	if (s < 60) return `${s} s`;

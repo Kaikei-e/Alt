@@ -15,7 +15,7 @@ interface Snapshot {
 	health: ProjectionHealthData | null;
 	flags: FeatureFlagsConfigData | null;
 	sloStatus: SLOStatusData | null;
-	reprojectRuns: ReprojectRunData[];
+	reprojectRuns: ReprojectRunData[] | null;
 	systemMetrics: SystemMetricsData | null;
 }
 
@@ -70,7 +70,7 @@ export function useKnowledgeHomeAdmin(
 	let health = $state<ProjectionHealthData | null>(null);
 	let flags = $state<FeatureFlagsConfigData | null>(null);
 	let sloStatus = $state<SLOStatusData | null>(null);
-	let reprojectRuns = $state<ReprojectRunData[]>([]);
+	let reprojectRuns = $state<ReprojectRunData[] | null>([]);
 	let reprojectDiff = $state<ReprojectDiffSummaryData | null>(null);
 	let auditResult = $state<ProjectionAuditData | null>(null);
 	let urlBackfillResult = $state<ArticleUrlBackfillResultData | null>(null);
@@ -219,7 +219,7 @@ export function useKnowledgeHomeAdmin(
 	};
 
 	const versionsOf = (reprojectRunId: string) =>
-		reprojectRuns.find((run) => run.reprojectRunId === reprojectRunId);
+		reprojectRuns?.find((run) => run.reprojectRunId === reprojectRunId);
 
 	const startReprojectAction = async (
 		mode: string,

@@ -8,10 +8,8 @@ let { distribution }: { distribution: { code: string; count: number }[] } =
 const max = $derived(Math.max(1, ...distribution.map((step) => step.count)));
 </script>
 
-<Section title="Reasons" data-role="reason-distribution">
-	{#if distribution.length === 0}
-		<p class="t-body slate">Run an audit to see the reasons.</p>
-	{:else}
+{#if distribution.length}
+	<Section title="Reasons" data-role="reason-distribution">
 		<table class="a-table">
 			<thead>
 				<tr>
@@ -32,8 +30,8 @@ const max = $derived(Math.max(1, ...distribution.map((step) => step.count)));
 				{/each}
 			</tbody>
 		</table>
-	{/if}
-</Section>
+	</Section>
+{/if}
 
 <style>
 	table {

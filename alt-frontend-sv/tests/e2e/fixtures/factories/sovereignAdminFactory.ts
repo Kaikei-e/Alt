@@ -132,7 +132,13 @@ export const AUDIT_RESULT = {
 		checkedAt: "2026-03-25T13:00:00Z",
 		sampleSize: 100,
 		mismatchCount: 2,
-		detailsJson: '{"mismatched_items":["article:1","article:2"]}',
+		detailsJson: JSON.stringify({
+			mismatches: [
+				{ type: "item_count_drift", from_count: 100, to_count: 120 },
+				{ type: "score_drift", from_avg_score: 0.6, to_avg_score: 0.8 },
+			],
+			diff: { from_item_count: 100, to_item_count: 120 },
+		}),
 	},
 };
 
