@@ -33,7 +33,7 @@ describe("Job Status page", () => {
 		await expect
 			.element(
 				page.getByRole("heading", {
-					name: "A recap is running, 5 of 8 stages done",
+					name: "A recap is running, 6 of 8 stages done",
 				}),
 			)
 			.toBeVisible();
@@ -108,5 +108,98 @@ describe("Job Status page", () => {
 		await expect.element(page.getByText("Offline")).toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
 		await expect.element(page.getByText("2 of 13 failed")).toBeVisible();
+	});
+
+	const job = (patch: object) => ({ ...idle.recent_jobs[0], ...patch });
+	const headline = (name: string | RegExp) =>
+		expect.element(page.getByRole("heading", { name })).toBeVisible();
+
+	it("does not call a morning update a recap, or lay recap stages on it", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue({
+			...idle,
+			active_job: {
+				...running.active_job,
+				current_stage: "morning_fetch",
+				stages_completed: [],
+				sub_stage_progress: null,
+				genre_progress: {},
+			},
+		} as JobProgressEvent);
+		await render(Page);
+
+		await headline("A morning update is running.");
+		await expect
+			.element(page.getByTestId("pipeline-progress"))
+			.not.toBeInTheDocument();
+	});
+
+	it("speaks of the last recap, past the morning updates after it", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue({
+			...idle,
+			recent_jobs: [
+				job({
+					job_id: "m",
+					status: "morning_completed",
+					kicked_at: "2026-01-01T00:00:00Z",
+				}),
+				idle.recent_jobs[1],
+			],
+		} as JobProgressEvent);
+		await render(Page);
+
+		await headline("No recap is running. The last one failed after Dedup.");
+	});
+
+	it("says a recap that has not finished a stage yet is starting", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue({
+			...idle,
+			recent_jobs: [
+				job({ status: "pending", last_stage: null, status_history: [] }),
+			],
+		} as JobProgressEvent);
+		await render(Page);
+
+		await headline("A recap is starting.");
+	});
+
+	it("puts what it knew in the past tense once updates are lost", async () => {
+		await render(Page);
+		await headline(/is running/);
+
+		vi.mocked(getJobProgress).mockRejectedValue(new Error("boom"));
+		await page.getByRole("button", { name: "Refresh" }).click();
+
+		await headline(/^A recap was running at \d\d:\d\d, 6 of 8 stages done$/);
+	});
+
+	it("keeps Retry under the focus until there is an answer", async () => {
+		let answer: (value: JobProgressEvent) => void = () => {};
+		vi.mocked(getJobProgress)
+			.mockRejectedValueOnce(new Error("boom"))
+			.mockImplementationOnce(
+				() => new Promise((resolve) => (answer = resolve)),
+			);
+		await render(Page);
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.element(page.getByText("Trying again…")).toBeVisible();
+		expect(document.activeElement?.textContent).toContain("Retry");
+		answer(running);
+		await headline(/is running/);
+		await expect.poll(() => document.activeElement?.tagName).toBe("H2");
+	});
+
+	it("says a recap is already running when the server does", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue(idle);
+		vi.mocked(triggerRecapJob).mockRejectedValue(
+			Object.assign(new Error("conflict"), { status: 409 }),
+		);
+		await render(Page);
+
+		await page.getByRole("button", { name: "Start job" }).click();
+
+		await expect
+			.element(page.getByText("A recap job is already running."))
+			.toBeVisible();
 	});
 });

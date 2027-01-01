@@ -21,11 +21,14 @@ const stats = JOB_PROGRESS_RESPONSE.stats as JobStats;
 const active = JOB_PROGRESS_WITH_ACTIVE_JOB.active_job as ActiveJobInfo;
 
 describe("JobStages", () => {
-	it("lists every stage and the genres being worked on", async () => {
+	it("lists every stage, and the failed genres ahead of the folded rest", async () => {
 		await render(JobStages, { job: active, history: [] });
 
 		await expect.element(page.getByText("Evidence")).toBeVisible();
 		expect(document.querySelectorAll("[data-stage-status]")).toHaveLength(8);
+		await expect.element(page.getByText("AI data 001")).toBeVisible();
+		await expect.element(page.getByText("Tech")).not.toBeVisible();
+		await page.getByText("2 other genres").click();
 		await expect.element(page.getByText("Tech")).toBeVisible();
 		await expect.element(page.getByText("5 clusters")).toBeVisible();
 	});
@@ -36,7 +39,7 @@ describe("JobHistory", () => {
 		await page.viewport(1280, 800);
 		await render(JobHistory, { jobs, stats });
 
-		await expect.element(page.getByText("stopped at Genre")).toBeVisible();
+		await expect.element(page.getByText("stopped after Dedup")).toBeVisible();
 		await expect.element(page.getByText("8 of 8")).toBeVisible();
 		const row = page.getByRole("button", { name: /job-001-/ });
 		await row.click();
@@ -48,6 +51,18 @@ describe("JobHistory", () => {
 		await expect
 			.element(page.getByRole("heading", { name: "Stage duration" }))
 			.not.toBeInTheDocument();
+	});
+
+	it("says a morning update is done, and what it was beside that", async () => {
+		await page.viewport(390, 844);
+		await render(JobHistory, {
+			jobs: [{ ...jobs[0], status: "morning_completed" } as RecentJobSummary],
+			stats,
+		});
+
+		await expect.element(page.getByText("Done")).toBeVisible();
+		await expect.element(page.getByText("Morning update")).toBeVisible();
+		await expect.element(page.getByText("of 8")).not.toBeInTheDocument();
 	});
 
 	it("opens a job in a sheet on a phone, closed by its close button", async () => {

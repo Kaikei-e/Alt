@@ -4,9 +4,21 @@ import {
 	JOB_PROGRESS_RESPONSE,
 	JOB_PROGRESS_WITH_ACTIVE_JOB,
 } from "../../../../../tests/e2e/fixtures/mockData";
-import { span, stageRows, stagesDone, stateOf, words } from "./jobView";
+import {
+	activeDone,
+	doneCount,
+	genreName,
+	kindOf,
+	span,
+	stageRows,
+	stateOf,
+	words,
+} from "./jobView";
 
-const recent = JOB_PROGRESS_RESPONSE.recent_jobs as [RecentJobSummary];
+const recent = JOB_PROGRESS_RESPONSE.recent_jobs as [
+	RecentJobSummary,
+	RecentJobSummary,
+];
 const active = JOB_PROGRESS_WITH_ACTIVE_JOB.active_job as ActiveJobInfo;
 
 describe("job status wording", () => {
@@ -23,37 +35,45 @@ describe("job status wording", () => {
 		expect(stateOf("completed")).toEqual({ tone: "ok", label: "Done" });
 		expect(stateOf("failed")).toEqual({ tone: "bad", label: "Failed" });
 		expect(stateOf("pending")).toEqual({ tone: "none", label: "Waiting" });
-		expect(stateOf("morning_completed").label).toBe("Morning update");
+		expect(stateOf("morning_completed").label).toBe("Done");
 	});
 
 	it("reads an identifier as words", () => {
 		expect(words("software_dev")).toBe("Software dev");
 	});
 
-	it("counts the stages a finished job went through", () => {
-		expect(stagesDone(recent[0])).toBe(8);
+	it("counts the stages written as finished, whether or not the job got further", () => {
+		expect(recent.map(doneCount)).toEqual([8, 3]);
+		expect(activeDone(active)).toBe(6);
 	});
 
-	it("puts the eight stages in order, with what is known about each", () => {
-		const rows = stageRows(
-			{
-				...active,
-				sub_stage_progress: {
-					phase: "evidence_building",
-					total_genres: 12,
-					completed_genres: 7,
-				},
-			},
-			recent[0].status_history,
+	it("tells a recap from the other jobs that share the list", () => {
+		expect(kindOf(recent[0])).toBe("recap");
+		expect(kindOf({ status: "morning_completed" })).toBe("morning");
+		expect(kindOf({ status: "running", current_stage: "morning_fetch" })).toBe(
+			"morning",
 		);
+		expect(kindOf({ status: "failed", last_stage: "cards_pipeline" })).toBe(
+			"cards",
+		);
+	});
+
+	it("names a sub-cluster of a genre with its number", () => {
+		expect(genreName("ai_data_001")).toBe("AI data 001");
+	});
+
+	it("runs the first unfinished stage, timing each from the row before it", () => {
+		const history = JOB_PROGRESS_WITH_ACTIVE_JOB.recent_jobs[0]
+			?.status_history as RecentJobSummary["status_history"];
+		const rows = stageRows(active, history);
 		expect(rows.map((r) => [r.name, r.state, r.detail])).toEqual([
 			["Fetch", "Done", "45 s"],
 			["Preprocess", "Done", "45 s"],
 			["Dedup", "Done", "30 s"],
 			["Genre", "Done", "30 s"],
 			["Select", "Done", "30 s"],
-			["Evidence", "Running", "7 of 12"],
-			["Dispatch", "Waiting", "–"],
+			["Evidence", "Done", "5 s"],
+			["Dispatch", "Running", "1 of 30"],
 			["Persist", "Waiting", "–"],
 		]);
 	});
