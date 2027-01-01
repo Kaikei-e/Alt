@@ -14,7 +14,7 @@ import {
 	startedBy,
 } from "#lib/components/recap/job-status/jobView.js";
 import { useJobProgress } from "#lib/hooks/useJobProgress.svelte.js";
-import type { TimeWindow } from "#lib/schema/dashboard.js";
+import type { ActiveJobInfo, TimeWindow } from "#lib/schema/dashboard.js";
 import { getLoadingStore } from "#lib/stores/loading.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import BackHeader from "#lib/ui/BackHeader.svelte";
@@ -203,49 +203,94 @@ const reason = $derived.by(() => {
 	return `A ${source} job is already running`;
 });
 
-const history = $derived(
-	data?.recent_jobs.find((j) => j.job_id === active?.job_id)?.status_history ??
-		[],
-);
-
 const newestFirst = $derived(
 	[...(data?.recent_jobs ?? [])].sort(
 		(a, b) => Date.parse(b.kicked_at) - Date.parse(a.kicked_at),
 	),
 );
 
+// A morning update that starts during a recap becomes the "active" job, so the list is asked too.
+const shown = $derived.by(() => {
+	if (!active) return undefined;
+	const history =
+		newestFirst.find((j) => j.job_id === active.job_id)?.status_history ?? [];
+	const own = kindOf({ ...active, status_history: history });
+	const recap =
+		own === "recap"
+			? undefined
+			: newestFirst.find(
+					(j) => j.status === "running" && kindOf(j) === "recap",
+				);
+	if (!recap) return { job: active, history, kind: own };
+	const job: ActiveJobInfo = {
+		...recap,
+		current_stage: recap.last_stage,
+		stage_index: 0,
+		stages_completed: [],
+		genre_progress: {},
+		total_articles: null,
+		user_article_count: null,
+		sub_stage_progress: null,
+	};
+	return { job, history: recap.status_history, kind: "recap" as const };
+});
+
 const live = $derived(!jobProgress.stale && !paused);
-const kind = $derived(active && kindOf({ ...active, status_history: history }));
+
+const RUNNING = {
+	recap: "A recap",
+	morning: "A morning update",
+	cards: "A topic cards job",
+	unknown: "A job",
+};
 
 const headline = $derived.by(() => {
 	if (!data) return "";
-	if (active) {
-		const what =
-			kind === "morning"
-				? "A morning update"
-				: kind === "cards"
-					? "A topic cards job"
-					: "A recap";
-		const is = live
-			? "is running"
-			: `was running at ${formatTime(new Date(received))}`;
-		return kind === "recap"
-			? `${what} ${is}, ${activeDone(active)} of 8 stages done`
-			: `${what} ${is}.`;
+	const at = live ? "" : ` at ${formatTime(new Date(received))}`;
+	const was = (verb: string) => (live ? `is ${verb}` : `was ${verb}${at}`);
+	if (shown) {
+		const what = RUNNING[shown.kind];
+		if (shown.kind === "unknown") return `${what} ${was("starting")}.`;
+		return shown.kind === "recap"
+			? `${what} ${was("running")}, ${activeDone(shown.job)} of 8 stages done`
+			: `${what} ${was("running")}.`;
 	}
-	const last = newestFirst.find((j) => kindOf(j) === "recap");
-	if (last?.status === "pending") return "A recap is starting.";
-	const idle = "No recap is running.";
-	if (last?.status === "failed") {
-		const after = last.last_stage ? ` after ${stageName(last.last_stage)}` : "";
-		return `${idle} The last one failed${after}.`;
+	const ours = newestFirst.filter((j) =>
+		["recap", "unknown"].includes(kindOf(j)),
+	);
+	const ended = ours.find(
+		(j) =>
+			kindOf(j) === "recap" &&
+			(j.status === "completed" || j.status === "failed"),
+	);
+	const outcome = (subject: string) => {
+		if (!ended) return "";
+		if (ended.status === "completed") return ` ${subject} finished.`;
+		const after = ended.last_stage
+			? ` after ${stageName(ended.last_stage)}`
+			: "";
+		return ` ${subject} failed${after}.`;
+	};
+	const newest = ours[0];
+	if (newest && kindOf(newest) === "unknown") {
+		const first =
+			newest.status === "failed"
+				? "A job failed before its first stage."
+				: `A job ${was("starting")}.`;
+		return `${first}${outcome("The last recap")}`;
 	}
-	return last?.status === "completed" ? `${idle} The last one finished.` : idle;
+	if (newest?.status === "pending") return `A recap ${was("starting")}.`;
+	return `No recap ${was("running")}.${outcome("The last one")}`;
 });
 
+// The figure beside it counts one day, so an older stage would not belong to it.
 const stoppedAfter = $derived(
-	newestFirst.find((j) => j.status === "failed" && kindOf(j) === "recap")
-		?.last_stage,
+	newestFirst.find(
+		(j) =>
+			j.status === "failed" &&
+			kindOf(j) === "recap" &&
+			now - Date.parse(j.kicked_at) < 86_400_000,
+	)?.last_stage,
 );
 
 // The rate is also 0 on a day without jobs, so the job count decides.
@@ -269,11 +314,11 @@ onMount(() => {
 const age = $derived(Math.max(0, Math.round((now - received) / 1000)));
 
 const elapsed = $derived(
-	active
+	shown
 		? Math.max(
 				0,
 				Math.floor(
-					((live ? now : received) - Date.parse(active.kicked_at)) / 1000,
+					((live ? now : received) - Date.parse(shown.job.kicked_at)) / 1000,
 				),
 			)
 		: 0,
@@ -344,22 +389,22 @@ const connection = $derived.by(() => {
 			</Notice>
 		{/if}
 
-		{#if active}
-			<div data-role="active-job" data-status={active.status}>
+		{#if shown}
+			<div data-role="active-job" data-status={shown.job.status}>
 				<p class="t-meta slate num meta">
-					<span>Started {formatTime(active.kicked_at)}</span>
-					<span>by {startedBy(active.trigger_source)}</span>
-					{#if active.total_articles}
-						<span>{pluralize(active.total_articles, "article")}</span>
+					<span>Started {formatTime(shown.job.kicked_at)}</span>
+					<span>by {startedBy(shown.job.trigger_source)}</span>
+					{#if shown.job.total_articles}
+						<span>{pluralize(shown.job.total_articles, "article")}</span>
 					{/if}
-					{#if active.user_article_count !== null}
-						<span>{active.user_article_count} yours</span>
+					{#if shown.job.user_article_count !== null}
+						<span>{shown.job.user_article_count} yours</span>
 					{/if}
 					<span>{span(elapsed)} {live ? "so far" : "by then"}</span>
-					<span class="t-code" data-role="active-job-id">{active.job_id}</span>
+					<span class="t-code" data-role="active-job-id">{shown.job.job_id}</span>
 				</p>
-				{#if kind === "recap"}
-					<JobStages job={active} {history} />
+				{#if shown.kind === "recap"}
+					<JobStages job={shown.job} history={shown.history} />
 				{/if}
 			</div>
 		{/if}

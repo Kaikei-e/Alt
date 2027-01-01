@@ -61,10 +61,12 @@ let connectionArea = $state<HTMLElement>();
 /** A button that succeeded is gone; its focus goes to what it brought. */
 async function keepFocus(target: HTMLElement | null | undefined) {
 	await tick();
-	if (document.activeElement === document.body) target?.focus();
+	if (document.activeElement === document.body) {
+		target?.focus({ preventScroll: true });
+	}
 }
 
-async function loadFigures() {
+async function loadFigures(retried = false) {
 	figuresBusy = true;
 	try {
 		const answer = await getDetailedFeedStatsClient();
@@ -75,7 +77,7 @@ async function loadFigures() {
 			unsummarized: answer.unsummarized_articles.amount,
 		};
 		figuresFailed = false;
-		void keepFocus(figuresArea);
+		if (retried) void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not load figures", error);
 		figuresFailed = true;
@@ -84,12 +86,12 @@ async function loadFigures() {
 	}
 }
 
-async function loadUnread() {
+async function loadUnread(retried = false) {
 	unreadBusy = true;
 	try {
 		unread = (await getUnreadCountClient()).count;
 		unreadFailed = false;
-		void keepFocus(figuresArea);
+		if (retried) void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not load the unread count", error);
 		unreadFailed = true;
@@ -98,7 +100,7 @@ async function loadUnread() {
 	}
 }
 
-async function loadSources() {
+async function loadSources(retried = false) {
 	sourcesBusy = true;
 	try {
 		const { links } = await listRSSFeedLinks(createClientTransport());
@@ -106,7 +108,7 @@ async function loadSources() {
 			["warning", "error", "inactive"].includes(link.healthStatus),
 		).length;
 		sourcesFailed = false;
-		void keepFocus(figuresArea);
+		if (retried) void keepFocus(figuresArea);
 	} catch (error) {
 		console.error("Could not check the feed sources", error);
 		sourcesFailed = true;
@@ -163,7 +165,7 @@ const broken = $derived(Boolean(trends.error) || trendsBusy);
 
 const retryFigures = () => {
 	reconnect();
-	void loadFigures();
+	void loadFigures(true);
 };
 
 const granularity = $derived(
@@ -306,7 +308,7 @@ const charts = $derived(
 		<Notice tone="warn">
 			Could not load the unread count.
 			{#snippet action()}
-				<Button variant="quiet" busy={unreadBusy} onclick={loadUnread}>Retry</Button>
+				<Button variant="quiet" busy={unreadBusy} onclick={() => loadUnread(true)}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}
@@ -314,7 +316,7 @@ const charts = $derived(
 		<Notice tone="warn">
 			Could not check the feed sources.
 			{#snippet action()}
-				<Button variant="quiet" busy={sourcesBusy} onclick={loadSources}>Retry</Button>
+				<Button variant="quiet" busy={sourcesBusy} onclick={() => loadSources(true)}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}

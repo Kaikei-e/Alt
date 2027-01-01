@@ -76,6 +76,26 @@ const line = $derived(
 );
 
 let picked = $state<string>();
+// One tab stop for the whole chart: the arrows move along it.
+let stop = $state<string>();
+const tabbed = $derived(
+	points.find((p) => p.timestamp === stop) ?? points.at(-1),
+);
+
+function move(event: KeyboardEvent, index: number) {
+	const to = {
+		ArrowLeft: index - 1,
+		ArrowRight: index + 1,
+		Home: 0,
+		End: points.length - 1,
+	}[event.key];
+	const point = to === undefined ? undefined : points[to];
+	if (!point) return;
+	event.preventDefault();
+	const all = (event.currentTarget as HTMLElement).parentElement;
+	all?.querySelectorAll("button")[to as number]?.focus();
+	stop = picked = point.timestamp;
+}
 const chosen = $derived(points.find((p) => p.timestamp === picked));
 
 function pick(timestamp: string | undefined) {
@@ -118,7 +138,12 @@ const ticks = $derived.by(() => {
 		class={bars ? "bar" : "hit"}
 		style:left={bars ? undefined : `${slice(points.indexOf(point)).from}%`}
 		style:width={bars ? undefined : `${slice(points.indexOf(point)).width}%`}
-		onclick={() => pick(point.timestamp)}
+		tabindex={point === tabbed ? 0 : -1}
+		onclick={() => {
+			stop = point.timestamp;
+			pick(point.timestamp);
+		}}
+		onkeydown={(event) => move(event, points.indexOf(point))}
 		onblur={() => {
 			if (picked === point.timestamp) picked = undefined;
 		}}

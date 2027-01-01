@@ -61,12 +61,13 @@ export function genreName(genre: string): string {
 	return number ? `${genreLabel(genre)} ${number}` : genreLabel(genre);
 }
 
-export type JobKind = "recap" | "morning" | "cards";
+export type JobKind = "recap" | "morning" | "cards" | "unknown";
 
 export const KINDS: Record<JobKind, string> = {
 	recap: "Recap",
 	morning: "Morning update",
 	cards: "Topic cards",
+	unknown: "Unknown",
 };
 
 /** Morning updates and topic cards share the job table with recaps. */
@@ -75,6 +76,7 @@ export function kindOf(job: {
 	last_stage?: string | null;
 	current_stage?: string | null;
 	status_history?: StatusTransition[];
+	trigger_source?: TriggerSource;
 }): JobKind {
 	const stages = [
 		job.last_stage,
@@ -86,7 +88,13 @@ export function kindOf(job: {
 	if (job.status === "morning_completed" || prefixed("morning_")) {
 		return "morning";
 	}
-	return prefixed("cards_") ? "cards" : "recap";
+	if (prefixed("cards_")) return "cards";
+	// Only the reader starts recaps alone: the worker reports both other kinds as the system's.
+	const recap =
+		stages.some(Boolean) ||
+		job.status === "completed" ||
+		job.trigger_source === "user";
+	return recap ? "recap" : "unknown";
 }
 
 function stagesThrough(stages: (string | null | undefined)[]): number {

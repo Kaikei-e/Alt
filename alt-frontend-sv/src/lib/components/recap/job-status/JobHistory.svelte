@@ -36,6 +36,9 @@ function toggle(job: RecentJobSummary) {
 
 function stages(job: RecentJobSummary): string {
 	const kind = kindOf(job);
+	if (kind === "unknown") {
+		return job.status === "failed" ? "no stage finished" : "–";
+	}
 	if (kind !== "recap") return KINDS[kind];
 	if (job.status !== "failed") return `${doneCount(job)} of 8`;
 	return job.last_stage
@@ -64,8 +67,10 @@ function stages(job: RecentJobSummary): string {
 					<span class="state"><Status {...stateOf(job.status)} /></span>
 					<span class="when num">{formatDate(job.kicked_at)}, {formatTime(job.kicked_at)}</span>
 					<span class="time num">{span(job.duration_secs)}</span>
-					<span class="stages">{stages(job)}</span>
-					<span class="by">{words(startedBy(job.trigger_source))}</span>
+					<span class="meta">
+						<span class="by">{words(startedBy(job.trigger_source))}</span>
+						<span class="stages">{stages(job)}</span>
+					</span>
 					<span class="id t-code" title={job.job_id}>{job.job_id.slice(0, 12)}</span>
 				</button>
 				{#if open && isDesktop()}
@@ -106,10 +111,10 @@ function stages(job: RecentJobSummary): string {
 	.row {
 		display: grid;
 		width: 100%;
-		grid-template-columns: 6rem auto minmax(0, 1fr) auto;
+		grid-template-columns: 6rem minmax(0, 1fr) auto;
 		grid-template-areas:
-			"state when when time"
-			"state by stages time";
+			"state when time"
+			"state meta time";
 		align-items: center;
 		column-gap: var(--space-2);
 		padding: var(--space-2) 0;
@@ -142,6 +147,13 @@ function stages(job: RecentJobSummary): string {
 		font-size: var(--text-meta);
 		font-weight: 400;
 	}
+	/* Wraps on a narrow phone; beside the sidebar its two parts are columns of the row. */
+	.meta {
+		grid-area: meta;
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: var(--space-2);
+	}
 	.by {
 		grid-area: by;
 	}
@@ -158,6 +170,9 @@ function stages(job: RecentJobSummary): string {
 		padding: var(--space-3) 0 var(--space-5);
 	}
 	@media (width >= 64rem) {
+		.meta {
+			display: contents;
+		}
 		.head,
 		.row {
 			display: grid;

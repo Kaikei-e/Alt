@@ -104,22 +104,6 @@ export function calculateJobMetrics(
 }
 
 /**
- * Format duration as human-readable string with units
- */
-export function formatDurationWithUnits(seconds: number): string {
-	if (seconds === 0) return "-";
-	if (seconds < 60) return `${seconds}s`;
-	if (seconds < 3600) {
-		const mins = Math.floor(seconds / 60);
-		const secs = seconds % 60;
-		return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-	}
-	const hours = Math.floor(seconds / 3600);
-	const mins = Math.floor((seconds % 3600) / 60);
-	return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-}
-
-/**
  * Get performance label based on ratio
  */
 export function getPerformanceLabel(ratio: number | null): {
@@ -137,16 +121,4 @@ export function getPerformanceLabel(ratio: number | null): {
 	} else {
 		return { label: "Slow", color: "red" };
 	}
-}
-
-/**
- * Calculate the percentage width for a stage duration bar
- * relative to the maximum duration among all stages
- */
-export function calculateBarWidth(
-	durationSecs: number,
-	maxDurationSecs: number,
-): number {
-	if (maxDurationSecs === 0 || durationSecs === 0) return 0;
-	return Math.round((durationSecs / maxDurationSecs) * 100);
 }
