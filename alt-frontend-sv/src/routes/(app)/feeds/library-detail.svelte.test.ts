@@ -18,9 +18,23 @@ import {
 	unqueueArticle,
 } from "#lib/connect/reading.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
+import type { ReaderOverlayRouteState } from "#lib/reader/types.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { CONNECTION_RECOVERY_KEY } from "#lib/stores/connection-recovery.svelte.js";
 import { createRenderFeed } from "../../../../tests/fixtures/feeds";
+
+let appState = $state<{ reader?: ReaderOverlayRouteState }>({});
+vi.mock("$app/state", () => ({
+	page: {
+		data: {},
+		params: {},
+		url: new URL("http://localhost/feeds"),
+		get state() {
+			return appState;
+		},
+	},
+}));
 
 vi.mock("#lib/api/client/feeds.js", { spy: true });
 vi.mock("#lib/api/client/articles.js", { spy: true });
@@ -45,6 +59,7 @@ vi.mock("$app/navigation", () => ({
 	replaceState: vi.fn(),
 }));
 
+import { afterNavigate, snapshot } from "$app/navigation";
 import Page from "./+page.svelte";
 import "../../layout.css";
 
@@ -68,11 +83,23 @@ const serve = (data: RenderFeed[]) => {
 	}
 };
 
+let recover: () => void = () => {};
+const recovery = {
+	subscribe(callback: (info: { reason: string }) => void) {
+		recover = () => callback({ reason: "test" });
+		return () => {};
+	},
+};
+
 async function desk(data: RenderFeed[] = [ONE, TWO, THREE]) {
 	serve(data);
 	await page.viewport(1280, 800);
-	await render(Page, { props: { data: { initialFeeds: [] } } });
+	const view = await render(Page, {
+		props: { data: { initialFeeds: [] } },
+		context: new Map([[CONNECTION_RECOVERY_KEY, recovery]]),
+	});
 	await expect.element(panel()).toBeInTheDocument();
+	return view;
 }
 
 const panel = () => page.getByRole("region", { name: "Selected article" });
@@ -107,6 +134,9 @@ describe("Library on a desk", () => {
 		vi.mocked(registerFavoriteFeedClient).mockReset();
 		vi.mocked(registerFavoriteFeedClient).mockResolvedValue({ message: "ok" });
 		vi.mocked(openReaderOverlay).mockReset();
+		vi.mocked(snapshot).mockClear();
+		vi.mocked(afterNavigate).mockClear();
+		appState = {};
 	});
 
 	it("starts on the first row and changes with a press, opening nothing", async () => {
@@ -316,5 +346,160 @@ describe("Library on a desk", () => {
 		await userEvent.keyboard("{Escape}");
 
 		await expect.element(row(TWO)).toHaveFocus();
+	});
+
+	const saved = () => {
+		const calls = vi.mocked(snapshot).mock.calls;
+		return calls.find(([o]) => o.id === "library-selection")?.[0];
+	};
+
+	it("comes back to the selected article after a tag's page", async () => {
+		const view = await desk();
+		await row(TWO).click();
+		const kept = saved()?.capture();
+		expect(kept).toBe(TWO.normalizedUrl);
+		await view.unmount();
+		vi.mocked(snapshot).mockClear();
+		vi.mocked(afterNavigate).mockClear();
+
+		await desk();
+		for (const [after] of vi.mocked(afterNavigate).mock.calls) {
+			after({ type: "popstate" } as Parameters<typeof after>[0]);
+		}
+		saved()?.restore(kept as never);
+
+		await expect.element(shown()).toHaveTextContent(TWO.title);
+	});
+
+	const summarizes = () =>
+		vi
+			.mocked(streamSummarizeWithAbortAdapter)
+			.mockImplementation((_transport, _options, onChunk) => {
+				setTimeout(() => onChunk("Short version."), 50);
+				return new AbortController();
+			});
+
+	it("hands the focus on when the pressed button goes", async () => {
+		summarizes();
+		await desk();
+		const said = panel().getByRole("status");
+		await expect.element(said).toBeInTheDocument();
+
+		(button("Summarize").element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect
+			.element(panel().getByRole("heading", { name: "Summary by Alt" }))
+			.toHaveFocus();
+
+		(button("Add to Favorites").element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(said).toHaveTextContent("Added to Favorites");
+		await expect.element(said).toHaveFocus();
+	});
+
+	it("leaves the focus alone when the reader has moved it", async () => {
+		const saving = Promise.withResolvers<{ message: string }>();
+		vi.mocked(registerFavoriteFeedClient).mockReturnValue(saving.promise);
+		await desk();
+
+		await button("Add to Favorites").click();
+		(button("Read").element() as HTMLElement).focus();
+		saving.resolve({ message: "ok" });
+
+		await expect.element(panel()).toMatchTextContent("Added to Favorites");
+		await expect.element(button("Read")).toHaveFocus();
+	});
+
+	it("names the article when a save fails after its panel has gone", async () => {
+		const favorite = Promise.withResolvers<{ message: string }>();
+		vi.mocked(registerFavoriteFeedClient).mockReturnValue(favorite.promise);
+		const queue = Promise.withResolvers<never>();
+		vi.mocked(queueArticle).mockReturnValue(queue.promise);
+		await desk();
+
+		await button("Add to Favorites").click();
+		await row(TWO).click();
+		favorite.reject(new Error("boom"));
+		await expect
+			.element(page.getByText(`${ONE.title}: Could not add to Favorites.`))
+			.toBeInTheDocument();
+
+		await pause(600);
+		await button("Read today").click();
+		await row(ONE).click();
+		queue.reject(new Error("boom"));
+		await expect
+			.element(page.getByText(`${TWO.title}: Could not add to Read today.`))
+			.toBeInTheDocument();
+	});
+
+	const reading = () => {
+		appState = { reader: {} as ReaderOverlayRouteState };
+	};
+
+	it("leaves Escape to the reader open over it", async () => {
+		await desk();
+		(button("Read").element() as HTMLElement).focus();
+		reading();
+
+		await userEvent.keyboard("{Escape}");
+
+		await expect.element(button("Read")).toHaveFocus();
+	});
+
+	it("goes to the next title when the reader closes on a marked article", async () => {
+		await desk();
+		await button("Read").click();
+		const context = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
+		reading();
+		const item = context?.items?.[0];
+		if (item) await context?.onMarkAsRead?.(item);
+		await expect.element(shown()).toHaveTextContent(TWO.title);
+		(document.activeElement as HTMLElement | null)?.blur();
+
+		appState = {};
+
+		await expect.element(shown()).toHaveFocus();
+	});
+
+	it("puts the focus on the row when the window narrows", async () => {
+		await desk();
+		(button("Read").element() as HTMLElement).focus();
+
+		await page.viewport(820, 1180);
+
+		await expect.element(row(ONE)).toHaveFocus();
+	});
+
+	it("asks for no tags while the panel is hidden", async () => {
+		await desk();
+		await page.viewport(820, 1180);
+		await pause(200);
+
+		await page
+			.getByRole("button", { name: `Mark as read: ${ONE.title}` })
+			.click();
+		await pause(200);
+		expect(getArticleTagsClient).toHaveBeenCalledTimes(1);
+
+		await page.viewport(1280, 800);
+		await expect
+			.element(panel().getByRole("link", { name: "tag-of-article-2" }))
+			.toBeInTheDocument();
+		expect(getArticleTagsClient).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps the summary when a recovered connection reloads the list", async () => {
+		summarizes();
+		await desk();
+		await button("Summarize").click();
+		await expect.element(panel()).toMatchTextContent("Short version.");
+
+		recover();
+		await pause(300);
+
+		await expect.element(panel()).toMatchTextContent("Short version.");
+		expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+		expect(getArticleTagsClient).toHaveBeenCalledTimes(1);
 	});
 });
