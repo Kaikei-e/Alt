@@ -19,26 +19,18 @@ import RetentionStatusPanel from "./RetentionStatusPanel.svelte";
 const MOBILE_VIEWPORT = { width: 375, height: 667 };
 
 describe("Knowledge Home Admin mobile layout (375px)", () => {
-	it("AdminTabNavigation stays within 375px width and scrolls horizontally to reach Observability", async () => {
+	it("AdminTabNavigation stays within 375px width and reaches Observability", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const onTabChange = vi.fn();
-		const { container } = await render(AdminTabNavigation, {
+		await render(AdminTabNavigation, {
 			props: { activeTab: "overview", onTabChange },
 		});
 
-		const nav = container.querySelector<HTMLElement>(
-			'[data-role="admin-tab-nav"]',
-		);
-		expect(nav).not.toBeNull();
-		if (!nav) throw new Error("expected admin-tab-nav");
-		const navRect = nav.getBoundingClientRect();
-		expect(navRect.right).toBeLessThanOrEqual(MOBILE_VIEWPORT.width + 1);
-		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+		const select = page.getByRole("combobox", { name: "Section" });
+		expect(select.element().getBoundingClientRect().right).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-
-		const obsButton = page.getByRole("button", { name: "Observability" });
-		await obsButton.click();
+		await select.selectOptions("observability");
 		expect(onTabChange).toHaveBeenCalledWith("observability");
 	});
 

@@ -1,9 +1,27 @@
 import "../../../routes/layout.css";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import AdminTabNavigation from "./AdminTabNavigation.svelte";
 import GlanceFigures from "./GlanceFigures.svelte";
 import ProjectionStatusPanel from "./ProjectionStatusPanel.svelte";
+
+describe("section menu", () => {
+	it("is a labelled select that says where it is among the seven", async () => {
+		const onTabChange = vi.fn();
+		await render(AdminTabNavigation, {
+			props: { activeTab: "overview", onTabChange },
+		});
+
+		const select = page.getByRole("combobox", { name: "Section" });
+		await expect.element(select).toHaveValue("overview");
+		await expect
+			.element(page.getByRole("option", { name: "Overview, 1 of 7" }))
+			.toBeInTheDocument();
+		await select.selectOptions("observability");
+		expect(onTabChange).toHaveBeenCalledWith("observability");
+	});
+});
 
 describe("at a glance", () => {
 	it("shows the budget left, the measured lag against its limit and the services", async () => {
