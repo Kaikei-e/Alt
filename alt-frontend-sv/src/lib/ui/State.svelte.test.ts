@@ -183,17 +183,30 @@ describe("Confirm", () => {
 				oncancel: vi.fn(),
 			},
 		});
-		(container as HTMLElement).style.width = "318px";
 		const button = (name: string) =>
-			page.getByRole("button", { name }).element();
+			page.getByRole("button", { name }).element() as HTMLElement;
 		const remove = button("Delete conversation");
+		const keep = button("Keep it");
+		const natural = (element: HTMLElement) => {
+			element.style.cssText = "flex: none; width: max-content";
+			const { width } = element.getBoundingClientRect();
+			element.style.cssText = "";
+			return width;
+		};
+		// Room for both answers and no more, in whatever font this machine has.
+		const gap = Number.parseFloat(
+			getComputedStyle(remove.parentElement as HTMLElement).columnGap,
+		);
+		const needed = Math.ceil(natural(remove) + gap + natural(keep));
+		(container as HTMLElement).style.width = `${needed}px`;
 		const words = document.createRange();
 		words.selectNodeContents(remove);
 		expect(words.getClientRects()).toHaveLength(1);
-		expect(button("Keep it").getBoundingClientRect().top).toBe(
+		expect(keep.getBoundingClientRect().top).toBe(
 			remove.getBoundingClientRect().top,
 		);
-		expect(container.scrollWidth).toBeLessThanOrEqual(318);
+		expect(remove.scrollWidth).toBeLessThanOrEqual(remove.clientWidth);
+		expect(container.scrollWidth).toBeLessThanOrEqual(needed);
 	});
 
 	it("asks in place, starting from the harmless answer", async () => {

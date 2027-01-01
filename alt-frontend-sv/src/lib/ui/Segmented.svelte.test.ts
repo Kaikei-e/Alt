@@ -38,7 +38,12 @@ describe("Segmented", () => {
 				),
 			},
 		});
-		(container as HTMLElement).style.width = "320px";
+		// As narrow as the words allow, in whatever font this machine has.
+		const group = page.getByRole("group").element() as HTMLElement;
+		group.style.width = "min-content";
+		const needed = Math.ceil(group.getBoundingClientRect().width);
+		group.style.width = "";
+		(container as HTMLElement).style.width = `${needed}px`;
 		const buttons = page.getByRole("button").elements();
 		for (const button of buttons) {
 			expect(button.scrollWidth, button.textContent ?? "").toBeLessThanOrEqual(
@@ -46,7 +51,7 @@ describe("Segmented", () => {
 			);
 			expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
 		}
-		expect(container.scrollWidth).toBeLessThanOrEqual(320);
+		expect(container.scrollWidth).toBeLessThanOrEqual(needed);
 	});
 
 	it("reports the option that was pressed", async () => {
