@@ -309,6 +309,20 @@ describe("useKnowledgeHomeAdmin", () => {
 		expect(admin.actionError).toBeNull();
 	});
 
+	it("names the run an action is working on", async () => {
+		const admin = useKnowledgeHomeAdmin(
+			vi.fn().mockResolvedValue(initialSnapshot),
+			vi.fn().mockResolvedValue(undefined),
+		);
+
+		for (const act of [admin.swapReproject, admin.rollbackReproject]) {
+			const pending = act("r1");
+			expect(admin.activeJobId).toBe("r1");
+			await pending;
+			expect(admin.activeJobId).toBeNull();
+		}
+	});
+
 	it("executes startReproject, swapReproject, and rollbackReproject via actionRunner and refreshes", async () => {
 		const fetcher = vi.fn().mockResolvedValue(initialSnapshot);
 		const actionRunner = vi
