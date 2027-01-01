@@ -6,6 +6,8 @@
  * (MorningLetterSection, Timestamp).
  */
 
+import { genreLabel } from "#lib/reading/recap-summary.js";
+
 interface Section {
 	key: string;
 	title: string;
@@ -48,42 +50,10 @@ export function orderSections<T extends Section>(sections: T[]): T[] {
 	});
 }
 
-export function formatLetterDate(
-	targetDate: string,
-	_editionTimezone?: string,
-): string {
-	// Decompose civil date string directly — no new Date() to avoid timezone off-by-one
-	const parts = targetDate.split("-");
-	if (parts.length !== 3) return targetDate;
-
-	const [year, monthStr, dayStr] = parts;
-	if (year === undefined || monthStr === undefined || dayStr === undefined) {
-		return targetDate;
-	}
-	const month = parseInt(monthStr, 10);
-	const day = parseInt(dayStr, 10);
-
-	return `${year}-${month}-${day}`;
-}
-
-export function formatEditionDateline({
-	targetDate,
-	editionTimezone,
-	isCurrent,
-}: {
-	targetDate?: string;
-	editionTimezone?: string;
-	isCurrent: boolean;
-}): string {
-	const formattedDate = targetDate
-		? formatLetterDate(targetDate, editionTimezone)
-		: "";
-	if (isCurrent) {
-		return formattedDate
-			? `Today's Edition · ${formattedDate}`
-			: "Today's Edition";
-	}
-	return formattedDate || "Latest Edition";
+/** The edition's civil date, as that day in the reader's own zone. */
+export function civilDate(targetDate: string | undefined): Date | undefined {
+	const [year, month, day] = (targetDate ?? "").split("-").map(Number);
+	return year && month && day ? new Date(year, month - 1, day) : undefined;
 }
 
 export function getSectionDisplayTitle(
@@ -94,8 +64,7 @@ export function getSectionDisplayTitle(
 	// by_genre:<genre> and by_theme:<slug> → derive from key.
 	let derived = "";
 	if (section.key.startsWith("by_genre:")) {
-		const genre = section.key.slice("by_genre:".length);
-		derived = genre.charAt(0).toUpperCase() + genre.slice(1);
+		derived = genreLabel(section.key.slice("by_genre:".length));
 	} else if (section.key.startsWith("by_theme:")) {
 		const theme = section.key.slice("by_theme:".length);
 		derived = theme

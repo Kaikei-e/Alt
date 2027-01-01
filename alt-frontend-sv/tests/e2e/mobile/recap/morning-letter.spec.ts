@@ -66,7 +66,7 @@ test.describe("Mobile Morning Letter", () => {
 			}),
 		);
 		await mobileMorningLetterPage.goto();
-		await page.getByRole("button", { name: /^2026-04-06/ }).click();
+		await page.getByRole("button", { name: /Mon, Apr 6/ }).click();
 
 		await expect(page.getByText("Linkers got quicker.")).toBeVisible();
 		await expect(page.getByText("Databases got smaller.")).toHaveCount(0);
@@ -81,7 +81,7 @@ test.describe("Mobile Morning Letter", () => {
 		);
 		await mobileMorningLetterPage.goto();
 		const generate = page.getByRole("button", {
-			name: "Generate today's letter",
+			name: "Write it now",
 		});
 		await generate.click();
 

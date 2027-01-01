@@ -18,7 +18,7 @@ export class MobileMorningLetterPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageHeader = page.locator(".mobile-edition-dateline").first();
+		this.pageHeader = page.locator(".a-screen").first();
 		this.chatToggle = page.getByRole("button", { name: /follow-up/i });
 		this.chatInput = page.getByPlaceholder(
 			/ask about the briefing|ask about this edition/i,

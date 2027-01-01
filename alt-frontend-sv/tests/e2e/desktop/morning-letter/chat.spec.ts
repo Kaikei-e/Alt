@@ -30,11 +30,8 @@ test.describe("Desktop Morning Letter Chat", () => {
 	test("renders page title and welcome message", async () => {
 		await morningLetterPage.goto();
 
-		// Verify page title — the h1 dateline says "Latest Edition" when no letter is loaded
-		await expect(morningLetterPage.pageTitle).toBeVisible();
-		await expect(morningLetterPage.pageTitle).toContainText(
-			/latest edition|today's edition/i,
-		);
+		// With no letter there is no edition day, only the screen's name
+		await expect(morningLetterPage.pageTitle).toContainText("Morning Letter");
 
 		// Verify welcome message
 		await morningLetterPage.waitForWelcomeMessage();

@@ -28,8 +28,8 @@ export class DesktopMorningLetterPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		// Page elements — the h1 now reads "Today's Edition" (or a formatted date)
-		this.pageTitle = page.locator(".edition-dateline").first();
+		// The screen's name and the edition's day
+		this.pageTitle = page.locator(".a-screen").first();
 
 		// Chat container
 		this.chatContainer = page.locator(".letter-chat");

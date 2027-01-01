@@ -1,144 +1,69 @@
 <script lang="ts">
-import type {
-	MorningLetterBulletEnrichment,
-	MorningLetterSourceProto,
-} from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
+import type { MorningLetterBulletEnrichment } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
+import Section from "#lib/ui/Section.svelte";
+import SourceList from "#lib/ui/SourceList.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { sanitizeRelativePath } from "#lib/utils/urlSafety.js";
 
 type Props = {
-	sources: MorningLetterSourceProto[];
-	enrichments: MorningLetterBulletEnrichment[];
+	/** The sources whose article has a title, in the order they are numbered. */
+	named: MorningLetterBulletEnrichment[];
+	unnamedCount: number;
 	loading: boolean;
+	error: boolean;
+	onretry?: () => void;
+	idPrefix: string;
 };
 
-let { sources, enrichments, loading }: Props = $props();
+let { named, unnamedCount, loading, error, onretry, idPrefix }: Props =
+	$props();
 
-const sourceIds = $derived([...new Set(sources.map((s) => s.articleId))]);
-const articleById = $derived(new Map(enrichments.map((e) => [e.articleId, e])));
-const named = $derived(
-	sourceIds.flatMap((id) => {
-		const article = articleById.get(id);
-		return article?.articleTitle ? [article] : [];
-	}),
+let heading = $state<HTMLElement | null>(null);
+// Once asked for again the section stays, or the focus in it would be lost.
+let retried = $state(false);
+
+const sources = $derived(
+	named.map((article) => ({
+		title: article.articleTitle,
+		detail: article.feedTitle,
+		href: sanitizeRelativePath(article.articleAltHref) ?? undefined,
+	})),
 );
-const unnamedCount = $derived(sourceIds.length - named.length);
+const rest = $derived(
+	named.length > 0
+		? `and ${unnamedCount} more`
+		: `${unnamedCount} ${unnamedCount === 1 ? "article" : "articles"}`,
+);
 </script>
 
-{#if loading}
-	<div class="sources-loading">
-		<div class="loading-pulse"></div>
-		<span class="loading-text">Loading sources&hellip;</span>
-	</div>
-{:else if sourceIds.length > 0}
-	<section class="letter-sources" aria-label="Sources">
-		<h2 class="sources-heading">Sources</h2>
-		<ul class="sources-list">
-			{#each named as article (article.articleId)}
-				{@const href = sanitizeRelativePath(article.articleAltHref)}
-				<li class="source-item">
-					{#if href}
-						<a class="source-title" {href}>{article.articleTitle}</a>
-					{:else}
-						<span class="source-title">{article.articleTitle}</span>
-					{/if}
-					{#if article.feedTitle}
-						<span class="source-feed">{article.feedTitle}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if unnamedCount > 0}
-			<p class="source-count">
-				{named.length > 0 ? "and " : ""}{unnamedCount}
-				{named.length > 0 ? "more " : ""}{unnamedCount === 1 ? "article" : "articles"}
-			</p>
+{#if loading || error || retried || named.length + unnamedCount > 0}
+	<Section title="Sources" bind:heading>
+		{#snippet action()}
+			{#if !loading && unnamedCount > 0 && named.length > 0}
+				<span class="t-meta slate">{rest}</span>
+			{/if}
+		{/snippet}
+		{#if loading}
+			<StateBlock state="loading" label="Loading sources" />
+		{:else}
+			{#if named.length > 0}
+				<SourceList {sources} {idPrefix} />
+			{:else if unnamedCount > 0}
+				<p class="t-meta slate">{rest}</p>
+			{:else if !error}
+				<p class="t-meta slate">This letter names no sources.</p>
+			{/if}
+			{#if error}
+				<StateBlock
+					state="error"
+					title="Could not load sources."
+					onretry={() => {
+						retried = true;
+						heading?.focus();
+						onretry?.();
+					}}
+				/>
+			{/if}
 		{/if}
-	</section>
+	</Section>
 {/if}
-
-<style>
-	.letter-sources {
-		margin-top: 0.5rem;
-		padding-top: 0.75rem;
-		border-top: 1px solid var(--surface-border, #c8c8c8);
-	}
-
-	.sources-heading {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.65rem;
-		font-weight: 700;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--alt-ash, #999);
-		margin: 0 0 0.3rem;
-	}
-
-	.sources-list {
-		list-style: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	.source-item {
-		padding: 0.35rem 0;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		line-height: 1.4;
-	}
-
-	.source-title {
-		color: var(--alt-charcoal, #1a1a1a);
-		overflow-wrap: anywhere;
-	}
-
-	a.source-title {
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.source-feed,
-	.source-count {
-		font-family: var(--font-mono, "IBM Plex Mono", monospace);
-		font-size: 0.65rem;
-		color: var(--alt-slate, #555);
-	}
-
-	.source-feed {
-		margin-left: 0.4rem;
-	}
-
-	.source-count {
-		margin: 0.35rem 0 0;
-	}
-
-	.sources-loading {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin-top: 0.5rem;
-	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash, #999);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.loading-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.75rem;
-		font-style: italic;
-		color: var(--alt-ash, #999);
-	}
-
-	@keyframes pulse {
-		0%, 100% { opacity: 0.3; }
-		50% { opacity: 1; }
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.loading-pulse { animation: none; opacity: 0.6; }
-	}
-</style>

@@ -1,5 +1,4 @@
 <script lang="ts">
-import { AlertTriangle } from "@lucide/svelte";
 import SurfaceStatusBanner from "#lib/components/recap/SurfaceStatusBanner.svelte";
 import { convertProtoSurfaceStatus } from "#lib/connect/recap.js";
 import type {
@@ -7,6 +6,7 @@ import type {
 	MorningLetterDocument,
 	MorningLetterSourceProto,
 } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
+import { langOf } from "#lib/ui/format.js";
 import { evaluateSurfaceStatus } from "#lib/utils/surface-status.js";
 import ArticleDeck from "./ArticleDeck.svelte";
 import LetterSources from "./LetterSources.svelte";
@@ -41,39 +41,69 @@ let {
 	onPreviousLetterSelected,
 }: Props = $props();
 
+const id = $props.id();
 const orderedSections = $derived(orderSections(letter.body?.sections ?? []));
 const surfaceStatus = $derived(convertProtoSurfaceStatus(letter.surfaceStatus));
 const isCurrent = $derived(evaluateSurfaceStatus(surfaceStatus).isCurrent);
 const throughLine = $derived(letter.body?.throughLine ?? "");
 const previousRef = $derived(letter.body?.previousLetterRef);
+const about = $derived(
+	[
+		letter.body?.sourceRecapWindowDays &&
+			`Based on the ${letter.body.sourceRecapWindowDays}-day recap`,
+		letter.editionTimezone,
+		letter.isDegraded && "Partial edition",
+	]
+		.filter(Boolean)
+		.join(" · "),
+);
+
+const sourceIds = $derived([...new Set(sources.map((s) => s.articleId))]);
+const articleById = $derived(new Map(enrichments.map((e) => [e.articleId, e])));
+const named = $derived(
+	sourceIds.flatMap((articleId) => {
+		const article = articleById.get(articleId);
+		return article?.articleTitle ? [article] : [];
+	}),
+);
+const citedBy = $derived(
+	new Map(
+		orderedSections.map((section) => [
+			section.key,
+			named.flatMap((article, i) =>
+				sources.some(
+					(s) =>
+						s.sectionKey === section.key && s.articleId === article.articleId,
+				)
+					? [i + 1]
+					: [],
+			),
+		]),
+	),
+);
+
+let document_: HTMLElement;
+
+// A followed hash would add a history entry.
+function showSource(event: MouseEvent, n: number) {
+	event.preventDefault();
+	const source = document_.querySelector(`#${id}-${n}`);
+	source?.scrollIntoView({ block: "nearest" });
+	source?.querySelector<HTMLElement>("a")?.focus();
+}
 </script>
 
-{#snippet loadError(message: string, onRetry?: () => void)}
-	<div class="load-error" role="alert">
-		<span>{message}</span>
-		<button type="button" class="load-error-retry" onclick={onRetry}>
-			Retry
-		</button>
-	</div>
-{/snippet}
-
-<article class="letter-document">
+<article bind:this={document_} class="letter">
 	<SurfaceStatusBanner {surfaceStatus} />
 
+	{#if about}
+		<p class="t-meta slate" data-role={letter.isDegraded ? "degraded-badge" : undefined}>{about}</p>
+	{/if}
 	{#if throughLine}
-		<ThroughLineHero
-			throughLine={throughLine}
-			targetDate={letter.targetDate}
-			editionTimezone={letter.editionTimezone}
-			isDegraded={letter.isDegraded}
-		/>
-	{:else if letter.isDegraded}
-		<div class="flex items-center gap-2 mb-3">
-			<span class="edition-badge edition-badge--degraded">
-				<AlertTriangle class="h-3 w-3" />
-				Degraded
-			</span>
-		</div>
+		<ThroughLineHero {throughLine} />
+	{/if}
+	{#if letter.body?.lead}
+		<p class="t-body" lang={langOf(letter.body.lead)}>{letter.body.lead}</p>
 	{/if}
 
 	{#if previousRef}
@@ -84,131 +114,44 @@ const previousRef = $derived(letter.body?.previousLetterRef);
 		/>
 	{/if}
 
-	<!-- Recap window -->
-	{#if letter.body?.sourceRecapWindowDays}
-		<p class="recap-window">
-			Based on {letter.body.sourceRecapWindowDays}-day recap
-		</p>
-	{/if}
-
-	<!-- Lead paragraph -->
-	{#if letter.body?.lead}
-		<p class="edition-lede">{letter.body.lead}</p>
-	{/if}
-
-	<!-- Sections -->
-	{#each orderedSections as section, index (section.key)}
-		<div class="section-enter" style="--stagger: {index};">
-			<MorningLetterSectionCore {section} />
-		</div>
+	{#each orderedSections as section (section.key)}
+		<MorningLetterSectionCore {section} cited={citedBy.get(section.key)} idPrefix={id} oncite={showSource} />
 	{/each}
 
-	<LetterSources {sources} {enrichments} loading={sourcesLoading} />
-	{#if sourcesError}
-		{@render loadError("Could not load sources.", onRetrySources)}
-	{/if}
+	<LetterSources
+		{named}
+		unnamedCount={sourceIds.length - named.length}
+		loading={sourcesLoading}
+		error={sourcesError}
+		onretry={onRetrySources}
+		idPrefix={id}
+	/>
 
-	<!-- Launch pad: clickable cards that open doors into Alt's knowledge graph -->
-	<ArticleDeck {enrichments} loading={enrichmentsLoading} />
-	{#if enrichmentsError}
-		{@render loadError("Could not load related stories.", onRetryEnrichments)}
-	{/if}
+	<ArticleDeck
+		{enrichments}
+		loading={enrichmentsLoading}
+		error={enrichmentsError}
+		onretry={onRetryEnrichments}
+	/>
 
-	<!-- Footer: editorial byline; internal model is on aria-label for debug
-	     but is never visible to the reader. -->
-	<footer
-		class="edition-footer"
-		aria-label={`Morning Letter generated by ${letter.model}`}
-	>
+	<!-- The model name is on aria-label for debugging and is never shown. -->
+	<footer class="t-meta slate" aria-label={`Morning Letter generated by ${letter.model}`}>
 		{#if letter.generationRevision > 1}
-			<span>Revised {letter.generationRevision} times{isCurrent ? " today" : ""}</span>
-		{:else}
-			<span>A Morning Letter from your Alt</span>
+			Revised {letter.generationRevision} times{isCurrent ? " today" : ""}
 		{/if}
 	</footer>
 </article>
 
 <style>
-	.letter-document {
-		max-width: 65ch;
+	.letter {
+		padding-top: var(--space-4);
+		overflow-wrap: anywhere;
 	}
-
-	.edition-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding: 0.15rem 0.5rem;
-
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.65rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+	.letter > :global(h2),
+	.letter > p {
+		margin-top: var(--space-2);
 	}
-
-	.edition-badge--degraded {
-		color: var(--alt-terracotta, #b85450);
-		border: 1px solid var(--alt-terracotta, #b85450);
-	}
-
-	.recap-window {
-		font-family: var(--font-mono, "IBM Plex Mono", monospace);
-		font-size: 0.65rem;
-		color: var(--alt-ash, #999);
-		margin: 0 0 1rem;
-	}
-
-	.edition-lede {
-		font-family: var(--font-display, "Playfair Display", serif);
-		font-size: 1.1rem;
-		line-height: 1.65;
-		color: var(--alt-charcoal, #1a1a1a);
-		margin: 0 0 2rem;
-	}
-
-	.load-error {
-		margin-top: 1rem;
-		padding-left: 0.75rem;
-		border-left: 3px solid var(--alt-error);
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		color: var(--alt-error);
-	}
-
-	.load-error-retry {
-		min-height: 44px;
-		padding: 0 0.5rem;
-		background: transparent;
-		border: none;
-		color: var(--alt-charcoal, #1a1a1a);
-		text-decoration: underline;
-		text-underline-offset: 2px;
-		cursor: pointer;
-	}
-
-	.section-enter {
-		opacity: 0;
-		animation: section-in 0.3s ease forwards;
-		animation-delay: calc(var(--stagger) * 60ms);
-	}
-	@keyframes section-in {
-		to { opacity: 1; }
-	}
-
-	.edition-footer {
-		margin-top: 2rem;
-		padding-top: 0.75rem;
-		border-top: 1px solid var(--surface-border, #c8c8c8);
-
-		font-family: var(--font-mono, "IBM Plex Mono", monospace);
-		font-size: 0.65rem;
-		color: var(--alt-ash, #999);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.section-enter {
-			animation: none;
-			opacity: 1;
-		}
+	footer {
+		margin-top: var(--space-5);
 	}
 </style>

@@ -54,7 +54,7 @@ const requestedDate = (route: Route): string =>
 const latestLead = (page: Page) => page.getByText("Databases got smaller.");
 const previousLead = (page: Page) => page.getByText("Linkers got quicker.");
 const previousEdition = (page: Page) =>
-	page.getByRole("button", { name: /^2026-04-06/ });
+	page.getByRole("button", { name: /Mon, Apr 6/ });
 const loadError = (page: Page) =>
 	page
 		.getByRole("alert")
@@ -83,7 +83,9 @@ test.describe("Desktop Morning Letter editions", () => {
 		await expect(page).toHaveURL(/date=2026-04-06/);
 		await expect(previousLead(page)).toBeVisible();
 		await expect(latestLead(page)).toHaveCount(0);
-		await expect(desktopMorningLetterPage.pageTitle).toContainText("2026-4-6");
+		await expect(desktopMorningLetterPage.pageTitle).toContainText(
+			"Mon, Apr 6",
+		);
 
 		await page.goBack();
 		await expect(latestLead(page)).toBeVisible();
@@ -122,7 +124,7 @@ test.describe("Desktop Morning Letter editions", () => {
 		await desktopMorningLetterPage.goto();
 		await previousEdition(page).click();
 
-		await expect(page.getByText("No Edition For 2026-04-06")).toBeVisible();
+		await expect(page.getByText("No edition for Mon, Apr 6.")).toBeVisible();
 		await expect(latestLead(page)).toHaveCount(0);
 	});
 
@@ -223,10 +225,8 @@ test.describe("Desktop Morning Letter editions", () => {
 		);
 		await desktopMorningLetterPage.goto();
 		await previousEdition(page).click();
-		await page.getByRole("button", { name: "Generate today's letter" }).click();
-		await expect(
-			page.getByRole("button", { name: "Composing…" }),
-		).toBeVisible();
+		await page.getByRole("button", { name: "Write it now" }).click();
+		await expect(page.getByRole("button", { name: "Writing" })).toBeVisible();
 		await page.goBack();
 		await expect(latestLead(page)).toBeVisible();
 
@@ -250,7 +250,7 @@ test.describe("Desktop Morning Letter editions", () => {
 			fulfillJson(route, { letter: LATEST, regenerated: true }),
 		);
 		await desktopMorningLetterPage.goto();
-		await page.getByRole("button", { name: "Generate today's letter" }).click();
+		await page.getByRole("button", { name: "Write it now" }).click();
 
 		await expect(page).toHaveURL(/date=2026-04-07/);
 		await expect(latestLead(page)).toBeVisible();
