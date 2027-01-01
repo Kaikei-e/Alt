@@ -2,31 +2,20 @@
 
 ## Sub-features
 
-実コード（`alt-frontend-sv/src/routes/`、`src/lib/config/navigation.ts`、`src/lib/components/desktop/layout/Sidebar.svelte`）および ADR-001022・ADR-001026 に基づく現行 Web UI ルート面:
+実コード（`alt-frontend-sv/src/routes/`、`src/lib/config/navigation.ts`、`src/lib/components/desktop/layout/Sidebar.svelte`）および ADR-001022・ADR-001026・ADR-001285 に基づく現行 Web UI ルート面:
 
 - **Root landing & redirect (ADR-001022)**:
   - `/` (`+page.server.ts`): 認証済みセッション（`locals.backendToken` あり）は `303` で **`/today`** へ遷移。未認証訪問者は `+page.svelte` を表示。
   - `/health` (`+server.ts`): `GET` で `200 OK` (`text/plain; charset=utf-8`, body `"OK"`)。
-- **Mobile 5-tab persistent bottom navigation (`NAV_TABS`)**:
-  - `Today` → `/today`（「今日読む」キュー表示、空時は Swipe / Gallery への入口）
-  - `Swipe` → `/feeds/swipe/visual-preview`（没入スワイプ面、ADR-001020 / ADR-000948）
-  - `Gallery` → `/feeds/visual-preview`
-  - `Search` → `/search`
-  - `Menu` → `/menu`
-- **Mobile Menu secondary surfaces (`MOBILE_MENU_SECTIONS`, `NAV_TABS` と `href` 重複禁止)**:
-  - **Browse**: `/home` (Knowledge Home), `/knowledge` (Themes), `/knowledge/trail` (Trail), `/feeds` (Library), `/feeds/favorites`, `/feeds/viewed`, `/feeds/tag-trail`, `/feeds/tag-verse` (Desktop badge), `/articles/by-tag`
-  - **Recap**: `/recap` (3-Day Recap), `/recap/morning-letter`, `/recap/job-status`
-  - **AI & Insights**: `/augur`, `/augur/history`, `/acolyte`, `/stats`, `/dashboard`
-  - **Settings**: `/settings/feeds`, `/settings/notifications`
-  - **Admin** (`requiresAdmin: true`): `/admin/knowledge-home`, `/admin/monitor`
-- **Desktop Sidebar (`Sidebar.svelte`)**:
-  - Main: `/home`, `/knowledge`, `/knowledge/trail`, `/search`, `/dashboard`, `/acolyte`, `/stats`
-  - Feeds: `/feeds`, `/feeds/visual-preview`, `/feeds/viewed`, `/feeds/favorites`, `/feeds/search`
-  - Recap: `/recap`, `/recap/morning-letter`, `/recap/job-status`
-  - Explore: `/feeds/tag-trail`, `/feeds/tag-verse`, `/articles/by-tag`
-  - Augur: `/augur`, `/augur/history`
-  - Settings: `/settings/feeds`, `/settings/notifications`
-  - Admin (`userRole === "admin"`): `/admin/knowledge-home`, `/admin/monitor`
+- **画面の名前は 1 か所で決める（ADR-001285）**: `src/lib/config/navigation.ts` の `TO` が名前と行き先の組を持ち、下の 3 つの道はすべてここから名前を取る。画面の見出しと `<title>` も同じ語を使う。
+- **Mobile 5-tab persistent bottom navigation (`NAV_TABS`)**: `Today` → `/today`、`Swipe` → `/feeds/swipe/visual-preview`（スワイプ中はタブを隠す。ADR-001020）、`Gallery` → `/feeds/visual-preview`、`Themes` → `/knowledge`、`Menu` → `/menu`
+- **Mobile Menu (`MOBILE_MENU_SECTIONS`, `NAV_TABS` と `href` 重複禁止)**:
+  - 見出しなし: `/search`
+  - **Browse**: `/feeds` (Library), `/feeds/favorites`, `/feeds/viewed`, `/feeds/tag-trail`, `/feeds/tag-verse`
+  - **Digest and ask**: `/recap` (3-Day Recap), `/recap/morning-letter`, `/dashboard` (Daily Pulse), `/augur`, `/augur/history`, `/acolyte`
+  - **Alt**: `/settings/feeds`, `/settings/notifications`, `/stats`, `/recap/job-status`, `/admin/monitor`・`/admin/knowledge-home`（`requiresAdmin: true`）
+- **Desktop Sidebar (`getSidebarEntries`、64rem 以上)**: Today, Gallery, Library, Themes, Search, 3-Day Recap, Ask Augur, Acolyte Reports, Statistics, Settings。子の画面（Library の下の Favorites・Viewed・Tag Trail・Tag Verse など）は、親か兄弟の画面にいる間だけ並ぶ。
+- **設定されていない stack**: `absentStacks` に入った stack の画面は、どの道からも消える。URL を直接開くと `StackNotSetUp` が出る。
 - **Detail, Auth & Legacy redirect routes**:
   - Detail pages: `/articles/[id]`, `/knowledge/themes/[themeId]`, `/recap/cards`, `/augur/[conversationId]`, `/acolyte/new`, `/acolyte/reports/[id]`
   - Auth / Error: `/auth/login`, `/login`, `/register`, `/logout`, `/error`
@@ -37,7 +26,7 @@
 - **Route tree**: `alt-frontend-sv/src/routes/`
 - **Navigation SSOT**:
   - Mobile tabs & menu: `alt-frontend-sv/src/lib/config/navigation.ts`
-  - Desktop sidebar: `alt-frontend-sv/src/lib/components/desktop/layout/Sidebar.svelte`
+  - Desktop sidebar: 同じ `navigation.ts` を `alt-frontend-sv/src/lib/components/desktop/layout/Sidebar.svelte` が描く
   - Root redirect: `alt-frontend-sv/src/routes/+page.server.ts`
 - **Unit / Component tests**: `alt-frontend-sv/src/routes/**/page.*.test.ts`, `alt-frontend-sv/src/routes/page.server.test.ts`
 - **Playwright E2E impact map**: `alt-frontend-sv/tests/e2e/impact-map.toml`（モック完結 `auth` / `desktop` / `mobile` / `a11y` 全 spec を登録。`alt-harness frontend-e2e doctor` / `verify-live doctor` で孤児ゼロを強制）

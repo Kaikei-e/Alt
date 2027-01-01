@@ -42,6 +42,8 @@ describe("TagIndexPanel", () => {
 			},
 		});
 
+		await page.getByRole("button", { name: "Show as a list" }).click();
+
 		const searchInput = page.getByLabelText("Find a tag");
 		await expect.element(searchInput).toBeInTheDocument();
 
@@ -75,6 +77,7 @@ describe("TagIndexPanel", () => {
 		});
 
 		expect(container.textContent).not.toContain("No matching tags.");
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		await rerender({
 			tags: TAGS,
@@ -87,7 +90,7 @@ describe("TagIndexPanel", () => {
 		expect(container.textContent).toContain("No matching tags.");
 	});
 
-	it("toggles index visibility with Hide index / Show index button carrying aria-expanded and matching aria-controls", async () => {
+	it("keeps the list closed until asked, and says what the button controls", async () => {
 		const { container } = await render(TagIndexPanel, {
 			props: {
 				tags: TAGS,
@@ -96,16 +99,15 @@ describe("TagIndexPanel", () => {
 			},
 		});
 
-		const hideBtn = page.getByRole("button", { name: "Hide index" });
-		await expect.element(hideBtn).toHaveAttribute("aria-expanded", "true");
-		const hideEl = await hideBtn.element();
-		const controlsId = hideEl.getAttribute("aria-controls");
-		expect(controlsId).toBeTruthy();
+		const show = page.getByRole("button", { name: "Show as a list" });
+		await expect.element(show).toHaveAttribute("aria-expanded", "false");
+		await expect.element(page.getByLabelText("Find a tag")).not.toBeVisible();
+		await show.click();
+
+		const hide = page.getByRole("button", { name: "Hide the list" });
+		await expect.element(hide).toHaveAttribute("aria-expanded", "true");
+		const controlsId = hide.element().getAttribute("aria-controls");
 		expect(container.querySelector(`#${controlsId}`)).not.toBeNull();
-
-		await hideBtn.click();
-
-		const showBtn = page.getByRole("button", { name: "Show index" });
-		await expect.element(showBtn).toHaveAttribute("aria-expanded", "false");
+		await expect.element(page.getByLabelText("Find a tag")).toBeVisible();
 	});
 });

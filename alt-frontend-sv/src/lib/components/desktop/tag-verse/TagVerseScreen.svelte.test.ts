@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { TagCloudData } from "#lib/connect/articles.js";
+import "../../../../routes/layout.css";
 
 const { mockFetchTagCloud, mockIsWebGL2Available } = vi.hoisted(() => ({
 	mockFetchTagCloud: vi.fn(),
@@ -30,7 +31,8 @@ vi.mock("./TagVerseScene.svelte", () => ({
 import TagVerseScreen from "./TagVerseScreen.svelte";
 
 describe("TagVerseScreen", () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
 		vi.clearAllMocks();
 		mockIsWebGL2Available.mockReturnValue(true);
 	});
@@ -61,13 +63,14 @@ describe("TagVerseScreen", () => {
 		const alertRegion = page.getByRole("alert");
 		await expect
 			.element(alertRegion, { timeout: 1000 })
-			.toMatchTextContent("Network failure");
+			.toMatchTextContent("Could not load tags.");
+		await expect.element(alertRegion).toMatchTextContent("Network failure");
 
 		const retryButton = page.getByRole("button", { name: "Retry" });
 		await retryButton.click();
 
 		await expect
-			.element(page.getByText("1 tag · 1 article"), { timeout: 1000 })
+			.element(page.getByText("1 tag"), { timeout: 1000 })
 			.toBeInTheDocument();
 		expect(mockFetchTagCloud).toHaveBeenCalledTimes(2);
 	});
@@ -85,7 +88,7 @@ describe("TagVerseScreen", () => {
 		const statusRegion = page.getByRole("status");
 		await expect
 			.element(statusRegion, { timeout: 1000 })
-			.toHaveTextContent("Loading tags");
+			.toMatchTextContent("Loading tags");
 
 		resolveCloud?.({ tags: [], edges: [] });
 		await expect
@@ -99,6 +102,8 @@ describe("TagVerseScreen", () => {
 		await view.unmount();
 
 		mockIsWebGL2Available.mockReturnValue(false);
+		// The tags are still asked for: without the 3D view they are read as a list.
+		mockFetchTagCloud.mockResolvedValueOnce({ tags: [], edges: [] });
 		await render(TagVerseScreen);
 		await expect
 			.element(
@@ -134,6 +139,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const svelteBtn = page.getByRole("button", {
 			name: "svelte, 10 articles",
@@ -186,6 +192,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		const { container } = await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const rustBtn = page.getByRole("button", { name: "rust, 50 articles" });
 		await expect.element(rustBtn, { timeout: 1000 }).toBeInTheDocument();
@@ -249,6 +256,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const topicsRegion = page.getByRole("region", { name: /topics/i });
 		await expect.element(topicsRegion, { timeout: 1000 }).toBeInTheDocument();
@@ -279,5 +287,65 @@ describe("TagVerseScreen", () => {
 		});
 		await rustIndexBtn.click();
 		await expect.element(topicsRegion).not.toBeInTheDocument();
+	});
+});
+
+describe("TagVerseScreen counts, a browser without WebGL 2, and a narrow wide screen", () => {
+	const item = (n: number) => ({
+		tagName: `tag ${n}`,
+		articleCount: 12345,
+		positionX: n,
+		positionY: 0,
+		positionZ: 0,
+		clusterId: 1,
+	});
+
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+		vi.clearAllMocks();
+		mockIsWebGL2Available.mockReturnValue(true);
+		mockFetchTagCloud.mockResolvedValue({
+			tags: Array.from({ length: 300 }, (_, n) => item(n)),
+			edges: [],
+		});
+	});
+
+	it("counts the tags as the phone does, and does not add up their articles", async () => {
+		await render(TagVerseScreen);
+
+		await expect
+			.element(page.getByText("The 300 most used tags"))
+			.toBeVisible();
+		expect(page.getByText(/articles/).elements()).toHaveLength(0);
+	});
+
+	it("opens the list when the 3D view cannot be drawn", async () => {
+		mockIsWebGL2Available.mockReturnValue(false);
+		await render(TagVerseScreen);
+
+		await expect
+			.element(page.getByRole("button", { name: "tag 0, 12,345 articles" }))
+			.toBeVisible();
+	});
+
+	it("leaves the view room when the list and a tag are both open", async () => {
+		await page.viewport(764, 800);
+		const { container } = await render(TagVerseScreen);
+
+		await page.getByRole("button", { name: "Show as a list" }).click();
+		await page.getByRole("button", { name: "tag 0, 12,345 articles" }).click();
+		const heading = page.getByRole("heading", { level: 2, name: "tag 0" });
+		await expect.element(heading).toBeVisible();
+
+		const view = container.querySelector(
+			'[data-testid="tag-verse-canvas-region"]',
+		) as HTMLElement;
+		const panel = heading.element().closest("aside") as HTMLElement;
+		expect(
+			panel.getBoundingClientRect().left - view.getBoundingClientRect().left,
+		).toBeGreaterThanOrEqual(200);
+		await expect
+			.element(page.getByText("12,345 articles", { exact: true }))
+			.toBeVisible();
 	});
 });

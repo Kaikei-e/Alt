@@ -1,23 +1,30 @@
 <script lang="ts">
-import { ExternalLink } from "@lucide/svelte";
+import { tick } from "svelte";
 import {
 	createClientTransport,
 	fetchArticlesByTag,
 	type TagTrailArticle,
 } from "#lib/connect/index.js";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount, formatDate, langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
 interface Props {
 	tagName: string;
+	/** How many the tag has, for the way to all of them. */
+	total?: number;
 }
 
-let { tagName }: Props = $props();
+let { tagName, total = 0 }: Props = $props();
 
 let articles = $state<TagTrailArticle[]>([]);
 let isLoading = $state(true);
 let nextCursor = $state<string | null>(null);
 let hasMore = $state(false);
 let error = $state<string | null>(null);
+let listEl = $state<HTMLElement | null>(null);
 
 let lastTag: string | null = null;
 let requestSeq = 0;
@@ -44,7 +51,7 @@ async function loadMoreArticles() {
 		hasMore = result.hasMore;
 	} catch (e) {
 		if (seq !== requestSeq) return;
-		error = e instanceof Error ? e.message : "Failed to load articles";
+		error = "Could not load articles.";
 	} finally {
 		if (seq === requestSeq) {
 			isLoading = false;
@@ -53,115 +60,121 @@ async function loadMoreArticles() {
 }
 
 $effect(() => {
-	const currentTag = tagName;
-	if (currentTag === lastTag) {
-		return;
-	}
-	lastTag = currentTag;
-	const seq = ++requestSeq;
+	if (tagName === lastTag) return;
+	lastTag = tagName;
 	articles = [];
 	nextCursor = null;
 	hasMore = false;
-	isLoading = true;
-	error = null;
-
-	const transport = createClientTransport();
-	fetchArticlesByTag(transport, currentTag, undefined, undefined, 20)
-		.then((result) => {
-			if (seq !== requestSeq) return;
-			articles = result.articles;
-			nextCursor = result.nextCursor;
-			hasMore = result.hasMore;
-		})
-		.catch((e) => {
-			if (seq !== requestSeq) return;
-			error = e instanceof Error ? e.message : "Failed to load articles";
-		})
-		.finally(() => {
-			if (seq === requestSeq) {
-				isLoading = false;
-			}
-		});
+	void loadFirstPage();
 });
 
-function formatDate(dateStr: string): string {
+async function loadFirstPage() {
+	const seq = ++requestSeq;
+	isLoading = true;
+	error = null;
 	try {
-		return new Date(dateStr).toLocaleDateString("en-US", {
-			month: "short",
-			day: "numeric",
-			year: "numeric",
-		});
+		const result = await fetchArticlesByTag(
+			createClientTransport(),
+			tagName,
+			undefined,
+			undefined,
+			20,
+		);
+		if (seq !== requestSeq) return;
+		articles = result.articles;
+		nextCursor = result.nextCursor;
+		hasMore = result.hasMore;
 	} catch {
-		return dateStr;
+		if (seq === requestSeq) error = "Could not load articles.";
+	} finally {
+		if (seq === requestSeq) isLoading = false;
 	}
+}
+
+// The button that asked goes with the last page, so the focus moves to what it brought.
+async function askAgain(ask: () => Promise<void>) {
+	const before = articles.length;
+	await ask();
+	await tick();
+	if (document.activeElement !== document.body) return;
+	const links = listEl?.querySelectorAll<HTMLElement>("a");
+	links?.[Math.min(before, links.length - 1)]?.focus();
+}
+
+// An entry's feed row is the entry itself, so its "source" can be its own title again.
+function sourceOf(article: TagTrailArticle): string | undefined {
+	const name = article.feedTitle?.trim();
+	if (name && name !== article.title.trim()) return name;
+	return URL.parse(article.link)?.host;
 }
 </script>
 
-<div class="flex flex-1 flex-col overflow-y-auto">
-	{#if error}
-		<div class="px-4 py-4 text-center text-sm text-[var(--alt-error)]">
-			{error}
-		</div>
-	{/if}
-
-	<div class="divide-y divide-[var(--surface-border)]">
-		{#each articles as article (article.id)}
-			<a
-				href={sanitizeHrefUrl(article.link) ?? "#"}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="group flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]"
-			>
-				<div class="flex items-start justify-between gap-2">
-					<h3
-						class="line-clamp-2 text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--interactive-text)]"
-						style="font-family: var(--font-body);"
-					>
-						{article.title}
-					</h3>
-					<ExternalLink
-						class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-[var(--interactive-text)]"
-					/>
-				</div>
-				<div class="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-					{#if article.feedTitle}
-						<span class="max-w-[180px] truncate text-[var(--text-secondary)]">
-							{article.feedTitle}
-						</span>
-						<span>·</span>
-					{/if}
-					<span style="font-family: var(--font-mono);">
-						{formatDate(article.publishedAt)}
-					</span>
-				</div>
+<ul bind:this={listEl}>
+	{#each articles as article (article.id)}
+		<li>
+			<a href={sanitizeHrefUrl(article.link) ?? "#"} target="_blank" rel="noopener noreferrer">
+				<span class="t-row" lang={langOf(article.title)}>{article.title}</span>
+				<span class="t-meta slate">
+					{[sourceOf(article), formatDate(article.publishedAt)].filter(Boolean).join(" · ")}
+				</span>
 			</a>
-		{/each}
-	</div>
+		</li>
+	{/each}
+</ul>
 
-	{#if isLoading}
-		<div
-			class="flex items-center justify-center py-4 text-xs text-[var(--text-muted)]"
-			style="font-family: var(--font-mono);"
+{#if isLoading && articles.length === 0}
+	<StateBlock state="loading" label="Loading articles" />
+{:else if error}
+	<Notice tone="bad">
+		{error}
+		{#snippet action()}
+			<Button variant="quiet" onclick={() => void askAgain(nextCursor ? loadMoreArticles : loadFirstPage)}>
+				Retry
+			</Button>
+		{/snippet}
+	</Notice>
+{:else if articles.length === 0}
+	<StateBlock state="empty" title="No articles have this tag." />
+{/if}
+
+<div class="a-acts">
+	{#if hasMore && !error && nextCursor}
+		<Button
+			variant="quiet"
+			busy={isLoading}
+			busyLabel="Loading…"
+			onclick={() => void askAgain(loadMoreArticles)}
 		>
-			Loading articles...
-		</div>
+			Load more
+		</Button>
 	{/if}
-
-	{#if hasMore && !isLoading && nextCursor}
-		<div class="p-3">
-			<button
-				type="button"
-				onclick={loadMoreArticles}
-				class="w-full rounded-none border border-[var(--surface-border)] bg-[var(--action-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--action-surface-hover)]"
-			>
-				Load more
-			</button>
-		</div>
-	{/if}
-
-	{#if !isLoading && articles.length === 0 && !error}
-		<div class="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
-			No articles found for this tag
-		</div>
+	{#if total > articles.length && articles.length > 0}
+		<Button variant="quiet" href="/articles/by-tag?tag={encodeURIComponent(tagName)}">
+			All {formatCount(total)}
+		</Button>
 	{/if}
 </div>
+
+<style>
+	li {
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+
+	a {
+		display: grid;
+		gap: var(--space-1);
+		min-height: var(--target-min);
+		padding: var(--space-3) 0;
+		overflow-wrap: anywhere;
+	}
+
+	a:active {
+		background: var(--surface-2);
+	}
+
+	@media (hover: hover) {
+		a:hover {
+			background: var(--surface-2);
+		}
+	}
+</style>

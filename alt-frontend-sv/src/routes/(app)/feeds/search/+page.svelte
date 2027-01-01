@@ -48,8 +48,8 @@ const latest = createLatestRequest();
 const more = createLoadMore(latest);
 
 const problemWith = (words: string) => {
-	if (!words) return "Please enter a search query";
-	if (words.length > 100) return "Search query must be at most 100 characters";
+	if (!words) return "Type a word to search for.";
+	if (words.length > 100) return "Use 100 characters or fewer.";
 	return null;
 };
 
