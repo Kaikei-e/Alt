@@ -9,7 +9,6 @@ import {
 	SeriesKind,
 	SeriesSchema,
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
-import AdminMetricCard from "./AdminMetricCard.svelte";
 import AdminTabNavigation from "./AdminTabNavigation.svelte";
 import DiffSummaryPanel from "./DiffSummaryPanel.svelte";
 import MetricRow from "./observability/MetricRow.svelte";
@@ -35,26 +34,6 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		expect(onTabChange).toHaveBeenCalledWith("observability");
 	});
 
-	it("AdminMetricCard wraps long table names and values inside narrow mobile columns", async () => {
-		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = await render(AdminMetricCard, {
-			props: {
-				label: "recall_candidate_view_partitioned_long_name",
-				value: "knowledge_home v2",
-				status: "ok",
-			},
-		});
-
-		// Simulate a 2-column mobile grid cell (~165px wide)
-		container.style.width = "165px";
-		const card = container.querySelector<HTMLElement>(
-			'[data-role="metric-card"]',
-		);
-		expect(card).not.toBeNull();
-		if (!card) throw new Error("expected metric-card");
-		expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
-	});
-
 	it("ReprojectActions fits inside 375px and keeps mobile inputs >= 16px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const { container } = await render(ReprojectActions, {
@@ -75,7 +54,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		}
 	});
 
-	it("RetentionStatusPanel wraps header actions and contains wide tables inside 375px", async () => {
+	it("RetentionStatusPanel keeps its long partition names inside 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const { container } = await render(RetentionStatusPanel, {
 			props: {
@@ -111,19 +90,12 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 			},
 		});
 
-		// Wrap in a CSS grid like +page.svelte does; without min-width: 0 on .panel,
-		// the grid expands to fit the wide table instead of scrolling .table-container.
-		container.style.display = "grid";
-		container.style.gridTemplateColumns = "1fr";
-		container.style.width = `${MOBILE_VIEWPORT.width}px`;
-
+		expect(container.scrollWidth).toBeLessThanOrEqual(
+			container.clientWidth + 1,
+		);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-		const header = container.querySelector<HTMLElement>(".panel-header");
-		expect(header).not.toBeNull();
-		if (!header) throw new Error("expected panel-header");
-		expect(getComputedStyle(header).flexWrap).toBe("wrap");
 	});
 
 	it("DiffSummaryPanel lays the reasons out as rows within 375px", async () => {

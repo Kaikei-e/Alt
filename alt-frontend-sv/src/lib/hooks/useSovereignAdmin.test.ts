@@ -147,6 +147,20 @@ describe("useSovereignAdmin", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("is not loaded until a snapshot has arrived", async () => {
+		const fetcher = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("network failed"))
+			.mockResolvedValueOnce(sampleSnapshot);
+		const admin = useSovereignAdmin(fetcher);
+
+		await admin.fetchData();
+		expect(admin.loaded).toBe(false);
+
+		await admin.fetchData();
+		expect(admin.loaded).toBe(true);
+	});
+
 	it("preserves existing state and records error when fetchData or runRetention fails", async () => {
 		const fetcher = vi
 			.fn()
