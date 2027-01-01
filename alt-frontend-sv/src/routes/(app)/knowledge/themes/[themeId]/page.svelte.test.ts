@@ -498,6 +498,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
+		await expect.element(page.getByRole("heading", { level: 1 })).toHaveFocus();
 
 		await expect
 			.element(
@@ -846,10 +847,10 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 	it("shows the reader's own question as theirs, with its actions", async () => {
 		await openWith(curation(ThemeCurationKind.ADD_QUESTION));
-		// Added questions follow the generated ones.
+		// The reader's own questions come first.
 		const own = section("open-questions")
 			.getByTestId("theme-open-question-row")
-			.last();
+			.first();
 
 		await expect.element(own).toMatchTextContent(/Yours\s*· saved/);
 		await expect
@@ -862,6 +863,24 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.element(own.getByRole("button", { name: "Remove" }))
 			.toBeVisible();
 	});
+
+	const NOTE_ID = "01938e82-7c00-7a7b-9b10-300000000009";
+	const noteA = () => curation(ThemeCurationKind.ADD_SEED_NOTE);
+	const noteB = () =>
+		curation(ThemeCurationKind.ADD_SEED_NOTE, {
+			curationId: "01938e82-7c00-7a7b-9b10-300000000010",
+			targetText: "Measure on cold runners.",
+		});
+	const removeFirstNote = () =>
+		section("seed-notes")
+			.getByRole("button", { name: "Remove" })
+			.first()
+			.click();
+	const removed = () => page.getByText("Does caching help?");
+	const sentOnce = (transport = "client-transport") => {
+		expect(removeThemeCuration).toHaveBeenCalledTimes(1);
+		expect(removeThemeCuration).toHaveBeenCalledWith(transport, NOTE_ID);
+	};
 
 	it.each([
 		{
@@ -879,58 +898,255 @@ describe("/knowledge/themes/[themeId] page", () => {
 			id: "promoted-insights",
 			message: "Saved answer removed",
 		},
-	])("puts back what was removed: $message", async ({ kind, id, message }) => {
-		const item = curation(kind, {
-			userNote: "Only for warm caches.",
-			augurConversationId: "01938e82-7c00-7a7b-9b10-400000000001",
-		});
-		await openWith(item);
-		vi.mocked(curateThemeItem).mockResolvedValueOnce(item);
+	])(
+		"sends nothing while Undo is there: $message",
+		async ({ kind, id, message }) => {
+			await openWith(curation(kind));
 
-		await section(id).getByRole("button", { name: "Remove" }).click();
-		await expect.element(page.getByText(message)).toBeVisible();
+			await section(id).getByRole("button", { name: "Remove" }).click();
+			await expect.element(page.getByText(message)).toBeVisible();
+			await expect.element(removed()).not.toBeInTheDocument();
+			// The section stays for a question; the others leave with their last row, so the title takes the focus.
+			const landing =
+				kind === ThemeCurationKind.ADD_QUESTION
+					? section(id).getByRole("heading", { level: 2 })
+					: page.getByRole("heading", { level: 1 });
+			await expect.element(landing).toHaveFocus();
+
+			await page.getByRole("button", { name: "Undo" }).click();
+
+			await expect.element(removed()).toBeVisible();
+			expect(removeThemeCuration).not.toHaveBeenCalled();
+			expect(curateThemeItem).not.toHaveBeenCalled();
+		},
+	);
+
+	it("sends the removal once Undo's time is over", {
+		timeout: 15000,
+	}, async () => {
+		await openWith(noteA());
+		await removeFirstNote();
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+
 		await expect
-			.element(page.getByText("Does caching help?"))
+			.poll(() => vi.mocked(removeThemeCuration).mock.calls.length, {
+				timeout: 9000,
+			})
+			.toBe(1);
+		sentOnce();
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
 			.not.toBeInTheDocument();
+		await expect.element(removed()).not.toBeInTheDocument();
+	});
 
-		// The section stays for a question; the others leave with their last row, so the title takes the focus.
-		const landing =
-			kind === ThemeCurationKind.ADD_QUESTION
-				? section(id).getByRole("heading", { level: 2 })
-				: page.getByRole("heading", { level: 1 });
-		await expect.element(landing).toHaveFocus();
+	it("sends the earlier removal at the next one, and ignores a second tap", async () => {
+		await openWith(noteA(), noteB());
+		await removeFirstNote();
+		// The next row has just moved up under the finger.
+		await removeFirstNote();
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.toBeVisible();
+
+		await settle(600);
+		await removeFirstNote();
+
+		await expect.element(removed()).not.toBeInTheDocument();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.not.toBeInTheDocument();
+		sentOnce();
 		await page.getByRole("button", { name: "Undo" }).click();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.toBeVisible();
+		sentOnce();
+	});
 
-		await expect.element(page.getByText("Does caching help?")).toBeVisible();
-		expect(curateThemeItem).toHaveBeenCalledWith(
-			"client-transport",
-			expect.objectContaining({
-				themeId: THEME_ID,
-				kind,
-				targetText: "Does caching help?",
-				userNote: "Only for warm caches.",
-				augurConversationId: item.augurConversationId,
+	it.each([
+		{
+			when: "the tab is hidden",
+			leave: () => {
+				const state = vi
+					.spyOn(document, "visibilityState", "get")
+					.mockReturnValue("hidden");
+				document.dispatchEvent(new Event("visibilitychange"));
+				state.mockRestore();
+			},
+		},
+		{
+			when: "the document is left",
+			leave: () => window.dispatchEvent(new PageTransitionEvent("pagehide")),
+		},
+	])("sends at once when $when, and withdraws Undo", async ({ leave }) => {
+		await openWith(noteA());
+		await removeFirstNote();
+
+		leave();
+
+		sentOnce("keepalive-transport");
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
+			.not.toBeInTheDocument();
+	});
+
+	it("sends a waiting removal when the reader leaves the screen", async () => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		vi.mocked(listThemeCurations).mockResolvedValueOnce([noteA()]);
+		const view = await render(Page);
+		await settle();
+		await removeFirstNote();
+
+		await view.unmount();
+
+		sentOnce("keepalive-transport");
+	});
+
+	it("sends a waiting removal when the reader moves to another theme", async () => {
+		await openWith(noteA());
+		await removeFirstNote();
+
+		await goToTheme(OTHER_THEME);
+
+		sentOnce("keepalive-transport");
+	});
+
+	it("puts the row back and says so where it was when sending fails", async () => {
+		vi.mocked(removeThemeCuration).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		await openWith(noteA(), noteB());
+		await removeFirstNote();
+		await settle(600);
+		await removeFirstNote();
+
+		await expect.element(removed()).toBeVisible();
+		await expect
+			.element(section("seed-notes").getByTestId("theme-curation-error"))
+			.toMatchTextContent("Could not remove that. It is still saved.");
+	});
+
+	it("keeps a row that is waiting to be removed hidden when the list is read again", async () => {
+		vi.mocked(listArticleAnnotations).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		vi.mocked(listThemeCurations).mockResolvedValue([noteA()]);
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		await render(Page);
+		await settle();
+		await removeFirstNote();
+
+		await page
+			.getByTestId("theme-reader-items-error")
+			.getByRole("button", { name: "Retry" })
+			.click();
+		await settle();
+
+		expect(listThemeCurations).toHaveBeenCalledTimes(2);
+		await expect.element(removed()).not.toBeInTheDocument();
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+	});
+
+	const NO_QUESTIONS = { ...VERSION_2_DATA, openQuestions: [] };
+
+	it("does not say there are no questions before it has read them", async () => {
+		vi.mocked(getTheme).mockResolvedValue(NO_QUESTIONS);
+		vi.mocked(listThemeCurations).mockReturnValueOnce(new Promise(() => {}));
+		await render(Page);
+
+		await expect
+			.element(section("open-questions"))
+			.toMatchTextContent("Loading your questions");
+		await expect
+			.element(section("open-questions"))
+			.not.toMatchTextContent("No open questions yet.");
+	});
+
+	it("does not say there are no questions when reading them failed", async () => {
+		vi.mocked(getTheme).mockResolvedValue(NO_QUESTIONS);
+		vi.mocked(listThemeCurations).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		await render(Page);
+
+		await expect
+			.element(section("open-questions"))
+			.toMatchTextContent("Could not load your questions.");
+		await expect
+			.element(section("open-questions"))
+			.not.toMatchTextContent("No open questions yet.");
+	});
+
+	it("keeps a citation clear of the actions under its sentence", async () => {
+		vi.mocked(getTheme).mockResolvedValue({
+			...VERSION_2_DATA,
+			keyPoints: [{ text: "Yes.", sourceArticleIds: [SRC_1] }],
+		});
+		await render(Page);
+		const row = page.getByTestId("theme-keypoint-row");
+		const cite = row.getByRole("button", { name: /^Open source 1/ });
+		await expect.element(cite).toBeVisible();
+
+		const box = cite.element().getBoundingClientRect();
+		const pin = row
+			.getByRole("button", { name: "Pin" })
+			.element()
+			.getBoundingClientRect();
+		expect(box.bottom).toBeLessThanOrEqual(pin.top);
+		expect(
+			document.elementFromPoint(box.left + box.width / 2, box.bottom - 2),
+		).toBe(cite.element());
+	});
+
+	it("opens the dismissed points right under the heading", async () => {
+		await openWith(
+			curation(ThemeCurationKind.DISMISS_KEY_POINT, {
+				targetText: "Incremental linking cuts rebuild latency.",
 			}),
+		);
+		const points = section("key-points");
+		await points.getByRole("button", { name: "1 dismissed" }).click();
+
+		const list = points.getByTestId("theme-dismissed-list").element();
+		expect(list.previousElementSibling?.querySelector("h2")?.textContent).toBe(
+			"Key points",
 		);
 	});
 
-	it("says when an undo did not work, where the thing was, and tries again", async () => {
-		const note = curation(ThemeCurationKind.ADD_SEED_NOTE);
-		await openWith(note);
-		vi.mocked(curateThemeItem)
-			.mockRejectedValueOnce(new Error("unavailable"))
-			.mockResolvedValueOnce(note);
+	it("tells the resolution from the question and dates it", async () => {
+		await openWith(
+			curation(ThemeCurationKind.RESOLVE_QUESTION, {
+				targetText: "How do remote caches handle stale object files?",
+				userNote: "By content hash.",
+			}),
+		);
+		const questions = section("open-questions");
 
-		await section("seed-notes").getByRole("button", { name: "Remove" }).click();
-		await page.getByRole("button", { name: "Undo" }).click();
-
-		const failure = section("seed-notes").getByTestId("theme-curation-error");
 		await expect
-			.element(failure)
-			.toMatchTextContent("Could not restore what you removed.");
-		await failure.getByRole("button", { name: "Retry" }).click();
-		await expect.element(page.getByText("Does caching help?")).toBeVisible();
-		await expect.element(failure).not.toBeInTheDocument();
+			.element(
+				questions.getByText(`Resolved ${formatDate(new Date("2026-11-20"))}`),
+			)
+			.toBeVisible();
+		const note = questions.getByText("By content hash.").element();
+		expect(note.classList.contains("t-ui")).toBe(true);
+		expect(getComputedStyle(note).fontWeight).toBe("400");
+	});
+
+	it("keeps a timeline date with its year on one line", async () => {
+		vi.mocked(getTheme).mockResolvedValue({
+			...VERSION_2_DATA,
+			timeline: [{ date: "2025-11-18", text: "Older.", sourceArticleIds: [] }],
+		});
+		await render(Page);
+		const date = section("timeline").getByText("Nov 18, 2025");
+		await expect.element(date).toBeVisible();
+
+		const style = getComputedStyle(date.element());
+		expect(date.element().getBoundingClientRect().height).toBeLessThan(
+			Number.parseFloat(style.lineHeight) * 1.5,
+		);
 	});
 
 	it("keeps the focus near a key point that is dismissed and brought back", async () => {
@@ -1065,6 +1281,9 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 			await failure.getByRole("button", { name: "Retry" }).click();
 			await expect.element(failure).not.toBeInTheDocument();
+			await expect
+				.element(page.getByRole("heading", { level: 1 }))
+				.toHaveFocus();
 			expect(getTheme).toHaveBeenCalledTimes(1);
 			expect(list).toHaveBeenCalledTimes(2);
 		},
