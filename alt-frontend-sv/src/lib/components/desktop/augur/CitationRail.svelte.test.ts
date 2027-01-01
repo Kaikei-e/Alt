@@ -73,7 +73,7 @@ describe("CitationRail", () => {
 		await render(CitationRail, { props: { citations, relatedCitations } });
 
 		await expect
-			.element(page.getByRole("heading", { name: "Also read on this" }))
+			.element(page.getByRole("heading", { name: "Related" }))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("link", { name: "Neighbor A" }))

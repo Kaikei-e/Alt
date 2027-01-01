@@ -5,6 +5,7 @@
  * the promises that only became statable once there was a single component:
  * one question is asked once, and the stream stops when the component does.
  */
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -21,6 +22,7 @@ type StreamCall = {
 		citations: never[];
 		relatedCitations: never[];
 	}) => void;
+	onMeta?: (citations: unknown[]) => void;
 	onFallback?: (code: string) => void;
 	onError?: (error: Error) => void;
 	onProgress?: (stage: string) => void;
@@ -37,7 +39,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 				options: unknown,
 				onDelta?: unknown,
 				_onThinking?: unknown,
-				_onMeta?: unknown,
+				onMeta?: unknown,
 				onComplete?: unknown,
 				onFallback?: unknown,
 				onError?: unknown,
@@ -49,6 +51,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 					options,
 					controller,
 					onDelta,
+					onMeta,
 					onComplete,
 					onFallback,
 					onError,
@@ -66,13 +69,17 @@ vi.mock("#lib/connect/index.js", () => ({
 	streamAugurChat,
 }));
 
-const { listTakeaways, resolveTakeawayQuestion } = vi.hoisted(() => ({
-	listTakeaways: vi.fn(),
-	resolveTakeawayQuestion: vi.fn(),
-}));
+const { curateThemeItem, listTakeaways, resolveTakeawayQuestion } = vi.hoisted(
+	() => ({
+		curateThemeItem: vi.fn(),
+		listTakeaways: vi.fn(),
+		resolveTakeawayQuestion: vi.fn(),
+	}),
+);
 
 vi.mock("#lib/connect/reading.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/connect/reading.js")>()),
+	curateThemeItem,
 	listTakeaways,
 	resolveTakeawayQuestion,
 }));
@@ -767,5 +774,123 @@ describe("AugurChat and the reader's open questions", () => {
 		await settle();
 
 		expect(calls()).toHaveLength(0);
+	});
+});
+
+describe("AugurChat after the first review", () => {
+	const answer = () =>
+		calls()[0]?.onComplete?.({
+			answer: "Because.",
+			citations: [],
+			relatedCitations: [],
+		});
+	const turn = (role: "user" | "assistant", message: string, n: number) => ({
+		id: `${role}-${n}`,
+		role,
+		message,
+	});
+
+	beforeEach(async () => {
+		streamCalls.length = 0;
+		curateThemeItem.mockReset();
+		await page.viewport(PHONE.width, PHONE.height);
+	});
+
+	it("drops what was only searched when the answer cites nothing", async () => {
+		await render(AugurChat, { props: { initialQuestion: "Why?" } });
+		calls()[0]?.onMeta?.([{ url: "", title: "Searched", kind: "ARTICLE" }]);
+
+		answer();
+
+		await expect.element(page.getByText("Because.")).toBeInTheDocument();
+		await expect.element(input()).toBeEnabled();
+		expect(document.querySelector(".a-src")).toBeNull();
+	});
+
+	it("links History where it says a stopped answer stays", async () => {
+		await render(AugurChat);
+		await input().fill("Long one");
+		await submit().click();
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		const notice = page
+			.getByRole("status")
+			.filter({ hasText: "starts a new conversation" });
+		await expect
+			.element(notice.getByRole("link", { name: "History" }))
+			.toHaveAttribute("href", "/augur/history");
+	});
+
+	it("says a stored question without an answer is still being written", async () => {
+		await render(AugurChat, {
+			props: {
+				initialMessages: [turn("user", "Why?", 0)],
+				initialConversationId: "conv-1",
+			},
+		});
+
+		await expect
+			.element(page.getByText(/The answer is still being written/))
+			.toBeInTheDocument();
+	});
+
+	it("puts the reason of a refusal where it can be seen", async () => {
+		await render(AugurChat);
+		await input().fill("Third at once");
+		await submit().click();
+		calls()[0]?.onError?.(
+			new ConnectError(
+				"your earlier questions are still being answered",
+				Code.ResourceExhausted,
+			),
+		);
+
+		await expect
+			.element(
+				page.getByText(/Augur is still answering your earlier questions/),
+			)
+			.toBeVisible();
+	});
+
+	it("tells the page to drop the asked question when stopped before it has a name", async () => {
+		const onStopUnnamed = vi.fn();
+		await render(AugurChat, {
+			props: { initialQuestion: "Why?", onStopUnnamed },
+		});
+
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		expect(onStopUnnamed).toHaveBeenCalledTimes(1);
+	});
+
+	it("makes the first question the heading when the thread starts with an answer", async () => {
+		await render(AugurChat, {
+			props: {
+				initialMessages: [
+					turn("assistant", "Why this was picked.", 0),
+					turn("user", "Tell me more", 1),
+				],
+			},
+		});
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Tell me more" }))
+			.toBeInTheDocument();
+	});
+
+	it("does not save on a press that lands as the answer finishes", async () => {
+		vi.spyOn(performance, "now").mockReturnValue(5000);
+		await render(AugurChat, {
+			props: {
+				themeId: "01938e82-7c00-7a7b-9b10-100000000001",
+				initialQuestion: "Why?",
+			},
+		});
+		answer();
+
+		await page.getByTestId("augur-promote-to-theme").click();
+
+		expect(curateThemeItem).not.toHaveBeenCalled();
+		vi.restoreAllMocks();
 	});
 });

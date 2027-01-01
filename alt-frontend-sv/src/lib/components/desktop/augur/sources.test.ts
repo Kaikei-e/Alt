@@ -86,6 +86,13 @@ describe("linkCitations", () => {
 		).toEqual(["1", "1"]);
 	});
 
+	it("keeps the numbers that have a source when some have none", () => {
+		const linked = linkCitations("<p>A [5, 2] B</p>", [1, 2], "t");
+
+		expect(numbers(linked)).toEqual(["2"]);
+		expect(linked).not.toContain("[5, 2]");
+	});
+
 	it("leaves code and numbers without a source as written", () => {
 		const html =
 			'<p>list[1] is <code class="x">a[1]</code> and [7]</p><pre><code>b[1]</code></pre>';
