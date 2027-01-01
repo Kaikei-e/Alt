@@ -339,7 +339,7 @@ test.describe("README Screenshot Captures", () => {
 			const card = page.getByTestId("visual-preview-card");
 			await expect(card).toBeVisible();
 			await page.getByTestId("swipe-pass-button").click();
-			await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+			await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
 
 			await expect(
 				card.getByRole("heading", {
