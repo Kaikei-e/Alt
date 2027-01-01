@@ -41,9 +41,11 @@ const queueIndex = $derived(
 
 const position = $derived(
 	[
-		queueIndex >= 0
-			? `${queueIndex + 1} of ${readTodayQueue.items.length}`
-			: "",
+		reader.isFinished
+			? "Finished"
+			: queueIndex >= 0
+				? `${queueIndex + 1} of ${readTodayQueue.items.length}`
+				: "",
 		reader.readingTimeMinutes ? formatMinutes(reader.readingTimeMinutes) : "",
 	]
 		.filter(Boolean)

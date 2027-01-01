@@ -121,11 +121,8 @@ test.describe("Gallery reading events", () => {
 		expect(recordedRequests).toHaveLength(0);
 
 		const overlayBody = dialog.getByTestId("reader-overlay-body");
-		// The end of the article, which the next one and related reading follow.
 		await overlayBody.evaluate((el) => {
-			el.querySelector(".reading-end-sentinel")?.scrollIntoView({
-				block: "center",
-			});
+			el.scrollTop = el.scrollHeight;
 			el.dispatchEvent(new Event("scroll"));
 		});
 		await page.evaluate(

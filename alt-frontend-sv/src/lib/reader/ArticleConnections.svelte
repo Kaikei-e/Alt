@@ -11,6 +11,7 @@ import { formatDate, langOf } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import Passage from "#lib/ui/Passage.svelte";
 import Section from "#lib/ui/Section.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
 import { openReaderOverlay } from "./reader-overlay.svelte.js";
 
 interface Props {
@@ -18,6 +19,11 @@ interface Props {
 }
 
 const { articleId }: Props = $props();
+
+const JUDGMENTS = [
+	{ value: ConnectionJudgment.CONNECTED, label: "Connected" },
+	{ value: ConnectionJudgment.NOT_CONNECTED, label: "Not connected" },
+];
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
 
@@ -97,12 +103,13 @@ async function judge(
 				{@const note = takeaway?.note.trim() ?? ""}
 				{@const quote = takeaway?.excerpt.trim() ?? ""}
 				{@const readDate = formatDate(item.readAt)}
+				{@const source = [URL.parse(item.url)?.host, readDate && `read ${readDate}`].filter(Boolean).join(" · ")}
 				<li class="connection" data-testid="article-connection-row">
 					<button type="button" class="t-row title" lang={langOf(item.title)} onclick={() => openTarget(item)}>
 						{item.title}
 					</button>
-					{#if readDate}
-						<p class="t-meta slate">read {readDate}</p>
+					{#if source}
+						<p class="t-meta slate">{source}</p>
 					{/if}
 					{#if note}
 						<div class="past" data-testid="article-connection-note">
@@ -115,28 +122,14 @@ async function judge(
 						</div>
 					{/if}
 					<p class="t-ui question">Is this connected?</p>
-					<div
-						class="a-seg a-seg--yours"
-						role="group"
-						aria-label={`Is "${item.title}" related to the article you just read?`}
-					>
-						<button
-							type="button"
-							aria-pressed={item.judgment === ConnectionJudgment.CONNECTED}
-							aria-disabled={pendingTarget === item.targetArticleId}
-							onclick={() => void judge(item, ConnectionJudgment.CONNECTED)}
-						>
-							Connected
-						</button>
-						<button
-							type="button"
-							aria-pressed={item.judgment === ConnectionJudgment.NOT_CONNECTED}
-							aria-disabled={pendingTarget === item.targetArticleId}
-							onclick={() => void judge(item, ConnectionJudgment.NOT_CONNECTED)}
-						>
-							Not connected
-						</button>
-					</div>
+					<Segmented
+						label={`Is "${item.title}" related to the article you just read?`}
+						options={JUDGMENTS}
+						value={item.judgment}
+						yours
+						busy={pendingTarget === item.targetArticleId}
+						onchange={(judgment) => void judge(item, judgment)}
+					/>
 				</li>
 			{/each}
 		</ul>

@@ -41,11 +41,7 @@ const error = $derived(reader.summarizer.summaryError);
 				</Button>
 			{/if}
 			{#if !reader.summarizer.isSummarizing && !reader.summaryUnavailable}
-				<Button
-					variant="quiet"
-					onclick={reader.handleSummarize}
-					disabled={!reader.articleContent}
-				>
+				<Button variant="quiet" onclick={reader.handleSummarize}>
 					Summarize again
 				</Button>
 			{/if}

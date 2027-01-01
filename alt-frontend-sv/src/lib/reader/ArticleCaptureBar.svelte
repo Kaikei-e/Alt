@@ -22,9 +22,11 @@ import { takeawaysOf } from "./article-takeaways.svelte.js";
 interface Props {
 	articleId: string | null;
 	articleTitle?: string | null;
+	/** Beside the article, saving stays a quiet button. */
+	quiet?: boolean;
 }
 
-const { articleId, articleTitle = null }: Props = $props();
+const { articleId, articleTitle = null, quiet = false }: Props = $props();
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
 const takeaways = $derived(validArticleId ? takeawaysOf(validArticleId) : null);
@@ -209,7 +211,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 				{/if}
 
 				<div class="a-acts">
-					<Button variant="secondary" type="submit" disabled={!canSave}>
+					<Button variant={quiet ? "quiet" : "secondary"} type="submit" disabled={!canSave}>
 						{takeaways.isSaving ? "Saving…" : "Save takeaway"}
 					</Button>
 					<Button variant="quiet" onclick={handleCancel}>Cancel</Button>

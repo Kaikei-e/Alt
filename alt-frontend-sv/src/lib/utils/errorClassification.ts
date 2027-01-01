@@ -44,7 +44,7 @@ export function summaryErrorMessage(err: unknown): string {
 		return "This article has no text to summarize.";
 	}
 	return TRANSIENT_CODES.has(code)
-		? "The summary is temporarily unavailable. Please try again shortly."
+		? "Could not summarize this article. Retry in a moment."
 		: "Could not summarize this article.";
 }
 

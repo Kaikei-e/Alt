@@ -258,6 +258,7 @@ const translationStatus = $derived.by(() => {
 			<ArticleCaptureBar
 				articleId={reader.effectiveArticleId}
 				articleTitle={reader.articleTitle}
+				quiet={hasRail}
 			/>
 		{/if}
 		{#if hasRail}

@@ -76,6 +76,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let articleBodyEl = $state<HTMLDivElement | null>(null);
 	let endSentinelEl = $state<HTMLDivElement | null>(null);
 	let actionRowEl = $state<HTMLDivElement | null>(null);
+	let finishedUrl = $state<string | null>(null);
 	let activeReadingCleanup: (() => void) | undefined;
 
 	let previousLoadKey: string | null = null;
@@ -633,8 +634,12 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			return;
 		}
 
+		const onReachedEnd = () => {
+			finishedUrl = articleUrl;
+		};
 		const cleanup = usesContainer
 			? attachElementReadingSession({
+					onReachedEnd,
 					articleId: readingEventArticleId,
 					surface: options.getSurface(),
 					bodyElement: articleBodyEl,
@@ -643,6 +648,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 					onReadArticleIds: options.getOnArticlesRead?.(),
 				})
 			: attachWindowReadingSession({
+					onReachedEnd,
 					articleId: readingEventArticleId,
 					surface: options.getSurface(),
 					bodyElement: articleBodyEl,
@@ -747,6 +753,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		},
 		set articleBodyEl(el: HTMLDivElement | null) {
 			articleBodyEl = el;
+		},
+		get isFinished() {
+			return finishedUrl !== null && finishedUrl === articleUrl;
 		},
 		get actionRowEl() {
 			return actionRowEl;

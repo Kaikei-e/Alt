@@ -233,7 +233,7 @@ describe("ArticleConnections", () => {
 		expect(judgeArticleConnection).toHaveBeenCalledTimes(1);
 		release();
 		await settle();
-		expect(el.getAttribute("aria-disabled")).toBe("false");
+		expect(el.getAttribute("aria-disabled")).toBeNull();
 	});
 
 	it("opens the target article in the reader overlay", async () => {
