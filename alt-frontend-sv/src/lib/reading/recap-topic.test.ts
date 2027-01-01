@@ -25,6 +25,12 @@ describe("readRecapTopic", () => {
 		);
 	});
 
+	it("reads a lone line that is not one of the points as the headline", () => {
+		expect(
+			readRecapTopic({ summary: "One line.", bullets: ["A point."] }),
+		).toEqual({ headline: "One line.", points: ["A point."] });
+	});
+
 	it("has no headline when the first line is already the first point", () => {
 		expect(
 			readRecapTopic({ summary: POINTS.join("\n"), bullets: POINTS }),
