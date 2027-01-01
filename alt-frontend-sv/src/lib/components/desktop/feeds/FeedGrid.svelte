@@ -516,7 +516,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		<div class={gridClass} data-testid={gridTestId}>
 			{#each visibleFeeds as feed, index (feed.id)}
 				{@const group = groupOf?.(feed)}
-				<div>
+				<div class="cell">
 					{#if group && (index === 0 || group !== groupOf?.(visibleFeeds[index - 1]!))}
 						<h2 class="t-section group">{group}</h2>
 					{/if}
@@ -534,6 +534,11 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 </div>
 
 <style>
+	/* Each row is alone in its cell, which the shared rule for a last row would leave unruled. */
+	.cell:not(:last-child) > :global(.a-row) {
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+
 	.wire-container {
 		width: 100%;
 	}
