@@ -49,6 +49,25 @@ describe("useKnowledgeHomeAdmin", () => {
 		expect(admin.error?.message).toBe("network failed");
 	});
 
+	it("is stale only while the last load failed", async () => {
+		const fetcher = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("network failed"))
+			.mockResolvedValueOnce(initialSnapshot);
+		const admin = useKnowledgeHomeAdmin(fetcher);
+
+		admin.seed(initialSnapshot, new Error("Could not load admin data."));
+		expect(admin.stale).toBe(true);
+		expect(admin.lastUpdatedAt).toBeNull();
+
+		await admin.fetchData();
+		expect(admin.stale).toBe(true);
+
+		await admin.fetchData();
+		expect(admin.stale).toBe(false);
+		expect(admin.lastUpdatedAt).toBeInstanceOf(Date);
+	});
+
 	it("sets refreshing state without clearing existing data", async () => {
 		let resolveFetch!: (
 			value:
