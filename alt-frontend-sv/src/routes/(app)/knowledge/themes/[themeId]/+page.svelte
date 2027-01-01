@@ -30,6 +30,11 @@ import {
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import {
+	forgetRemoval,
+	rememberRemoval,
+	wasRemoved,
+} from "#lib/reading/theme-removals.js";
+import {
 	parseVersionParam,
 	sourceHostOf,
 	sourceTitleOf,
@@ -76,6 +81,7 @@ let pendingRemoval: {
 	toastId: string;
 } | null = null;
 let hiddenIds = $state<string[]>([]);
+let movedWhere: Place | null = null;
 let curationsState = $state<"loading" | "ready" | "failed">("loading");
 let isRetrying = $state(false);
 
@@ -221,7 +227,7 @@ async function loadReaderItems(data: ThemePageData) {
 	]);
 	if (seq !== requestSeq) return;
 	if (loadedCurations.status === "fulfilled") {
-		curations = loadedCurations.value;
+		curations = loadedCurations.value.filter((c) => !wasRemoved(c.curationId));
 		curationsState = "ready";
 	} else if (curationsState === "loading") {
 		curationsState = "failed";
@@ -387,8 +393,11 @@ async function handleRemoveCurations(
 
 function handleRemoveOwn(item: ThemeCurationItem | undefined) {
 	const removed = item && REMOVED[item.kind];
-	if (!item || !removed || moved.held()) return;
+	if (!item || !removed) return;
 	const [where, message] = removed;
+	// Only rows of the same list moved up under the finger.
+	if (moved.held() && where === movedWhere) return;
+	movedWhere = where;
 	void commitRemoval();
 	moved.start();
 	curationError = null;
@@ -412,10 +421,12 @@ async function commitRemoval(keepalive = false) {
 	pendingRemoval = null;
 	toast.remove(pending.toastId);
 	const { curationId, themeId: owner } = pending.item;
+	rememberRemoval(curationId);
 	try {
 		await removeThemeCuration(getReadingTransport(keepalive), curationId);
 		curations = curations.filter((c) => c.curationId !== curationId);
 	} catch {
+		forgetRemoval(curationId);
 		hiddenIds = hiddenIds.filter((hidden) => hidden !== curationId);
 		failCuration(
 			owner,

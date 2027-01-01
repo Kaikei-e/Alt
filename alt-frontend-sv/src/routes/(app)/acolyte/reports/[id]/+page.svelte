@@ -11,8 +11,8 @@ import {
 	deleteReport,
 	getReport,
 	getRunStatus,
-	isAlreadyRunning,
 	isFailedPrecondition,
+	isNotFound,
 	listReportVersions,
 	rerunSection,
 	startReportRun,
@@ -24,6 +24,7 @@ import Confirm from "#lib/ui/Confirm.svelte";
 import { formatDate, langOf, pluralize } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
+import Status from "#lib/ui/Status.svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
@@ -46,7 +47,12 @@ let sections = $state<AcolyteSection[]>([]);
 let versions = $state<AcolyteVersionSummary[]>([]);
 let loading = $state(true);
 let loadFailed = $state(false);
-let failure = $state<{ title: string; detail?: string } | null>(null);
+let failure = $state<{
+	title: string;
+	detail?: string;
+	retry?: () => void;
+} | null>(null);
+let noticeDismissed = $state(false);
 let showBrief = $state(false);
 let showHistory = $state(false);
 let rootEl = $state<HTMLElement | null>(null);
@@ -102,6 +108,7 @@ function startPolling(runId: string) {
 				stopPolling();
 				if (run.runStatus === "succeeded") {
 					pendingUpdate = true;
+					noticeDismissed = false;
 				} else if (run.runStatus === "failed") {
 					failure = {
 						title: "Could not generate a new edition.",
@@ -117,10 +124,16 @@ function startPolling(runId: string) {
 			stopPolling();
 			activeRunId = null;
 			runStatus = null;
-			failure = {
-				title: "Could not follow the run. This report is unchanged.",
-				detail: messageOf(e),
-			};
+			failure = isNotFound(e)
+				? { title: "Could not follow the run: it is gone." }
+				: {
+						title: "Could not check on the run. It may still be running.",
+						detail: messageOf(e),
+						retry: () => {
+							failure = null;
+							startPolling(runId);
+						},
+					};
 		}
 	}, POLL_INTERVAL_MS);
 }
@@ -182,9 +195,8 @@ async function handleGenerate() {
 		const { runId } = await startReportRun(report.reportId);
 		startPolling(runId);
 	} catch (e) {
-		failure = isAlreadyRunning(e)
-			? { title: "Could not start: a generation is already in progress." }
-			: { title: "Could not start a new edition.", detail: messageOf(e) };
+		// A run in progress, a cooldown and a bad brief share one code; only the text tells them apart.
+		failure = { title: "Could not start a new edition.", detail: messageOf(e) };
 	}
 }
 
@@ -212,7 +224,7 @@ function refreshAfterUpdate() {
 }
 
 function dismissUpdate() {
-	pendingUpdate = false;
+	noticeDismissed = true;
 	void focusTitle();
 }
 
@@ -324,15 +336,23 @@ onDestroy(stopPolling);
 					{[humanize(report.reportType), formatDate(report.createdAt)].filter(Boolean).join(" · ")}
 				</p>
 				<h1 class="t-title" lang={langOf(report.title)} tabindex="-1">{report.title}</h1>
+				{#if pendingUpdate && noticeDismissed}
+					<div class="a-acts updated">
+						<Status tone="ok" label="Updated" />
+						<Button variant="quiet" onclick={refreshAfterUpdate}>Refresh</Button>
+					</div>
+				{/if}
 			</header>
 
 			<div class="side">
 				{#if confirmingDelete}
 					<Confirm
 						title="Delete this report?"
-						text={edition > 0
+						text={edition > 1
 							? `All ${pluralize(edition, "edition")} will be gone for good.`
-							: "It will be gone for good."}
+							: edition === 1
+								? "Its one edition will be gone for good."
+								: "It will be gone for good."}
 						confirmLabel="Delete report"
 						busy={deleting}
 						busyLabel="Deleting…"
@@ -353,7 +373,7 @@ onDestroy(stopPolling);
 							Brief
 						</Button>
 						<Button variant="quiet" onclick={() => (showHistory = true)}>
-							<span>History{#if versions.length > 0}<span class="wide-words">, {pluralize(versions.length, "edition")}</span>{/if}</span>
+							<span>History{#if edition > 0}<span class="wide-words">, {pluralize(edition, "edition")}</span>{/if}</span>
 						</Button>
 						<Button
 							variant="quiet"
@@ -387,6 +407,11 @@ onDestroy(stopPolling);
 					<div class="notice">
 						<Notice tone="bad" data-testid="report-failure">
 							{failure.title}
+							{#snippet action()}
+								{#if failure?.retry}
+									<Button variant="quiet" onclick={failure.retry}>Retry</Button>
+								{/if}
+							{/snippet}
 						</Notice>
 						{#if failure.detail}
 							<details>
@@ -397,7 +422,7 @@ onDestroy(stopPolling);
 					</div>
 				{/if}
 
-				{#if pendingUpdate}
+				{#if pendingUpdate && !noticeDismissed}
 					<div class="notice">
 						<Notice tone="ok" data-testid="update-notice">
 							A new edition is ready.
@@ -418,13 +443,13 @@ onDestroy(stopPolling);
 					{/if}
 				{/if}
 
-				{#if sections.length === 0}
+				{#if sections.length === 0 && !isGenerating}
 					<StateBlock
 						state="empty"
 						title="No content yet."
 						text="Generate an edition to write its sections."
 					/>
-				{:else}
+				{:else if sections.length > 0}
 					<label class="picker">
 						<span class="t-section">Section</span>
 						<select class="a-input" bind:value={activeSection}>
@@ -488,6 +513,14 @@ onDestroy(stopPolling);
 	.brief {
 		margin-top: var(--space-3);
 		overflow-wrap: anywhere;
+	}
+
+	.updated {
+		align-items: center;
+	}
+
+	.contents button > span:last-child {
+		flex: none;
 	}
 
 	dd + dt,
@@ -566,7 +599,7 @@ onDestroy(stopPolling);
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
-		padding: 0 var(--space-3);
+		padding: var(--space-2) var(--space-3);
 		text-align: left;
 		overflow-wrap: anywhere;
 	}

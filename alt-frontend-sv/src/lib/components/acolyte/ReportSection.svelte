@@ -13,7 +13,7 @@ import {
 	linkMarkers,
 	type ReportSource,
 	reportSources,
-	splitFooter,
+	stripFooter,
 } from "./report-format.js";
 
 interface Props {
@@ -27,12 +27,14 @@ interface Props {
 const { section, rerunning, locked, onrerun }: Props = $props();
 
 const citations = $derived(parseCitations(section.citationsJson));
-const text = $derived(splitFooter(section.body, citations));
-const sources = $derived(reportSources(citations, text.publishers));
+const prose = $derived(stripFooter(section.body, citations));
+const sources = $derived(reportSources(citations));
 const html = $derived(
 	linkMarkers(
-		parseMarkdown(text.prose),
-		new Map(sources.flatMap((s) => (s.shortId ? [[s.shortId, s.n]] : []))),
+		parseMarkdown(prose),
+		new Map(
+			sources.flatMap((s) => (s.shortId && s.n ? [[s.shortId, s.n]] : [])),
+		),
 	),
 );
 
@@ -62,7 +64,7 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 			{
 				articleId: source.articleId,
 				url: source.original ?? "",
-				title: source.title,
+				title: source.named ? source.title : undefined,
 			},
 		],
 		currentIndex: 0,
@@ -70,32 +72,34 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 }
 </script>
 
-<Section title={humanize(section.sectionKey)}>
-	{#if section.body}
-		<div class="prose t-reading" lang={langOf(text.prose)} {@attach followCite}>
-			{@html html}
+<div class="named">
+	<Section title={humanize(section.sectionKey)}>
+		{#if section.body}
+			<div class="prose t-reading" lang={langOf(prose)} {@attach followCite}>
+				{@html html}
+			</div>
+		{:else}
+			<p class="t-body slate">This section has not been written yet.</p>
+		{/if}
+		<div class="a-acts">
+			<Button
+				variant="quiet"
+				busy={rerunning}
+				busyLabel="Rerunning…"
+				disabled={locked && !rerunning}
+				onclick={() => onrerun(section.sectionKey)}
+			>
+				Rerun this section
+			</Button>
 		</div>
-	{:else}
-		<p class="t-body slate">This section has not been written yet.</p>
-	{/if}
-	<div class="a-acts">
-		<Button
-			variant="quiet"
-			busy={rerunning}
-			busyLabel="Rerunning…"
-			disabled={locked && !rerunning}
-			onclick={() => onrerun(section.sectionKey)}
-		>
-			Rerun this section
-		</Button>
-	</div>
-</Section>
+	</Section>
+</div>
 
 {#if sources.length > 0}
 	<Section title="Sources">
 		<ol class="a-src">
-			{#each sources as source (source.n + source.title)}
-				<li id="source-{source.n}" tabindex="-1">
+			{#each sources as source (source.articleId ?? source.title)}
+				<li id={source.n ? `source-${source.n}` : undefined} tabindex="-1">
 					<span class="a-src__n">{source.n}</span>
 					<div>
 						{#if source.href}
@@ -108,8 +112,8 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 						{:else}
 							<p class="t-row" lang={langOf(source.title)}>{source.title}</p>
 						{/if}
-						{#if source.publisher || source.date}
-							<p class="t-meta slate">{[source.publisher, source.date].filter(Boolean).join(" · ")}</p>
+						{#if source.host || source.date}
+							<p class="t-meta slate">{[source.host, source.date].filter(Boolean).join(" · ")}</p>
 						{/if}
 						{#each source.quotes as quote, i (i)}
 							<Passage text={quote} />
@@ -165,7 +169,22 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 		overflow-wrap: anywhere;
 	}
 
-	.title,
+	/* The section list beside it already says where this is. */
+	.named > :global(.a-section) {
+		border-top: 0;
+		padding-top: 0;
+	}
+
+	/* Tall enough for a finger while its first line stays level with the number. */
+	.title {
+		display: inline-block;
+		margin-block: calc(-1 * var(--space-3));
+		padding-block: var(--space-3);
+		text-underline-offset: 4px;
+		text-decoration: underline;
+		text-decoration-color: var(--surface-border);
+	}
+
 	.original {
 		display: flex;
 		min-height: var(--target-min);
