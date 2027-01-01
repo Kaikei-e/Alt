@@ -10,7 +10,7 @@ import Confirm from "#lib/ui/Confirm.svelte";
 let {
 	disabled = false,
 	...props
-}: Omit<ComponentProps<typeof Confirm>, "busy"> & {
+}: Omit<ComponentProps<typeof Confirm>, "busy" | "held"> & {
 	/** Something else is running. Only the confirming button is held back. */
 	disabled?: boolean;
 } = $props();
@@ -29,20 +29,6 @@ onMount(() => {
 		if (withdraw === mine) withdraw = undefined;
 	};
 });
-const ready = $derived(armed && !disabled);
 </script>
 
-<div
-	{@attach (node) => {
-		// Confirm has no way to hold back one button, so it is marked from here.
-		const confirm = node.querySelector<HTMLElement>(".a-btn--danger");
-		if (confirm) confirm.ariaDisabled = ready ? null : "true";
-	}}
->
-	<Confirm
-		{...props}
-		onconfirm={() => {
-			if (ready) props.onconfirm();
-		}}
-	/>
-</div>
+<Confirm {...props} held={!armed || disabled} />

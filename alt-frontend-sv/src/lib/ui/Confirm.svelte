@@ -12,6 +12,8 @@ interface Props {
 	cancelLabel?: string;
 	busy?: boolean;
 	busyLabel?: string;
+	/** The answer that cannot be undone has to wait. The way out does not. */
+	held?: boolean;
 	/** The button it took the place of, looked up once that is back. */
 	returnTo: () => HTMLElement | null | undefined;
 	onconfirm: () => void;
@@ -25,6 +27,7 @@ const {
 	cancelLabel = "Keep it",
 	busy = false,
 	busyLabel,
+	held = false,
 	returnTo,
 	onconfirm,
 	oncancel,
@@ -64,7 +67,15 @@ function cancelOnEscape(node: HTMLElement) {
 		{#if text}<span id="{id}-text">{text}</span>{/if}
 	</p>
 	<div class="a-btnrow">
-		<Button variant="danger" {busy} {busyLabel} onclick={onconfirm}>{confirmLabel}</Button>
+		<Button
+			variant="danger"
+			{busy}
+			{busyLabel}
+			aria-disabled={busy || held || undefined}
+			onclick={() => {
+				if (!held) onconfirm();
+			}}>{confirmLabel}</Button
+		>
 		<Button variant="secondary" bind:element={keep} aria-disabled={busy || undefined} onclick={cancel}>{cancelLabel}</Button>
 	</div>
 </div>

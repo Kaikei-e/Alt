@@ -147,6 +147,32 @@ describe("Confirm", () => {
 		document.body.replaceChildren();
 	});
 
+	it("can hold back the answer that cannot be undone, and never the way out", async () => {
+		const onconfirm = vi.fn();
+		const oncancel = vi.fn();
+		const view = await render(Confirm, {
+			props: {
+				title: "Delete this report?",
+				confirmLabel: "Delete report",
+				held: true,
+				returnTo: () => null,
+				onconfirm,
+				oncancel,
+			},
+		});
+		const remove = page.getByRole("button", { name: "Delete report" });
+		await expect.element(remove).toHaveAttribute("aria-disabled", "true");
+		(remove.element() as HTMLElement).click();
+		expect(onconfirm).not.toHaveBeenCalled();
+		await expect
+			.element(page.getByRole("button", { name: "Keep it" }))
+			.not.toHaveAttribute("aria-disabled");
+
+		await view.rerender({ held: false });
+		await remove.click();
+		expect(onconfirm).toHaveBeenCalledOnce();
+	});
+
 	it("keeps a long answer on one line beside the harmless one", async () => {
 		const { container } = await render(Confirm, {
 			props: {
