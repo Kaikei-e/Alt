@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -333,5 +334,66 @@ describe("FeedInflowSection", () => {
 
 		expect(onSubscribe).toHaveBeenCalledWith(FEED_LINKS[2]?.id);
 		expect(onUnsubscribe).not.toHaveBeenCalled();
+	});
+
+	const failing = () =>
+		FEED_LINKS.map((link) =>
+			link.url.includes("quiet")
+				? { ...link, healthStatus: "error" as const, consecutiveFailures: 4 }
+				: link,
+		);
+
+	it("does not ask for a look at a feed the reader has left", async () => {
+		await render(
+			FeedInflowSection,
+			props({ feedLinks: failing(), subscriptions: [] }),
+		);
+
+		expect(ids()).toEqual(["3", "1", "2"]);
+	});
+
+	it("takes the focus into the cap field and gives it back", async () => {
+		await render(FeedInflowSection, props());
+		const row = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
+
+		await row.getByTestId("inflow-cap-edit").click();
+		await expect.element(row.getByTestId("inflow-cap-input")).toHaveFocus();
+
+		await row.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(row.getByTestId("inflow-cap-edit")).toHaveFocus();
+	});
+
+	it("says why a cap was not saved without the protocol's code", async () => {
+		await render(
+			FeedInflowSection,
+			props({
+				onSaveCap: vi.fn(async () => {
+					throw new ConnectError("The service is down.", Code.Unavailable);
+				}),
+			}),
+		);
+		const row = page.getByTestId("inflow-row").first();
+
+		await row.getByTestId("inflow-cap-edit").click();
+		await row.getByTestId("inflow-cap-input").fill("5");
+		await row.getByTestId("inflow-cap-save").click();
+
+		await expect
+			.element(row.getByRole("alert"))
+			.toMatchTextContent(
+				"Could not update the daily cap. The service is down.",
+			);
+		expect(row.element().textContent).not.toContain("[unavailable]");
+	});
+
+	it("names the value as a cap where there is no column to say so", async () => {
+		await page.viewport(390, 844);
+		await render(FeedInflowSection, props());
+
+		await expect
+			.element(page.getByTestId("inflow-cap-edit").first())
+			.toMatchTextContent("Daily cap: 10 per day");
 	});
 });

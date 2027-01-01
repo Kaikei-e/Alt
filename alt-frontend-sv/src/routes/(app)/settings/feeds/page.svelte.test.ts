@@ -420,4 +420,91 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			.toBeInTheDocument();
 		expect(deleteFeedLinkClient).toHaveBeenCalledWith(FEED_LINKS[0]?.id);
 	});
+
+	const two = [
+		FEED_LINKS[0],
+		{
+			...FEED_LINKS[0],
+			id: "22222222-2222-4222-8222-222222222222",
+			url: "https://example.com/second.xml",
+		},
+	] as typeof FEED_LINKS;
+	const followed = two.map((link) => ({
+		id: link.id,
+		url: link.url,
+		title: link.url,
+		isSubscribed: true,
+		createdAt: "",
+	}));
+	const row = (index: number) => page.getByTestId("inflow-row").nth(index);
+
+	it("says on the row what could not be done to it", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue(followed);
+		vi.mocked(deleteFeedLinkClient).mockRejectedValue(
+			new ConnectError("The service is down.", Code.Unavailable),
+		);
+		await page.viewport(390, 844);
+		await render(Page, { data: { feedLinks: two } });
+
+		await row(1).getByRole("button", { name: "Unsubscribe from feed" }).click();
+		await page
+			.getByRole("button", { name: "Unsubscribe", exact: true })
+			.click();
+
+		await expect
+			.element(row(1).getByRole("alert"))
+			.toMatchTextContent("Could not unsubscribe. The service is down.");
+		expect(page.getByRole("alert").elements()).toHaveLength(1);
+	});
+
+	it("leaves a second question open when the first removal ends", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue(followed);
+		vi.mocked(listFeedLinksClient).mockResolvedValue(two);
+		let finish = () => {};
+		vi.mocked(deleteFeedLinkClient).mockImplementation(
+			() => new Promise((resolve) => (finish = () => resolve())),
+		);
+		await page.viewport(1280, 800);
+		await render(Page, { data: { feedLinks: two } });
+
+		await row(0).getByRole("button", { name: "Unsubscribe from feed" }).click();
+		await page
+			.getByRole("button", { name: "Unsubscribe", exact: true })
+			.click();
+		await row(1).getByRole("button", { name: "Unsubscribe from feed" }).click();
+		finish();
+		await expect.element(page.getByText(/^Unsubscribed\./)).toBeInTheDocument();
+
+		await expect
+			.element(row(1).getByRole("button", { name: "Keep it" }))
+			.toBeInTheDocument();
+	});
+
+	it("claims no count of feeds that could not be loaded", async () => {
+		await page.viewport(390, 844);
+		await render(Page, {
+			data: { feedLinks: [], error: "Could not load your feeds." },
+		});
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load your feeds.");
+		expect(page.getByText("0 feeds").elements()).toHaveLength(0);
+	});
+
+	it("counts the feeds that need a look on a phone too", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue(followed);
+		await page.viewport(390, 844);
+		await render(Page, {
+			data: {
+				feedLinks: [
+					{ ...FEED_LINKS[0], healthStatus: "error" },
+				] as unknown as typeof FEED_LINKS,
+			},
+		});
+
+		await expect
+			.element(page.getByText("1 feed · 1 need a look"))
+			.toBeInTheDocument();
+	});
 });

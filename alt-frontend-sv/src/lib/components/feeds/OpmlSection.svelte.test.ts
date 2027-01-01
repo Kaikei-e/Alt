@@ -78,18 +78,18 @@ describe("OpmlSection", () => {
 		await expect.poll(() => importOPMLClient.mock.calls.length).toBe(1);
 	});
 
-	it("says what could not be done, and what is unchanged", async () => {
+	it("claims nothing about a failed import, and loads the list again", async () => {
 		importOPMLClient.mockRejectedValue(new Error("upstream"));
-		await render(OpmlSection, {
-			props: { feedCount: 3, onImportComplete: vi.fn() },
-		});
+		const onImportComplete = vi.fn();
+		await render(OpmlSection, { props: { feedCount: 3, onImportComplete } });
 
 		await choose(file());
 
 		await expect
 			.element(page.getByRole("alert"))
 			.toMatchTextContent(
-				"Could not import the file. Your feeds are unchanged.",
+				"Could not confirm the import. Your feed list shows what was added.",
 			);
+		expect(onImportComplete).toHaveBeenCalledTimes(1);
 	});
 });
