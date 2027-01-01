@@ -1,7 +1,3 @@
-import {
-	CONNECT_RECAP_EMPTY_RESPONSE,
-	CONNECT_RPC_PATHS,
-} from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
 import {
@@ -9,16 +5,8 @@ import {
 	mockArticleWithConnections,
 	mockRevisitRpcs,
 } from "../helpers/takeaways";
-import { fulfillJson } from "../utils/mockHelpers";
 
 test.describe("Takeaway revisit on /today (mobile)", () => {
-	// A recap arriving moves the rows and holds presses for a moment, which is not under test here.
-	test.beforeEach(async ({ page }) => {
-		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
-			fulfillJson(route, CONNECT_RECAP_EMPTY_RESPONSE),
-		);
-	});
-
 	test("shows rows with factual reasons and links the count to the index", async ({
 		page,
 	}) => {
@@ -46,12 +34,14 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 
 		const rows = page.getByTestId("today-recall-row");
 		await expect(rows).toHaveCount(3);
-		await rows
-			.first()
-			.getByRole("button", { name: /^Hide / })
-			.click();
-
-		await expect(rows).toHaveCount(2);
+		// A press just as the recap arrives is dropped on purpose, so press until it takes.
+		await expect(async () => {
+			await rows
+				.first()
+				.getByRole("button", { name: /^Hide / })
+				.click();
+			await expect(rows).toHaveCount(2, { timeout: 1000 });
+		}).toPass();
 		expect(state.hideCalls).toEqual(["01938e82-7c00-7a7b-9b20-000000000001"]);
 	});
 

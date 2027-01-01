@@ -1260,19 +1260,64 @@ describe("/today page", () => {
 			page.getByRole("button", { name, exact: true }).element() as HTMLElement
 		).click();
 
-	it("drops a press made just as the lead's reason arrives and moves the rows", async () => {
+	/** Holds the lead's reason back until the returned function is called. */
+	function lateReason() {
 		let arrive: (list: ReturnType<typeof connectionsFor>) => void = () => {};
-		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
 		vi.mocked(listArticleConnections).mockReturnValue(
 			new Promise((resolve) => {
 				arrive = resolve;
 			}),
 		);
+		return async () => {
+			arrive(connectionsFor("art-1", "Is fuel needed too?"));
+			await settle(50);
+		};
+	}
+
+	function lateRecap() {
+		let arrive: (value: typeof recap) => void = () => {};
+		vi.mocked(getThreeDayRecap).mockReturnValue(
+			new Promise((resolve) => {
+				arrive = resolve;
+			}),
+		);
+		return async () => {
+			arrive(recap);
+			await settle(50);
+		};
+	}
+
+	it("opens the reader on a Read pressed just as the lead's reason arrives", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		const arrive = lateReason();
 		await render(Page);
 		await settle();
 
-		arrive(connectionsFor("art-1", "Is fuel needed too?"));
-		await settle(50);
+		await arrive();
+		press("Read Queued story 1");
+		await settle();
+		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_QUEUE);
+	});
+
+	it("opens the reader on a row pressed just as the last three days arrive", async () => {
+		mockRevisit([revisitFixture()]);
+		const arrive = lateRecap();
+		await render(Page);
+		await settle();
+
+		await arrive();
+		press("Arena allocators");
+		await settle();
+		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_REVISIT);
+	});
+
+	it("removes nothing on a Remove pressed just as the lead's reason arrives", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
+		const arrive = lateReason();
+		await render(Page);
+		await settle();
+
+		await arrive();
 		press("Remove Queued story 2");
 		await settle();
 		expect(unqueueArticle).not.toHaveBeenCalled();
@@ -1283,22 +1328,40 @@ describe("/today page", () => {
 		expect(unqueueArticle).toHaveBeenCalledOnce();
 	});
 
-	it("drops a press made just as the last three days arrive", async () => {
-		let arrive: (value: typeof recap) => void = () => {};
+	for (const [name, late] of [
+		["the lead's reason arrives", lateReason],
+		["the last three days arrive", lateRecap],
+	] as const) {
+		it(`hides nothing on a Hide pressed just as ${name}`, async () => {
+			mockRevisit([revisitFixture()]);
+			vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+			vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
+			const arrive = late();
+			await render(Page);
+			await settle();
+
+			await arrive();
+			press('Hide "Arena allocators" from revisit');
+			await settle();
+			expect(hideTakeawayFromRevisit).not.toHaveBeenCalled();
+
+			await settle(500);
+			press('Hide "Arena allocators" from revisit');
+			await settle();
+			expect(hideTakeawayFromRevisit).toHaveBeenCalledOnce();
+		});
+	}
+
+	it("removes on a Remove pressed just as the last three days arrive", async () => {
 		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
-		vi.mocked(getThreeDayRecap).mockReturnValue(
-			new Promise((resolve) => {
-				arrive = resolve;
-			}),
-		);
+		const arrive = lateRecap();
 		await render(Page);
 		await settle();
 
-		arrive(recap);
-		await settle(50);
+		await arrive();
 		press("Remove Queued story 2");
 		await settle();
-		expect(unqueueArticle).not.toHaveBeenCalled();
+		expect(unqueueArticle).toHaveBeenCalledOnce();
 	});
 
 	it("cuts a long reason at three lines", async () => {

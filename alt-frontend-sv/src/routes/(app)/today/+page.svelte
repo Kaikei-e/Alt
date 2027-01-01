@@ -52,6 +52,9 @@ import TextField from "#lib/ui/TextField.svelte";
 import { page } from "$app/state";
 
 const presses = createPressHold();
+// What arrives late moves the rows, so only what cannot be undone is held back.
+const reasonArrival = createPressHold();
+const recapArrival = createPressHold();
 
 let queueNotice = $state<string | null>(null);
 let removeFailedId = $state<string | null>(null);
@@ -111,8 +114,7 @@ $effect(() => {
 				.flatMap((c) => c.takeaways)
 				.find((t) => t.note.trim() || t.excerpt.trim());
 			if (!note) return;
-			// It pushes the rows down, under a finger that was aiming at another one.
-			presses.start();
+			reasonArrival.start();
 			leadNote = note;
 		})
 		.catch(() => {});
@@ -140,7 +142,7 @@ function loadRecapLine() {
 			if (recap.surfaceStatus?.isStale) return;
 			const line = recapHeadline(recap.genres[0]?.summary ?? "");
 			if (!line) return;
-			presses.start();
+			recapArrival.start();
 			recapLine = line;
 		})
 		.catch(() => {});
@@ -246,6 +248,7 @@ async function removeRevisitRow(annotationId: string) {
 }
 
 async function handleHide(item: RevisitTakeawayView) {
+	if (reasonArrival.held() || recapArrival.held()) return;
 	revisitError = null;
 	try {
 		await hideTakeawayFromRevisit(getReadingTransport(), item.annotationId);
@@ -327,6 +330,7 @@ function revisitAugurHref(item: RevisitTakeawayView): string {
 }
 
 async function handleRemove(item: ReadTodayQueueItem) {
+	if (reasonArrival.held()) return;
 	presses.start();
 	removeFailedId = null;
 	try {

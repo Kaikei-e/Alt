@@ -1,23 +1,11 @@
-import {
-	CONNECT_RECAP_EMPTY_RESPONSE,
-	CONNECT_RPC_PATHS,
-} from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import {
 	CONNECTIONS_ARTICLE_PATH,
 	mockArticleWithConnections,
 	mockRevisitRpcs,
 } from "../helpers/takeaways";
-import { fulfillJson } from "../utils/mockHelpers";
 
 test.describe("Takeaways (desktop)", () => {
-	// A recap arriving moves the rows and holds presses for a moment, which is not under test here.
-	test.beforeEach(async ({ page }) => {
-		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
-			fulfillJson(route, CONNECT_RECAP_EMPTY_RESPONSE),
-		);
-	});
-
 	test("/today lists revisit rows with reasons", async ({ page }) => {
 		await mockRevisitRpcs(page);
 		await page.goto("./today");
