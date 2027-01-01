@@ -104,7 +104,7 @@ const ARTICLE_BODIES: Record<string, { articleId: string; content: string }> = {
 	},
 };
 
-test.describe("Desktop Visual Preview — Unread Only + reader overlay close", () => {
+test.describe("Desktop Gallery — Unread Only + reader overlay close", () => {
 	test.beforeEach(async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -179,7 +179,7 @@ test.describe("Desktop Visual Preview — Unread Only + reader overlay close", (
 			page.getByRole("button", { name: "Open Already Read Alpha" }),
 		).toBeVisible();
 
-		await page.getByLabel("Unread Only").check();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		await expect(
 			page.getByRole("button", { name: "Open Already Read Alpha" }),
 		).toHaveCount(0);
@@ -209,7 +209,9 @@ test.describe("Desktop Visual Preview — Unread Only + reader overlay close", (
 		await overlay.getByTestId("reader-overlay-close").click();
 		await expect(overlay).toBeHidden();
 
-		await expect(page.getByLabel("Unread Only")).toBeChecked();
+		await expect(
+			page.getByRole("button", { name: "Unread", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 		await expect(
 			page.getByRole("button", { name: "Open Unread First" }),
 		).toHaveCount(0);
@@ -238,7 +240,7 @@ test.describe("Desktop Visual Preview — Unread Only + reader overlay close", (
 			response.url().includes("GetAllFeeds"),
 		);
 		await page.goto("./feeds/visual-preview");
-		await page.getByLabel("Unread Only").check();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		await expect(
 			page.getByRole("button", { name: "Open Unread First" }),
 		).toBeVisible();
@@ -253,7 +255,9 @@ test.describe("Desktop Visual Preview — Unread Only + reader overlay close", (
 				}),
 		);
 
-		await expect(page.getByLabel("Unread Only")).toBeChecked();
+		await expect(
+			page.getByRole("button", { name: "Unread", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 		await expect(
 			page.getByRole("button", { name: "Open Already Read Alpha" }),
 		).toHaveCount(0);

@@ -178,11 +178,13 @@ test.describe("going back to a long list", () => {
 		await servePages(page, CONNECT_RPC_PATHS.getAllFeeds, feedPages);
 		await servePages(page, CONNECT_RPC_PATHS.getUnreadFeeds, feedPages);
 		await gotoMobileRoute(page, "feeds/visual-preview");
-		await page.getByLabel("Unread Only").check();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		const y = await readDown(page);
 		await leaveAndComeBack(page);
 		await expectSamePlace(page, y);
-		await expect(page.getByLabel("Unread Only")).toBeChecked();
+		await expect(
+			page.getByRole("button", { name: "Unread", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 	});
 
 	test("starts from page one when the list was left over 30 minutes ago", async ({
