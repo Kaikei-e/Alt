@@ -66,4 +66,24 @@ describe("CertificatesPanel", () => {
 			"No certificate enrollment metrics reported.",
 		);
 	});
+
+	it("does not call an expired certificate healthy", async () => {
+		const screen = await render(CertificatesPanel, {
+			props: {
+				rows: [
+					{
+						job: "mq-hub",
+						remainingSeconds: -300,
+						healthy: true,
+						severity: "crit",
+					},
+				],
+				availability: { available: true, reason: null },
+			},
+		});
+
+		const row = screen.container.querySelector("li")?.textContent;
+		expect(row).toContain("expired 5 min ago");
+		expect(row).not.toContain("healthy");
+	});
 });

@@ -27,11 +27,44 @@ describe("system monitor wording", () => {
 		expect(serviceState(slow)).toEqual({ tone: "warn", label: "Slow" });
 	});
 
+	const critical = { ...item, severity: "crit" };
+	const noise = {
+		severity: "warn",
+		section: "telemetry",
+		anchor: "#attention",
+		text: "Snapshot is stale (20s old)",
+	};
+	const own = { ...item, section: "services", text: "alt-backend: p95" };
+	const partly = row({
+		targetsUp: 1,
+		targetsTotal: 2,
+		severity: "crit",
+		reasons: ["1/2 targets down"],
+	});
+	const unknown = row({ targetsUp: 0, targetsTotal: 0, severity: "nodata" });
+
 	it.each([
 		[[down, slow, slow], [], "1 service is down, 2 are slow"],
-		[[slow], [], "1 service is slow"],
+		[
+			[slow],
+			[own, item, item],
+			"1 service is slow, 2 more things need attention",
+		],
+		[
+			[slow],
+			[own, critical, item],
+			"2 things need attention, some critical, 1 service is slow",
+		],
+		[[partly], [], "1 service is partly down"],
 		[[row({})], [item, item], "2 things need attention"],
-		[[row({}), row({})], [], "All 2 services are up"],
+		[[row({})], [noise], "The 1 service is up"],
+		[[row({}), unknown], [], "The 1 service reporting is up, 1 has no data"],
+		[[down, unknown], [], "1 service is down, 1 has no data"],
+		[
+			[unknown],
+			[item],
+			"Not enough data to judge the system, 1 thing needs attention",
+		],
 		[[], [], "Not enough data to judge the system"],
 	])("concludes from the counts (%#)", (rows, items, said) => {
 		expect(
@@ -64,6 +97,16 @@ describe("system monitor wording", () => {
 		);
 		expect(headline({ ...input, rows: [row({})], asOf: "12:00:05" })).toBe(
 			"At 12:00:05, the 1 service was up",
+		);
+	});
+
+	it("says that it is paused", () => {
+		const input = { items: [], alertsAvailable: true, paused: true };
+		expect(
+			headline({ ...input, rows: [down], asOf: "12:00:05", received: true }),
+		).toBe("Paused at 12:00:05, when 1 service was down");
+		expect(headline({ ...input, rows: [], asOf: null, received: false })).toBe(
+			"Paused before the first reading",
 		);
 	});
 
