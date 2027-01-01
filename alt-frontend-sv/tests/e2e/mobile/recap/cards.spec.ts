@@ -65,10 +65,9 @@ test.describe("Mobile Topic Cards", () => {
 		const sources1 = mobileRecapCardsPage.getCardSources(1);
 		await expect(sources1).toHaveCount(2);
 		const firstSource = sources1.first();
-		const link = firstSource.getByRole("link");
-		await expect(link).toHaveAttribute("target", "_blank");
-		const rel = await link.getAttribute("rel");
-		expect(rel).toContain("noopener");
+		// A source opens in the app's reader, not in a new tab.
+		await expect(firstSource.getByRole("button")).toBeVisible();
+		await expect(firstSource.getByRole("link")).toHaveCount(0);
 		await expect(firstSource).toContainText("1");
 		await expect(firstSource).toContainText("国内オープンソースAIの動向 1");
 

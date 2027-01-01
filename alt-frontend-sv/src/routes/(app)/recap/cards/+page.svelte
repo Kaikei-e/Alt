@@ -93,7 +93,12 @@ async function handleRetry() {
 	await fetchCards();
 	isRetrying = false;
 	await tick();
-	root.querySelector<HTMLElement>("article h2")?.focus();
+	if (error) return;
+	const target =
+		root.querySelector<HTMLElement>("article h2") ??
+		root.querySelector<HTMLElement>("h1");
+	if (target) target.tabIndex = -1;
+	target?.focus();
 }
 
 onMount(() => {

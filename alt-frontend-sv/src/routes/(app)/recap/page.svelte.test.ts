@@ -335,7 +335,7 @@ describe("Recap page", () => {
 	});
 
 	it("tells apart the topics that share a name", async () => {
-		const [first] = RECAP.genres;
+		const first = RECAP.genres[0] as (typeof RECAP.genres)[number];
 		vi.mocked(getThreeDayRecap).mockResolvedValue({
 			...RECAP,
 			genres: [

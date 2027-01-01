@@ -1,5 +1,7 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
+import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
+import type { ReaderArticleItem } from "#lib/reader/types.js";
 import { genreLabel } from "#lib/reading/recap-summary.js";
 import {
 	listRecapSources,
@@ -19,34 +21,41 @@ interface Props {
 	collapsible?: boolean;
 	/** Where this topic sits among them, as `2 of 8`. */
 	position?: string;
-	heading?: HTMLElement | null;
 }
 
-let {
-	genre,
-	collapsible = false,
-	position,
-	heading = $bindable(null),
-}: Props = $props();
+let { genre, collapsible = false, position }: Props = $props();
 
 const id = $props.id();
 const topic = $derived(readRecapTopic(genre));
 const cited = $derived(listRecapSources(genre));
 const label = $derived(genreLabel(genre.genre));
 const count = $derived(cited.sources.length);
+// A list mixes no buttons with links: one source the reader cannot take keeps every address.
+const articles = $derived(
+	cited.articles.every((a): a is ReaderArticleItem => a !== null)
+		? cited.articles
+		: null,
+);
 
 let expanded = $state(false);
 const isOpen = $derived(!collapsible || expanded);
 let article: HTMLElement;
 
-// A followed hash would add a history entry, and the list may not be drawn yet.
-async function openSource(event: MouseEvent, n: number) {
+// A followed hash would add a history entry.
+function showSource(event: MouseEvent, n: number) {
 	event.preventDefault();
-	expanded = true;
-	await tick();
 	const source = article.querySelector(`#${id}-${n}`);
 	source?.scrollIntoView({ block: "nearest" });
-	source?.querySelector("a")?.focus();
+	source?.querySelector<HTMLElement>("a, button")?.focus();
+}
+
+function read(currentIndex: number) {
+	if (!articles) return;
+	openReaderOverlay({
+		surface: ReadingSurface.OTHER,
+		items: articles,
+		currentIndex,
+	});
 }
 </script>
 
@@ -56,11 +65,13 @@ async function openSource(event: MouseEvent, n: number) {
 		{formatArticles(genre.articleCount)} · {pluralize(genre.clusterCount, "cluster")}{position ? ` · ${position}` : ""}
 	</p>
 	<h2
-		bind:this={heading}
 		class={["t-title", !topic.headline && "genre-title"]}
 		lang={langOf(topic.headline)}
 		tabindex="-1"
 	>{topic.headline ?? label}</h2>
+	{#if !collapsible && articles?.length}
+		<Button variant="quiet" onclick={() => read(0)}>Read this article</Button>
+	{/if}
 
 	<Section title="Key points">
 		<ul>
@@ -69,11 +80,11 @@ async function openSource(event: MouseEvent, n: number) {
 					<p class={{ clamped: !isOpen }}>
 						{#each splitCitations(point) as part, j (j)}
 							{@const n = typeof part === "number" ? cited.numberOf.get(part) : undefined}
-							{#if typeof part === "string"}{part}{:else if n}<Cite
+							{#if typeof part === "string"}{part}{:else if n && isOpen}<Cite
 									{n}
 									idPrefix={id}
-									onclick={(event) => void openSource(event, n)}
-								/>{:else}[{part}]{/if}
+									onclick={(event) => showSource(event, n)}
+								/>{:else}[{n ?? part}]{/if}
 						{/each}
 					</p>
 				</li>
@@ -85,15 +96,19 @@ async function openSource(event: MouseEvent, n: number) {
 		{#if collapsible}
 			<Button variant="quiet" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
 				{#if count === 0}{expanded ? "Collapse" : "Read in full"}
-				{:else if expanded}Hide sources
-				{:else}{count === 1 ? "See the source" : `See the ${count} sources`}{/if}
+				{:else if expanded}Show less
+				{:else}Show all points and {count === 1 ? "the source" : `${count} sources`}{/if}
 			</Button>
 		{/if}
 	</Section>
 
 	{#if isOpen && count > 0}
 		<Section title="Sources">
-			<SourceList sources={cited.sources} idPrefix={id} />
+			<SourceList
+				sources={articles ? cited.sources.map((s) => ({ ...s, href: undefined })) : cited.sources}
+				idPrefix={id}
+				onopen={articles ? read : undefined}
+			/>
 		</Section>
 	{/if}
 </article>

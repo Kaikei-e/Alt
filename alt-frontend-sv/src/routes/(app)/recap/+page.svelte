@@ -155,7 +155,13 @@ const retry = async () => {
 	await fetchRecap();
 	isRetrying = false;
 	await tick();
-	root.querySelector<HTMLElement>("article h2")?.focus();
+	if (error) return;
+	// An empty answer has no topic to land on, only the screen's name.
+	const target =
+		root.querySelector<HTMLElement>("article h2") ??
+		root.querySelector<HTMLElement>("h1");
+	if (target) target.tabIndex = -1;
+	target?.focus();
 };
 
 function selectTopic(index: number) {
@@ -305,5 +311,7 @@ $effect(() => {
 		top: 0;
 		max-height: 100dvh;
 		overflow-y: auto;
+		margin: 0 calc(-1 * var(--space-1));
+		padding: var(--space-1);
 	}
 </style>

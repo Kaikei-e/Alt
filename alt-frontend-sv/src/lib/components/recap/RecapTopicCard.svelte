@@ -1,5 +1,7 @@
 <script lang="ts">
 import type { RecapCard } from "#lib/connect/recap.js";
+import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
+import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { genreLabel } from "#lib/reading/recap-summary.js";
 import { splitCitations } from "#lib/reading/recap-topic.js";
 import Cite from "#lib/ui/Cite.svelte";
@@ -15,13 +17,16 @@ const { card }: Props = $props();
 
 const id = $props.id();
 const sorted = $derived([...(card.sources ?? [])].sort((a, b) => a.n - b.n));
+const addresses = $derived(sorted.map((source) => safeArticleHref(source.url)));
+// A list mixes no buttons with links: one unsafe address keeps the others as links.
+const opensHere = $derived(addresses.every((url) => url !== null));
 const sources = $derived(
-	sorted.map((source) => ({
+	sorted.map((source, i) => ({
 		title: source.title,
 		detail: [source.host, formatDate(source.pubDate)]
 			.filter(Boolean)
 			.join(" · "),
-		href: safeArticleHref(source.url) ?? undefined,
+		href: opensHere ? undefined : (addresses[i] ?? undefined),
 	})),
 );
 const numberOf = $derived(
@@ -34,7 +39,19 @@ function openSource(event: MouseEvent, n: number) {
 	event.preventDefault();
 	const source = article.querySelector(`#${id}-${n}`);
 	source?.scrollIntoView({ block: "nearest" });
-	source?.querySelector("a")?.focus();
+	source?.querySelector<HTMLElement>("a, button")?.focus();
+}
+
+function read(currentIndex: number) {
+	openReaderOverlay({
+		surface: ReadingSurface.OTHER,
+		items: sorted.map((source, i) => ({
+			url: addresses[i] ?? "",
+			title: source.title,
+			publishedAt: source.pubDate ?? null,
+		})),
+		currentIndex,
+	});
 }
 </script>
 
@@ -66,7 +83,7 @@ function openSource(event: MouseEvent, n: number) {
 		</div>
 	{/if}
 	{#if sources.length > 0}
-		<SourceList {sources} idPrefix={id} />
+		<SourceList {sources} idPrefix={id} onopen={opensHere ? read : undefined} />
 	{/if}
 </article>
 

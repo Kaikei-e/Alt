@@ -1,6 +1,8 @@
 import type { RecapReference } from "#lib/connect/recap.js";
+import type { ReaderArticleItem } from "#lib/reader/types.js";
 import type { EvidenceLink, RecapGenre } from "#lib/schema/recap.js";
 import { formatDate } from "#lib/ui/format.js";
+import { safeArticleHref } from "#lib/utils/safeHref.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import { linesOf } from "./recap-summary.js";
 
@@ -29,6 +31,24 @@ export function splitCitations(point: string): (string | number)[] {
 		.map((part, i) => (i % 2 ? Number(part) : part));
 }
 
+/** Null when the app's reader has neither an id nor a safe address to open. */
+function toArticle(
+	link: EvidenceLink | undefined,
+	url: string,
+	articleId = link?.articleId,
+	title = link?.title,
+): ReaderArticleItem | null {
+	const address = safeArticleHref(link?.sourceUrl || url);
+	return address || articleId
+		? {
+				articleId: articleId || null,
+				url: address ?? "",
+				title: title || null,
+				publishedAt: link?.publishedAt || null,
+			}
+		: null;
+}
+
 function toSource(link: EvidenceLink | undefined, url: string, domain = "") {
 	const address = link?.sourceUrl || url;
 	const host = URL.canParse(address) ? new URL(address).hostname : domain;
@@ -53,12 +73,17 @@ export function listRecapSources({
 			(link) => link.articleId === ref.articleId || link.sourceUrl === ref.url,
 		),
 	);
+	const rest = evidenceLinks.filter((link) => !links.includes(link));
 	return {
+		articles: [
+			...cited.map((ref, i) =>
+				toArticle(links[i], ref.url, ref.articleId || links[i]?.articleId),
+			),
+			...rest.map((link) => toArticle(link, link.sourceUrl)),
+		],
 		sources: [
 			...cited.map((ref, i) => toSource(links[i], ref.url, ref.domain)),
-			...evidenceLinks
-				.filter((link) => !links.includes(link))
-				.map((link) => toSource(link, link.sourceUrl)),
+			...rest.map((link) => toSource(link, link.sourceUrl)),
 		],
 		numberOf: new Map(cited.map((ref, i) => [ref.id, i + 1])),
 	};
