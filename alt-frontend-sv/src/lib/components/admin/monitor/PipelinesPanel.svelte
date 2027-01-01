@@ -1,7 +1,7 @@
 <script lang="ts">
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
-import { formatValue } from "./format";
+import { duration, formatValue } from "./format";
 import { type Pipelines, type Severity, THRESHOLDS } from "./model";
 import { stateOf } from "./words";
 
@@ -18,16 +18,7 @@ const redisSeverity = $derived.by((): Severity => {
 
 function formatAge(sec: number | null): string {
 	if (sec === null || !Number.isFinite(sec)) return "No data";
-	const s = Math.max(0, Math.round(sec));
-	if (s < 60) return `${s}s`;
-	if (s < 3600) {
-		const m = Math.floor(s / 60);
-		const rem = s % 60;
-		return rem > 0 ? `${m}m ${rem}s (${s}s)` : `${m}m (${s}s)`;
-	}
-	const h = Math.floor(s / 3600);
-	const m = Math.floor((s % 3600) / 60);
-	return `${h}h ${m}m (${s}s)`;
+	return duration(sec);
 }
 </script>
 

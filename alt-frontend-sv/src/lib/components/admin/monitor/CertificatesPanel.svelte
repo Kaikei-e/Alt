@@ -1,6 +1,7 @@
 <script lang="ts">
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
+import { ago, duration } from "./format";
 import { type CertRow, THRESHOLDS } from "./model";
 import { stateOf } from "./words";
 
@@ -14,16 +15,8 @@ let {
 
 function formatRemaining(sec: number | null): string {
 	if (sec === null || !Number.isFinite(sec)) return "No data";
-	const s = Math.max(0, Math.round(sec));
-	if (s < 60) return `${s}s`;
-	if (s < 3600) {
-		const m = Math.floor(s / 60);
-		return `${m}m (${s}s)`;
-	}
-	const h = Math.floor(s / 3600);
-	if (h >= 48) return `${Math.floor(h / 24)} days`;
-	const m = Math.floor((s % 3600) / 60);
-	return m > 0 ? `${h}h ${m}m` : `${h}h`;
+	if (sec <= 0) return `expired ${ago(-sec)}`;
+	return sec >= 172_800 ? `${Math.floor(sec / 86_400)} days` : duration(sec);
 }
 </script>
 
@@ -41,9 +34,11 @@ function formatRemaining(sec: number | null): string {
 						<Status {...stateOf(r.severity)} />
 						<span class="name">
 							<span class="t-code">{r.job}</span>
-							<span class="t-meta slate">
-								{r.healthy === null ? "No data" : r.healthy ? "healthy" : "unhealthy"}
-							</span>
+							{#if r.remainingSeconds === null || r.remainingSeconds > 0}
+								<span class="t-meta slate">
+									{r.healthy === null ? "No data" : r.healthy ? "healthy" : "unhealthy"}
+								</span>
+							{/if}
 						</span>
 						<span class="t-ui num">{formatRemaining(r.remainingSeconds)}</span>
 					</li>

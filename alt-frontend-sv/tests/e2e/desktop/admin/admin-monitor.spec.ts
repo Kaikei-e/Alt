@@ -2,6 +2,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillJson } from "../../utils/mockHelpers";
 import {
 	buildAuditWatchResponse,
+	buildFleetWatchResponse,
 	buildNoRulesWatchResponse,
 	buildStaleWatchResponse,
 	fulfillWatchStream,
@@ -62,7 +63,9 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		const edge = page.locator("#edge");
 		await expect(edge).toBeVisible();
-		await expect(edge).toContainText("SLO 99.9% availability at the edge");
+		await expect(page.locator("#budget")).toContainText(
+			"SLO 99.9% availability at the edge",
+		);
 		await expect(edge).toContainText("warn ≥ 0.10% · crit ≥ 1.44%");
 
 		const services = page.locator("#services");
@@ -70,11 +73,11 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		const newsCreatorRow = services.locator('tr[data-service="news-creator"]');
 		await expect(newsCreatorRow).toBeVisible();
 		await expect(newsCreatorRow).toContainText("1/2");
-		await expect(newsCreatorRow).toContainText("Failed");
+		await expect(newsCreatorRow).toContainText("Partly down");
 
 		const recapEvalRow = services.locator('tr[data-service="recap-evaluator"]');
 		await expect(recapEvalRow).toBeVisible();
-		await expect(recapEvalRow).toContainText("no request metrics");
+		await expect(recapEvalRow).toContainText("–");
 
 		const newsToggleBtn = newsCreatorRow.locator("button[aria-expanded]");
 		await expect(newsToggleBtn).toHaveAttribute("aria-expanded", "false");
@@ -189,7 +192,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(page.getByTestId("stale-badge")).toBeVisible();
 		await expect(page.getByTestId("stale-badge")).toContainText("Stale");
 		await expect(attention.locator(".verdict")).toContainText(
-			/^At \d\d:\d\d:\d\d, /,
+			/^Paused at \d\d:\d\d:\d\d, when /,
 		);
 	});
 
@@ -223,5 +226,31 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(attention.locator(".verdict")).toContainText("attention");
 		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).not.toContainText("All checks passing");
+	});
+
+	test("sets the error budget, certificates and queues side by side, and keeps its values through a paused change of range", async ({
+		page,
+	}) => {
+		await page.route(WATCH_URL, (route) =>
+			fulfillWatchStream(route, [buildFleetWatchResponse()]),
+		);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/admin/monitor");
+		await expect(page.locator("#budget")).toBeVisible();
+
+		const top = async (id: string) =>
+			Math.round((await page.locator(id).boundingBox())?.y ?? -1);
+		expect(await top("#certificates")).toBe(await top("#budget"));
+		expect(await top("#pipelines")).toBe(await top("#budget"));
+
+		await page.getByRole("button", { name: "Pause" }).click();
+		await page
+			.getByRole("group", { name: "Time range" })
+			.getByText("6h", { exact: true })
+			.click();
+		await expect(page.locator("#attention .verdict")).toContainText(
+			/^Paused at \d\d:\d\d:\d\d, when /,
+		);
+		await expect(page.locator("#services tr[data-service]")).toHaveCount(24);
 	});
 });

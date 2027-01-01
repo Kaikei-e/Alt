@@ -14,16 +14,21 @@ export function stateOf(severity: Severity) {
 	return { tone, label };
 }
 
-const down = (row: ServiceRow) => row.targetsUp < row.targetsTotal;
+const down = (row: ServiceRow) => row.targetsTotal > 0 && row.targetsUp === 0;
+
+const partly = (row: ServiceRow) =>
+	row.targetsUp > 0 && row.targetsUp < row.targetsTotal;
 
 const slow = (row: ServiceRow) =>
 	!down(row) &&
+	!partly(row) &&
 	row.reasons.length > 0 &&
 	row.reasons.every((reason) => reason.startsWith("p95"));
 
 export function serviceState(row: ServiceRow) {
 	const state = stateOf(row.severity);
 	if (down(row)) return { ...state, label: "Failed" };
+	if (partly(row)) return { ...state, label: "Partly down" };
 	return slow(row) ? { ...state, label: "Slow" } : state;
 }
 
@@ -34,42 +39,88 @@ interface Reading {
 	/** The time of the reading when it is no longer the current one. */
 	asOf: string | null;
 	received: boolean;
+	paused?: boolean;
 }
+
+// These say the reading is old, which the sentence already does.
+const ABOUT_THE_READING =
+	/^(No snapshot received|Snapshot is stale|Stream error|Telemetry stream is degraded)/;
 
 /** The one sentence the screen opens on. It claims nothing the counts do not show. */
 export function headline(reading: Reading): string {
-	const { rows, items, asOf } = reading;
-	if (!reading.received) return "Waiting for the first reading";
+	const { rows, asOf, paused } = reading;
+	if (!reading.received) {
+		return paused
+			? "Paused before the first reading"
+			: "Waiting for the first reading";
+	}
+	const past = asOf !== null;
 	const is = (n: number) =>
-		n === 1 ? (asOf ? "was" : "is") : asOf ? "were" : "are";
-	const troubled = rows.filter(
-		(r) => r.severity === "crit" || r.severity === "warn",
+		n === 1 ? (past ? "was" : "is") : past ? "were" : "are";
+	const needs = (n: number) => (past ? "needed" : n === 1 ? "needs" : "need");
+	const known = rows.filter((r) => r.targetsTotal > 0).length;
+	const unknown = rows.length - known;
+
+	const named = rows.filter(
+		(r) =>
+			(r.severity === "crit" || r.severity === "warn") &&
+			(down(r) || partly(r) || slow(r)),
 	);
-	const failed = troubled.filter(down).length;
-	const slowed = troubled.filter(slow).length;
+	// A service counted by name is not counted again among the other things.
+	const others = reading.items.filter(
+		(item) =>
+			!ABOUT_THE_READING.test(item.text) &&
+			!(
+				item.section === "services" &&
+				named.some((r) => item.text.startsWith(`${r.service}:`))
+			),
+	);
 
-	const parts: string[] = [];
-	if (failed) parts.push(`${plural(failed, "service")} ${is(failed)} down`);
-	if (slowed) {
-		const who = failed ? String(slowed) : plural(slowed, "service");
-		parts.push(`${who} ${is(slowed)} slow`);
-	}
-	const count = parts.length ? 0 : items.length;
-	if (count) {
-		const need = asOf ? "needed" : count === 1 ? "needs" : "need";
-		parts.push(`${plural(count, "thing")} ${need} attention`);
+	const services: string[] = [];
+	const say = (count: number, state: string) => {
+		if (!count) return;
+		const who = services.length ? String(count) : plural(count, "service");
+		services.push(`${who} ${is(count)} ${state}`);
+	};
+	const failed = named.filter(down).length;
+	say(failed, "down");
+	say(named.filter(partly).length, "partly down");
+	say(named.filter(slow).length, "slow");
+
+	const parts = [...services];
+	if (others.length) {
+		const n = others.length;
+		// Something critical is not left behind a service that is merely slow.
+		const lost = named.some((r) => down(r) || partly(r));
+		const worse = !lost && others.some((item) => item.severity === "crit");
+		const more = parts.length && !worse ? "more " : "";
+		const rest = `${n} ${more}${n === 1 ? "thing" : "things"} ${needs(n)} attention`;
+		if (worse && parts.length) parts.unshift(`${rest}, some critical`);
+		else parts.push(rest);
 	}
 
-	let said = parts.join(", ");
-	if (!said) {
-		const known = rows.length > 0 && reading.alertsAvailable;
-		const all =
-			rows.length === 1 ? "the 1 service" : `all ${rows.length} services`;
-		said = known
-			? `${all} ${is(rows.length)} up`
-			: "not enough data to judge the system";
+	if (known === 0) {
+		parts.unshift("not enough data to judge the system");
+	} else {
+		if (!parts.length) {
+			const who = unknown
+				? `the ${plural(known, "service")} reporting`
+				: known === 1
+					? "the 1 service"
+					: `all ${known} services`;
+			parts.push(
+				reading.alertsAvailable
+					? `${who} ${is(known)} up`
+					: "not enough data to judge the system",
+			);
+		}
+		if (unknown)
+			parts.push(`${unknown} ${unknown === 1 ? "has" : "have"} no data`);
 	}
-	if (asOf) return `At ${asOf}, ${said}`;
+
+	const said = parts.join(", ");
+	if (past)
+		return paused ? `Paused at ${asOf}, when ${said}` : `At ${asOf}, ${said}`;
 	return said.charAt(0).toUpperCase() + said.slice(1);
 }
 

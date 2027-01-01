@@ -12,6 +12,7 @@ let {
 	alertsAvailable,
 	asOf = null,
 	received = true,
+	paused = false,
 }: {
 	items: AttentionItem[];
 	serviceRows: ServiceRow[];
@@ -19,6 +20,7 @@ let {
 	alertsAvailable: boolean;
 	asOf?: string | null;
 	received?: boolean;
+	paused?: boolean;
 } = $props();
 
 const targetsUp = $derived(
@@ -32,7 +34,14 @@ const firingAlertsCount = $derived(
 );
 
 const verdict = $derived(
-	headline({ rows: serviceRows, items, alertsAvailable, asOf, received }),
+	headline({
+		rows: serviceRows,
+		items,
+		alertsAvailable,
+		asOf,
+		received,
+		paused,
+	}),
 );
 
 const counts = $derived.by(() => {

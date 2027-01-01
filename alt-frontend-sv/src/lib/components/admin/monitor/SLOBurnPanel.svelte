@@ -1,4 +1,5 @@
 <script lang="ts">
+import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
 import MonitorSparkline from "./MonitorSparkline.svelte";
 import {
@@ -45,9 +46,9 @@ function formatBurn(val: number | null, key: string): string {
 }
 </script>
 
-<div class="slo" role="group" aria-label="SLO burn rate">
-	<h3 class="t-section">SLO 99.9% availability at the edge</h3>
-	<p class="t-meta slate">Error budget burn over paired windows</p>
+<div id="budget" class="slo" role="group" aria-label="SLO burn rate">
+<Section title="Error budget">
+	<p class="t-meta slate">Burn over paired windows · SLO 99.9% availability at the edge</p>
 	{#each [
 		{ name: "1 h and 5 min", severity: pageSeverity, rule: `Pages when both are above ${BURN.pageThreshold}×`, limit: BURN.pageThreshold, windows: [
 			{ label: "1 h", value: edge.burn.h1, key: "availability_burn_1h", points: pts1h },
@@ -75,11 +76,12 @@ function formatBurn(val: number | null, key: string): string {
 			</span>
 		</div>
 	{/each}
+</Section>
 </div>
 
 <style>
 	.slo {
-		margin-top: var(--space-5);
+		min-width: 0;
 	}
 	.pair {
 		display: grid;

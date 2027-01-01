@@ -61,8 +61,8 @@ const freshnessText = $derived.by(() => {
 </script>
 
 {#snippet aside()}
-	<span class="aside" aria-live="polite">
-		<Status tone={indicator.tone} label={indicator.text} />
+	<span class="aside">
+		<span aria-live="polite"><Status tone={indicator.tone} label={indicator.text} /></span>
 		<span class="t-meta slate num">{freshnessText}</span>
 		{#if snapFreshness.stale}
 			<span data-testid="stale-badge" aria-label="Snapshot stale"><Status tone="warn" label="Stale" /></span>
@@ -81,7 +81,9 @@ const freshnessText = $derived.by(() => {
 
 <div class="tools">
 	<TimeRangePicker bind:window bind:step />
-	<p class="t-meta slate" data-testid="header-timezone">Times in {tz}</p>
+	<p class="t-meta slate" data-testid="header-timezone">
+		Times in {tz}{paused ? " · a new range loads on Resume" : ""}
+	</p>
 </div>
 {#if lastError}
 	<p class="t-code slate error" data-testid="header-transport-error">Transport error: {lastError}</p>

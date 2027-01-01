@@ -58,26 +58,29 @@ $effect(() => {
 	}
 });
 
+// Pausing keeps the last values, so a range chosen meanwhile is only loaded on resume.
+let loaded = "";
 $effect(() => {
 	const _window = window;
 	const _step = step;
-	const next = useConnectAdminMetrics({
-		keys: [...MONITOR_KEYS],
-		window: _window,
-		step: _step,
+	if (paused) return;
+	untrack(() => {
+		const range = `${_window}:${_step}`;
+		if (!stream || loaded !== range) {
+			stream = useConnectAdminMetrics({
+				keys: [...MONITOR_KEYS],
+				window: _window,
+				step: _step,
+			});
+			loaded = range;
+		}
+		stream.start();
 	});
-	stream = next;
-	if (!untrack(() => paused)) {
-		next.start();
-	}
-	return () => next.stop();
+	return () => untrack(() => stream?.stop());
 });
 
 function togglePause() {
-	if (!stream) return;
-	paused = !paused;
-	if (paused) stream.stop();
-	else stream.start();
+	if (stream) paused = !paused;
 }
 
 const maxAgeSeconds = $derived(maxPointAgeSeconds(stepEnumToOpt(step)));
@@ -147,6 +150,7 @@ const asOf = $derived.by(() => {
 			alertsAvailable={alertAvailability.available}
 			{asOf}
 			received={Boolean(stream.snapshotTime)}
+			{paused}
 		/>
 
 		<AlertsPanel
@@ -158,7 +162,6 @@ const asOf = $derived.by(() => {
 		<div id="edge">
 			<Section title="Edge">
 				<GoldenSignalsRow metrics={metricMap} {evalOpts} />
-				<SLOBurnPanel metrics={metricMap} {evalOpts} />
 			</Section>
 		</div>
 
@@ -166,14 +169,23 @@ const asOf = $derived.by(() => {
 
 		<HostResources metrics={metricMap} resources={hostResources} />
 
-		<CertificatesPanel rows={certRows} availability={certAvailability} />
+		<div class="trio">
+			<SLOBurnPanel metrics={metricMap} {evalOpts} />
+			<CertificatesPanel rows={certRows} availability={certAvailability} />
+			<PipelinesPanel {pipelines} />
+		</div>
 
-		<PipelinesPanel {pipelines} />
 	{/if}
 </div>
 
 <style>
 	.monitor {
 		min-width: 0;
+	}
+	.trio {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+		align-items: start;
+		column-gap: var(--space-7);
 	}
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import Button from "#lib/ui/Button.svelte";
 import Section from "#lib/ui/Section.svelte";
 import Segmented from "#lib/ui/Segmented.svelte";
 import Status from "#lib/ui/Status.svelte";
@@ -21,12 +23,24 @@ let expanded = $state<string | null>(null);
 const RANK = { crit: 0, warn: 1, stale: 2, nodata: 3, ok: 4 };
 
 // Worst first: what needs a look is at the top whatever group it belongs to.
-const visibleRows = $derived(
-	(onlyIssues ? rows.filter((r) => r.severity !== "ok") : [...rows]).sort(
+const sorted = $derived(
+	[...rows].sort(
 		(a, b) =>
 			RANK[a.severity] - RANK[b.severity] || a.service.localeCompare(b.service),
 	),
 );
+let all = $state(false);
+const healthy = $derived(sorted.filter((r) => r.severity === "ok"));
+// A phone lists every problem and a few of the rest; a desktop has room for all.
+const visibleRows = $derived.by(() => {
+	if (isDesktop()) {
+		return onlyIssues ? sorted.filter((r) => r.severity !== "ok") : sorted;
+	}
+	return all
+		? sorted
+		: sorted.filter((r) => r.severity !== "ok").concat(healthy.slice(0, 3));
+});
+const firstHealthy = $derived(isDesktop() ? undefined : healthy[0]?.service);
 
 function toggle(service: string) {
 	expanded = expanded === service ? null : service;
@@ -47,7 +61,7 @@ function formatScrapeAge(sec: number | null): string {
 <div id="services">
 	<Section title="Services">
 		{#snippet action()}
-			<div class="filter">
+			<div class="filter" hidden={!isDesktop()}>
 				<Segmented
 					label="Which services"
 					options={[{ value: true, label: "Only problems" }, { value: false, label: `All ${rows.length}` }]}
@@ -84,6 +98,16 @@ function formatScrapeAge(sec: number | null): string {
 				<tbody>
 					{#each visibleRows as r (r.service)}
 						{@const isExpanded = expanded === r.service}
+						{#if r.service === firstHealthy}
+							<tr class="group">
+								<th colspan="7" scope="colgroup">
+									<div class="normal">
+										<span class="t-section">Working normally</span>
+										<Button variant="quiet" aria-expanded={all} onclick={() => (all = !all)}>All {rows.length}</Button>
+									</div>
+								</th>
+							</tr>
+						{/if}
 						<tr class="row" data-service={r.service} data-state={r.severity} onclick={() => toggle(r.service)}>
 							<td class="state-cell" aria-label={stateAriaLabel(r)}><Status {...serviceState(r)} /></td>
 							<td class="job">
@@ -108,7 +132,7 @@ function formatScrapeAge(sec: number | null): string {
 								<td class="r wide-only">{r.errorRatio !== null ? formatValue(r.errorRatio, "ratio") : "no data"}</td>
 								<td class="r">{r.p95 !== null ? formatValue(r.p95, "seconds") : "no data"}</td>
 							{:else}
-								{@const none = r.redMetricsAvailable ? "no request metrics" : "no data"}
+								{@const none = r.redMetricsAvailable ? "–" : "no data"}
 								<td class="r wide-only">{none}</td>
 								<td class="r wide-only">{none}</td>
 								<td class="r">{none}</td>
@@ -124,6 +148,9 @@ function formatScrapeAge(sec: number | null): string {
 					{/each}
 				</tbody>
 			</table>
+			{#if rows.some((r) => !r.instrumented && r.redMetricsAvailable)}
+				<p class="t-meta slate note">– means the service reports no request metrics.</p>
+			{/if}
 		{/if}
 	</Section>
 </div>
@@ -155,6 +182,26 @@ function formatScrapeAge(sec: number | null): string {
 	.reason {
 		display: block;
 	}
+	/* The table sets a fixed height on its cells, which a drill-down does not fit. */
+	.a-table .drill-row td {
+		height: auto;
+	}
+	.normal {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding-top: var(--space-4);
+		color: var(--alt-charcoal);
+	}
+	@media (width >= 64rem) {
+		.a-table .row td {
+			padding-block: 0;
+		}
+		.svc-toggle {
+			min-height: var(--target-wide);
+		}
+	}
 	@media (width < 48rem) {
 		thead {
 			position: absolute;
@@ -183,7 +230,9 @@ function formatScrapeAge(sec: number | null): string {
 			border-bottom: 0;
 		}
 		.drill-row:not([hidden]),
-		.drill-row:not([hidden]) td {
+		.drill-row:not([hidden]) td,
+		.group,
+		.group th {
 			display: block;
 		}
 	}
