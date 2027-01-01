@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLag, headline, lagOf } from "./overview.js";
+import { formatLag, headline, isOverdue, lagOf } from "./overview.js";
 
 // The server's own shape: units are words, and only freshness is measured.
 const slo = (currentValue: number, extra = {}) => ({
@@ -48,6 +48,15 @@ describe("formatLag", () => {
 		expect(formatLag(3.4)).toBe("3 s");
 		expect(formatLag(372)).toBe("6 min");
 		expect(formatLag(7_500)).toBe("2 h 5 min");
+	});
+});
+
+describe("isOverdue", () => {
+	it("calls a load old once three polls have gone by without one", () => {
+		const loaded = new Date("2026-11-27T12:00:00Z");
+		expect(isOverdue(loaded, loaded.getTime() + 30_000)).toBe(false);
+		expect(isOverdue(loaded, loaded.getTime() + 30_001)).toBe(true);
+		expect(isOverdue(null, loaded.getTime())).toBe(false);
 	});
 });
 

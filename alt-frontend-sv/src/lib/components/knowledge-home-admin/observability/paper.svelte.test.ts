@@ -40,12 +40,42 @@ describe("service availability", () => {
 	});
 });
 
+describe("a disconnected Redis", () => {
+	it("is not described as being over a minimum", async () => {
+		await render(MetricRow, {
+			props: {
+				label: "Redis connection",
+				threshold: {
+					warn: (v: number) => v < 1,
+					text: "Minimum 1",
+					over: "Disconnected",
+				},
+				metric: create(MetricResultSchema, {
+					key: "mqhub_redis",
+					kind: SeriesKind.INSTANT,
+					unit: "bool",
+					series: [series("mq-hub", 0)],
+				}),
+			},
+		});
+
+		await expect.element(page.getByText("Disconnected")).toBeVisible();
+		await expect
+			.element(page.getByText(/Over minimum/))
+			.not.toBeInTheDocument();
+	});
+});
+
 describe("a metric over its limit", () => {
 	it("names the limit instead of only changing color, and shows the link without a hover", async () => {
 		const { container } = await render(MetricRow, {
 			props: {
 				label: "HTTP 5xx ratio",
-				threshold: { warn: (v: number) => v > 0.01, text: "Limit 1%" },
+				threshold: {
+					warn: (v: number) => v > 0.01,
+					text: "Limit 1%",
+					over: "Over limit 1%",
+				},
 				metric: create(MetricResultSchema, {
 					key: "http_error_ratio",
 					kind: SeriesKind.RANGE,
