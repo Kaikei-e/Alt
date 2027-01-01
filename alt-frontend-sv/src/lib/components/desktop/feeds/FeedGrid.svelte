@@ -13,6 +13,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import { rememberList } from "#lib/lists/remember-list.js";
 	import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 	import type { RenderFeed } from "#lib/schema/feed.js";
+	import StateBlock from "#lib/ui/StateBlock.svelte";
 	import { serverMessage } from "#lib/utils/errorClassification.js";
 	import type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import DesktopFeedCard from "./DesktopFeedCard.svelte";
@@ -46,12 +47,13 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		emptyContent?: Snippet;
 		loadingContent?: Snippet;
 		excludeQueued?: boolean;
+		/** The heading a row is filed under; one is drawn where it changes. */
+		groupOf?: (feed: RenderFeed) => string;
+		/** Rows the page holds back by URL until the server itself says they are read. */
+		hiddenUrls?: ReadonlySet<string>;
 	}
 
-	let { onSelectFeed, unreadOnly = false, excludedFeedLinkIds = [], onReady, fetchFn, cardRenderer, gridClass = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4", gridTestId, emptyText = "No dispatches on the wire", loadingText = "Retrieving dispatches", initialFeeds = [], emptyContent, loadingContent, excludeQueued = false }: Props = $props();
-
-	// Track initial load completion to only animate first batch
-	let initialLoadDone = $state(false);
+	let { onSelectFeed, unreadOnly = false, excludedFeedLinkIds = [], onReady, fetchFn, cardRenderer, gridClass = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4", gridTestId, emptyText = "No articles here.", loadingText = "Loading articles", initialFeeds = [], emptyContent, loadingContent, excludeQueued = false, groupOf, hiddenUrls }: Props = $props();
 
 	// Simple state for infinite scroll.
 	//
@@ -87,6 +89,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	const visibleFeeds = $derived(
 		feeds.filter((feed) => {
 			if (removedUrls.has(feed.normalizedUrl)) return false;
+			if (!feed.isRead && hiddenUrls?.has(feed.normalizedUrl)) return false;
 			if (unreadOnly && feed.isRead) return false;
 			if (
 				excludeQueued &&
@@ -421,7 +424,6 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			nextCursor = saved.nextCursor;
 			hasNextPage = saved.hasNextPage;
 			loadedFilterKey = saved.filterKey;
-			initialLoadDone = true;
 		},
 	);
 
@@ -449,10 +451,8 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		}
 	});
 
-	onMount(async () => {
-		await loadFirstPage();
-		// Mark initial load done so subsequent infinite scroll items appear instantly
-		setTimeout(() => { initialLoadDone = true; }, 600);
+	onMount(() => {
+		void loadFirstPage();
 	});
 
 </script>
@@ -476,14 +476,9 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			aria-live="polite"
 		>
 			{#if more.loading}
-				<div class="loading-state">
-					<span class="loading-pulse"></span>
-					<span class="loading-text">Loading more&hellip;</span>
-				</div>
-			{:else if hasNextPage}
-				<p class="scroll-hint">Scroll for more</p>
+				<StateBlock state="loading" label="Loading more" />
 			{:else}
-				<p class="scroll-hint">End of wire</p>
+				<p class="t-meta slate scroll-hint">{hasNextPage ? "Scroll for more" : "No more articles"}</p>
 			{/if}
 		</div>
 	{/if}
@@ -502,10 +497,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		{#if loadingContent}
 			{@render loadingContent()}
 		{:else}
-			<div class="loading-state">
-				<span class="loading-pulse"></span>
-				<span class="loading-text">{loadingText}&hellip;</span>
-			</div>
+			<StateBlock state="loading" label={loadingText} />
 		{/if}
 	{:else if visibleFeeds.length === 0}
 		{#if error || more.failed}
@@ -514,7 +506,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			{#if emptyContent}
 				{@render emptyContent()}
 			{:else}
-				<p class="empty-state">{emptyText}</p>
+				<StateBlock state="empty" title={emptyText} />
 			{/if}
 			{#if hasNextPage}
 				{@render restOfList()}
@@ -523,7 +515,11 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	{:else}
 		<div class={gridClass} data-testid={gridTestId}>
 			{#each visibleFeeds as feed, index (feed.id)}
-				<div class={initialLoadDone ? "" : "dispatch-item"} style={initialLoadDone ? "" : `--stagger: ${index};`}>
+				{@const group = groupOf?.(feed)}
+				<div class="cell">
+					{#if group && (index === 0 || group !== groupOf?.(visibleFeeds[index - 1]!))}
+						<h2 class="t-section group">{group}</h2>
+					{/if}
 					{#if cardRenderer}
 						{@render cardRenderer({ feed, index, isRead: feed.isRead ?? false, onSelect: (f) => onSelectFeed(f, index, visibleFeeds.length) })}
 					{:else}
@@ -538,92 +534,29 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 </div>
 
 <style>
+	/* Each row is alone in its cell, which the shared rule for a last row would leave unruled. */
+	.cell:not(:last-child) > :global(.a-row) {
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+
 	.wire-container {
 		width: 100%;
 	}
 
-	.sr-only {
-		position: absolute;
-		left: -10000px;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
+	.group {
+		padding-top: var(--space-3);
 	}
 
-	.dispatch-item {
-		opacity: 0;
-		animation: entry-in 0.3s ease forwards;
-		animation-delay: calc(var(--stagger) * 40ms);
+	div:not(:first-child) > .group {
+		margin-top: var(--space-7);
+		border-top: var(--rule-head) solid var(--alt-charcoal);
 	}
 
 	.load-more {
-		padding: 1.5rem 0;
-	}
-
-	.loading-state {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 2rem 0;
-		justify-content: center;
-	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.loading-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash);
-	}
-
-	.empty-state {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-ash);
-		padding: 2rem 0;
-		margin: 0;
-		text-align: center;
+		padding: var(--space-5) 0;
 	}
 
 	.scroll-hint {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-ash);
 		text-align: center;
-		margin: 0;
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
-		}
-	}
-
-	@keyframes entry-in {
-		to {
-			opacity: 1;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.dispatch-item {
-			animation: none;
-			opacity: 1;
-		}
-		.loading-pulse {
-			animation: none;
-			opacity: 1;
-		}
 	}
 </style>

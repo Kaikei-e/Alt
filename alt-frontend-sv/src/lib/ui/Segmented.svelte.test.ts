@@ -44,6 +44,7 @@ describe("Segmented", () => {
 			expect(button.scrollWidth, button.textContent ?? "").toBeLessThanOrEqual(
 				button.clientWidth,
 			);
+			expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
 		}
 		expect(container.scrollWidth).toBeLessThanOrEqual(320);
 	});

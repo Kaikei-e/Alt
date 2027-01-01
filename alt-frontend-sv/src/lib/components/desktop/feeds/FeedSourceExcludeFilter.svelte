@@ -1,6 +1,8 @@
 <script lang="ts">
-import { Ban, X } from "@lucide/svelte";
+import X from "@lucide/svelte/icons/x";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
+import Button from "#lib/ui/Button.svelte";
+import { pluralize } from "#lib/ui/format.js";
 import {
 	collectFeedLinkIdsByDomain,
 	extractDomain,
@@ -105,67 +107,89 @@ const listboxId = "exclude-source-listbox";
 </script>
 
 {#if excludedDomain}
-	<!-- Chip display when a domain is excluded -->
-	<button
-		type="button"
-		class="inline-flex items-center gap-1.5 px-2 py-1 border border-[var(--surface-border)] bg-[var(--surface-bg)] text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors"
-		onclick={handleClear}
-		aria-label="Remove exclusion for {excludedDomain}"
-	>
-		<Ban class="h-3 w-3 text-[var(--text-secondary)]" />
-		<span class="max-w-[180px] truncate">{excludedDomain}</span>
-		<X class="h-3 w-3 text-[var(--text-secondary)]" />
-	</button>
+	<Button variant="secondary" onclick={handleClear} aria-label="Stop hiding {excludedDomain}">
+		<span class="chip">{excludedDomain}</span>
+		<X size={20} strokeWidth={1.8} />
+	</Button>
 {:else}
 	<!-- Autocomplete input -->
-	<div class="relative">
-		<div class="flex items-center gap-1.5">
-			<Ban class="h-3.5 w-3.5 text-[var(--text-secondary)] shrink-0" />
-			<input
-				bind:this={inputEl}
-				type="text"
-				bind:value={query}
-				oninput={handleInput}
-				onkeydown={handleKeydown}
-				onblur={handleBlur}
-				onfocus={handleInput}
-				placeholder="Exclude source..."
-				class="w-[140px] h-7 px-2 border border-[var(--surface-border)] text-xs placeholder:text-[var(--text-muted)]"
-				role="combobox"
-				aria-expanded={isOpen && filteredDomains.length > 0}
-				aria-controls={listboxId}
-				aria-activedescendant={highlightedIndex >= 0 ? `exclude-option-${highlightedIndex}` : undefined}
-				autocomplete="off"
-			/>
-		</div>
+	<div class="combo">
+		<input
+			bind:this={inputEl}
+			type="text"
+			bind:value={query}
+			oninput={handleInput}
+			onkeydown={handleKeydown}
+			onblur={handleBlur}
+			onfocus={handleInput}
+			placeholder="Hide a source"
+			aria-label="Hide a source"
+			class="a-input"
+			role="combobox"
+			aria-expanded={isOpen && filteredDomains.length > 0}
+			aria-controls={listboxId}
+			aria-activedescendant={highlightedIndex >= 0 ? `exclude-option-${highlightedIndex}` : undefined}
+			autocomplete="off"
+		/>
 
 		{#if isOpen && filteredDomains.length > 0}
-			<ul
-				id={listboxId}
-				role="listbox"
-				class="absolute top-full left-0 mt-1 w-[280px] max-h-[200px] overflow-y-auto border border-[var(--surface-border)] bg-white z-50"
-			>
+			<ul id={listboxId} role="listbox" class="menu">
 				{#each filteredDomains as entry, index (entry.domain)}
 					<li
 						id="exclude-option-{index}"
 						role="option"
 						aria-selected={highlightedIndex === index}
-						class="px-3 py-1.5 text-xs cursor-pointer {highlightedIndex === index
-							? 'bg-[var(--surface-hover)]'
-							: 'hover:bg-[var(--surface-hover)]'}"
+						class="t-ui option"
 						onmousedown={() => handleSelect(entry.domain)}
 						onmouseenter={() => (highlightedIndex = index)}
 					>
-						<span class="truncate block">{entry.domain}{entry.count > 1 ? ` (${entry.count} feeds)` : ""}</span>
+						{entry.domain}{entry.count > 1 ? ` (${pluralize(entry.count, "feed")})` : ""}
 					</li>
 				{/each}
 			</ul>
 		{:else if isOpen && query.trim().length > 0 && filteredDomains.length === 0}
-			<div
-				class="absolute top-full left-0 mt-1 w-[280px] border border-[var(--surface-border)] bg-white z-50 px-3 py-2 text-xs text-[var(--text-muted)]"
-			>
-				No matching sources
-			</div>
+			<p class="menu t-meta slate none">No matching sources.</p>
 		{/if}
 	</div>
 {/if}
+
+<style>
+	.combo {
+		position: relative;
+		width: 100%;
+	}
+
+	.chip {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.menu {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		z-index: 50;
+		width: max(100%, 18rem);
+		max-height: 15rem;
+		overflow-y: auto;
+		border: var(--rule-control) solid var(--alt-charcoal);
+		background: var(--surface-bg);
+	}
+
+	.option {
+		min-height: var(--target-wide);
+		padding: var(--space-2) var(--space-3);
+		cursor: pointer;
+		overflow-wrap: anywhere;
+	}
+
+	.option[aria-selected="true"] {
+		background: var(--surface-2);
+	}
+
+	.none {
+		padding: var(--space-3);
+	}
+</style>

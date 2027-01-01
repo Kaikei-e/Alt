@@ -211,6 +211,7 @@ routes = [
 paths = [
   "src/lib/connect/feeds.ts",
   "src/lib/feeds/mark-as-read-feedback.ts",
+  "src/lib/feeds/list-labels.ts",
 ]
 specs = [
   "tests/e2e/mobile/back-to-list.spec.ts",

@@ -16,7 +16,7 @@ export class DesktopFeedsPage extends BasePage {
 	readonly errorMessage: Locator;
 
 	// Filters
-	readonly unreadOnlyCheckbox: Locator;
+	readonly unreadOnlyButton: Locator;
 
 	// Feed detail modal
 	readonly feedDetailModal: Locator;
@@ -39,24 +39,19 @@ export class DesktopFeedsPage extends BasePage {
 		super(page);
 
 		// Page elements
-		this.pageTitle = page.getByRole("heading", { name: /feeds/i }).first();
-		this.feedGrid = page.locator(".grid");
-		// `.skeleton-line` covers the skeleton the wire now shows while it
-		// loads — the same one the phone list always had.
-		this.loadingSpinner = page
-			.locator(".a-wait, .loading-pulse, .animate-spin, .skeleton-line")
-			.first();
-		// The empty wire is now the labelled region the phone list always had —
-		// a heading, a sentence, and a link to add a first feed — rather than the
-		// single grey line "No dispatches on the wire" the desk grid used to show
-		// with no way forward.
+		this.pageTitle = page.getByRole("heading", { name: "Library" }).first();
+		this.feedGrid = page.getByTestId("virtual-feed-list");
+		this.loadingSpinner = page.locator(".a-wait").first();
 		this.emptyState = page.getByRole("region", { name: /empty feed state/i });
 		this.errorMessage = page
 			.getByRole("alert")
 			.filter({ has: page.getByRole("button", { name: "Retry" }) });
 
 		// Filters (role-based locators)
-		this.unreadOnlyCheckbox = page.getByRole("checkbox", { name: /unread/i });
+		this.unreadOnlyButton = page.getByRole("button", {
+			name: "Unread",
+			exact: true,
+		});
 
 		// Reader overlay
 		this.feedDetailModal = page.getByTestId("reader-overlay");
@@ -80,10 +75,8 @@ export class DesktopFeedsPage extends BasePage {
 
 		// Infinite scroll elements
 		this.loadMoreTrigger = page.getByText("Scroll for more");
-		this.loadingMoreSpinner = page
-			.locator(".a-wait, .loading-pulse, .animate-spin")
-			.last();
-		this.noMoreFeedsText = page.getByText("End of wire");
+		this.loadingMoreSpinner = page.locator(".a-wait").last();
+		this.noMoreFeedsText = page.getByText("No more articles");
 	}
 
 	get url(): string {
@@ -146,7 +139,7 @@ export class DesktopFeedsPage extends BasePage {
 	 * Toggle unread only filter
 	 */
 	async toggleUnreadOnly(): Promise<void> {
-		await this.unreadOnlyCheckbox.click();
+		await this.unreadOnlyButton.click();
 	}
 
 	/**

@@ -29,6 +29,27 @@ describe("Status", () => {
 });
 
 describe("Notice", () => {
+	it("keeps its button whole beside a long sentence", async () => {
+		const { container } = await render(Notice, {
+			props: {
+				tone: "bad",
+				children: html(
+					"<span>Could not save your takeaway to the server.</span>",
+				),
+				action: html(
+					'<button type="button" class="a-btn a-btn--quiet">Try again</button>',
+				),
+			},
+		});
+		const narrow = container as HTMLElement;
+		narrow.style.width = "220px";
+		narrow.style.overflowWrap = "anywhere";
+		const button = page.getByRole("button", { name: "Try again" }).element();
+		const words = document.createRange();
+		words.selectNodeContents(button);
+		expect(words.getClientRects()).toHaveLength(1);
+	});
+
 	it("interrupts for a failure and keeps its way out beside it", async () => {
 		await render(Notice, {
 			props: {

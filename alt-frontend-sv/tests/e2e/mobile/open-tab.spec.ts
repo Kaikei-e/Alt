@@ -89,6 +89,28 @@ test.describe("a tab that stays open across deploys", () => {
 		}
 	});
 
+	test("a deploy right after the start leaves no error behind", async ({
+		page,
+	}) => {
+		let missed = 0;
+		await page.route("**/_app/immutable/**/*.js", async (route) => {
+			const isStarted = await page.evaluate(() =>
+				document.body?.classList.contains("hydrated"),
+			);
+			if (!isStarted) return route.fallback();
+			missed += 1;
+			return answerAsMissing(route);
+		});
+		await page.goto("/today");
+		await started(page);
+
+		// What the page fetches ahead for its buttons; the fixture fails on an uncaught exception.
+		await expect.poll(() => missed).toBeGreaterThan(0);
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Today" }),
+		).toBeVisible();
+	});
+
 	test("a button still does its work after a deploy", async ({ page }) => {
 		await page.route("**/alt.feeds.v2.FeedService/GetFavoriteFeeds", (route) =>
 			route.fulfill({
@@ -117,7 +139,7 @@ test.describe("a tab that stays open across deploys", () => {
 		await deploy(page);
 		const documents = documentsRequested(page);
 
-		await page.getByRole("button", { name: "Remove from clippings" }).tap();
+		await page.getByRole("button", { name: /^Remove from Favorites/ }).tap();
 
 		await expect.poll(() => removed).toEqual(["https://example.com/clipping"]);
 		await expect(page.getByText("Example Clipping")).toBeHidden();
