@@ -82,6 +82,7 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 	return {
 		...actual,
 		curateThemeItem,
+		listTakeaways: async () => ({ items: [], nextPageToken: "" }),
 	};
 });
 
@@ -268,6 +269,20 @@ describe("Augur page, question arriving in the URL", () => {
 		});
 	});
 
+	it("takes the asked question out of the address when stopped before the id", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		goto.mockClear();
+		await render(Page);
+		await settle();
+
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		expect(goto).toHaveBeenCalledWith("/augur", {
+			replace: true,
+			reset: false,
+		});
+	});
+
 	it("shows linked theme banner and promotes completed assistant insight back to the theme", async () => {
 		const themeId = "01938e82-7c00-7a7b-9b10-100000000001";
 		curateThemeItem.mockReset();
@@ -303,6 +318,9 @@ describe("Augur page, question arriving in the URL", () => {
 			relatedCitations: [],
 		});
 		await settle();
+		// Past the moment in which a press is taken for one meant for Stop.
+		const later = performance.now() + 1000;
+		vi.spyOn(performance, "now").mockReturnValue(later);
 
 		const promoteBtn = page.getByTestId("augur-promote-to-theme");
 		await expect.element(promoteBtn).toBeInTheDocument();
@@ -316,7 +334,7 @@ describe("Augur page, question arriving in the URL", () => {
 			userNote: "Inference chips got cheaper.",
 			augurConversationId: "conv-theme-1",
 		});
-		await expect.element(promoteBtn).toHaveTextContent("Saved to Theme");
+		await expect.element(promoteBtn).toHaveTextContent("Saved to theme");
 		await expect.element(promoteBtn).toBeDisabled();
 	});
 });

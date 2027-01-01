@@ -95,7 +95,7 @@ test.describe("Augur Citation Link Routing", () => {
 		await openConversation(page);
 
 		const summaryLink = page
-			.locator(".citation-rail a.item-title")
+			.locator(".citation-rail .a-src a")
 			.filter({ hasText: /^summary$/ })
 			.first();
 		await expect(summaryLink).toHaveAttribute(
@@ -108,7 +108,7 @@ test.describe("Augur Citation Link Routing", () => {
 		await openConversation(page);
 
 		const articleLink = page
-			.locator(".citation-rail a.item-title")
+			.locator(".citation-rail .a-src a")
 			.filter({ hasText: /^article$/ })
 			.first();
 		await expect(articleLink).toHaveAttribute(
@@ -121,7 +121,7 @@ test.describe("Augur Citation Link Routing", () => {
 		await openConversation(page);
 
 		const webLink = page
-			.locator(".citation-rail a.item-title")
+			.locator(".citation-rail .a-src a")
 			.filter({ hasText: /^Reference$/ })
 			.first();
 		await expect(webLink).toHaveAttribute("href", externalUrl);
@@ -132,18 +132,14 @@ test.describe("Augur Citation Link Routing", () => {
 	}) => {
 		await openConversation(page);
 
-		// Disabled titles are <button class="item-title"> (a11y select target),
-		// never <a href="<uuid>"> which would resolve under /augur/.
+		// Never <a href="<uuid>">, which would resolve under /augur/.
 		const legacyTitle = page
-			.locator(".citation-rail .item-title")
+			.locator(".citation-rail .a-src p")
 			.filter({ hasText: /^legacy$/ })
 			.first();
 		await expect(legacyTitle).toBeVisible();
-		await expect(legacyTitle).toHaveJSProperty("tagName", "BUTTON");
 		await expect(
-			page
-				.locator(".citation-rail a.item-title")
-				.filter({ hasText: /^legacy$/ }),
+			page.locator(".citation-rail .a-src a").filter({ hasText: /^legacy$/ }),
 		).toHaveCount(0);
 	});
 });

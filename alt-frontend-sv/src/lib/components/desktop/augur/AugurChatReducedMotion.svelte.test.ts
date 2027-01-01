@@ -43,8 +43,8 @@ vi.mock("#lib/stores/motion.svelte.js", () => ({
 import AugurChat from "./AugurChat.svelte";
 
 const calls = () => streamCalls as StreamCall[];
-const input = () => page.getByPlaceholder("What would you like to know?");
-const submit = () => page.getByRole("button", { name: /submit/i });
+const input = () => page.getByRole("textbox");
+const submit = () => page.getByRole("button", { name: "Ask", exact: true });
 
 describe("AugurChat with prefers-reduced-motion", () => {
 	beforeEach(async () => {

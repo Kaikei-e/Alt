@@ -1,7 +1,3 @@
-lib/components/desktop/augur/ArticleScopeCard.svelte
-lib/components/desktop/augur/AugurChat.svelte
-lib/components/desktop/augur/CitationRail.svelte
-lib/components/desktop/augur/ThreadEntry.svelte
 lib/components/feeds/FeedHealthBadge.svelte
 lib/components/feeds/FeedInflowSection.svelte
 lib/components/feeds/HealthSummaryBar.svelte
@@ -13,7 +9,6 @@ lib/components/ui/card/card-footer.svelte
 lib/components/ui/card/card-title.svelte
 lib/components/ui/card/card.svelte
 routes/(app)/acolyte/new/+page.svelte
-routes/(app)/augur/[[conversationId]]/+page.svelte
 routes/(app)/settings/feeds/+page.svelte
 routes/(app)/settings/notifications/+page.svelte
 routes/auth/login/+page.svelte
