@@ -66,6 +66,7 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let readFeeds = $state<Set<string>>(new Set());
 let dismissedLinks = new Set<string>();
+const readByReader = new Set<string>();
 let failedPassLinks = new Set<string>();
 let activeIndex = $state(0);
 // svelte-ignore state_referenced_locally
@@ -175,6 +176,7 @@ async function commitPass(
 			canonicalize(f.link) === link || canonicalize(f.normalizedUrl) === link,
 	);
 	const title = feed?.title;
+	if (feed?.articleId && readByReader.has(feed.articleId)) return;
 	try {
 		await (commitOptions?.keepalive
 			? updateFeedReadStatusClient(link, { keepalive: true })
@@ -291,6 +293,9 @@ async function commitQueue(
 			failDeferredQueue(link, queueFailureNotice(title));
 			return;
 		}
+
+		// The reader may have added it while the card could still be taken back.
+		if (readTodayQueue.isQueued(articleId)) return;
 
 		const result = await readTodayQueue.queue({
 			articleId,
@@ -677,6 +682,18 @@ function handleDismiss(direction: number, cardId?: string): boolean {
 	return true;
 }
 
+/** Retry goes away while it loads, so the filter takes the focus. */
+async function retryLoad() {
+	const loading = loadMore();
+	await tick();
+	if (document.activeElement === document.body) {
+		document
+			.querySelector<HTMLElement>('[data-testid="swipe-filter-trigger"]')
+			?.focus();
+	}
+	await loading;
+}
+
 async function handleUndo() {
 	noticeMessage = null;
 	const restored = session.undo();
@@ -691,9 +708,17 @@ async function handleUndo() {
 		readFeeds.delete(restored.link);
 		readFeeds = new Set(readFeeds);
 	}
-	activeIndex = Math.max(0, activeIndex - 1);
+	// A changed filter reloads the pile, and then there is no card to bring back.
+	const behind = feeds[activeIndex - 1];
+	const returns =
+		behind !== undefined && canonicalize(behind.link) === restored.link;
+	if (returns) activeIndex--;
 
-	liveRegionMessage = "Returned card to the pile";
+	liveRegionMessage = returns
+		? "Returned card to the pile"
+		: restored.kind === "queue"
+			? "Adding it to Read today was cancelled."
+			: "Marking it as read was cancelled.";
 	setTimeout(() => {
 		liveRegionMessage = "";
 	}, 1000);
@@ -719,6 +744,7 @@ function handleArticleIdResolved(feedLink: string, articleId: string) {
 
 function removeArticlesByIdsFromDeck(articleIds: string[]) {
 	if (articleIds.length === 0) return;
+	for (const id of articleIds) readByReader.add(id);
 	const idSet = new Set(articleIds);
 	for (const f of feeds) {
 		if (f.articleId && idSet.has(f.articleId)) {
@@ -789,7 +815,7 @@ function handleOpenArticle() {
 				state="error"
 				title={error}
 				text="What you sorted is kept."
-				onretry={() => void loadMore()}
+				onretry={() => void retryLoad()}
 			/>
 		</div>
 	{:else if activeFeed}
@@ -814,6 +840,8 @@ function handleOpenArticle() {
 
 			<SwipeLoadingOverlay isVisible={isLoading} />
 		</div>
+	{:else if isLoading}
+		<div class="deck-state"><StateBlock state="loading" label="Loading feeds" /></div>
 	{:else}
 		<div class="deck-state">
 			<StateBlock state="empty" title="No more feeds." text="New articles appear here after your feeds are fetched.">
@@ -930,7 +958,7 @@ function handleOpenArticle() {
 		}
 
 		.swipe-foot {
-			padding-bottom: var(--space-1);
+			padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
 		}
 	}
 

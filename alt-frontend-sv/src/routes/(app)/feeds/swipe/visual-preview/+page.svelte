@@ -46,7 +46,7 @@ onMount(() => {
 		mode="visual-preview"
 	/>
 {:else}
-	<div class="a-page">
+	<div class="a-page wide-note">
 		<ScreenHeader title="Swipe" />
 		<StateBlock state="empty" title="Swipe works on a phone." text="Read the same articles in Library, or make this window narrower.">
 			{#snippet actions()}
@@ -55,3 +55,11 @@ onMount(() => {
 		</StateBlock>
 	</div>
 {/if}
+
+<style>
+	@media (width >= 64rem) {
+		.wide-note {
+			padding: var(--space-2) var(--space-10) var(--space-10);
+		}
+	}
+</style>
