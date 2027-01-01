@@ -108,8 +108,9 @@ import {
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
-import { formatCompactDate } from "#lib/reading/themes-format.js";
+import { formatDate } from "#lib/ui/format.js";
 import Page from "./+page.svelte";
+import "../../../../layout.css";
 
 const THEME_ID = "01938e82-7c00-7a7b-9b10-100000000001";
 const SRC_1 = "01938e82-7c00-7a7b-9b10-200000000001";
@@ -234,9 +235,10 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-meta"))
-			.toHaveTextContent(
-				`Version 2 of 2 · ${formatCompactDate(VERSION_2_DATA.createdAt)} · 2 sources`,
-			);
+			.toHaveTextContent(`Version 2 · ${formatDate(VERSION_2_DATA.createdAt)}`);
+		await expect
+			.element(page.getByText("Built from 2 articles you have read"))
+			.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-older-notice"))
 			.not.toBeInTheDocument();
@@ -246,29 +248,31 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.elements()
 			.map((el) => el.textContent?.trim());
 		expect(headings).toEqual([
+			"What changed",
 			"Key points",
 			"Timeline",
-			"What changed",
 			"Open questions",
 			"Sources",
 			"Versions",
 		]);
 
-		// Key points sentence has [2] (for SRC_2) and NO marker for missing-source-id, placed in its own marker row outside <p>
+		// Marker 2 (SRC_2) ends the sentence it supports; the missing source id gets none.
 		const keyPointsSection = page.getByTestId("theme-section-key-points");
 		const keyPointMarkerButtons = keyPointsSection
 			.getByTestId("theme-marker-row")
 			.getByRole("button")
 			.elements();
 		expect(keyPointMarkerButtons.map((el) => el.textContent?.trim())).toEqual([
-			"[2]",
+			"2",
 		]);
-		expect(keyPointMarkerButtons[0]?.closest("p")).toBeNull();
+		expect(keyPointMarkerButtons[0]?.closest("p")?.textContent).toContain(
+			"Incremental linking cuts rebuild latency.",
+		);
 
 		// Timeline formats valid YYYY-MM-DD dates compactly and omits unparseable dates + empty marker rows
 		const timelineSection = page.getByTestId("theme-section-timeline");
 		await expect
-			.element(timelineSection.getByText("Nov 15, 2026"))
+			.element(timelineSection.getByText(formatDate(new Date(2026, 10, 15))))
 			.toBeInTheDocument();
 		expect(timelineSection.getByText("2026-11-15").elements()).toHaveLength(0);
 		expect(timelineSection.getByText("not-a-date").elements()).toHaveLength(0);
@@ -278,12 +282,15 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 		// Sources: first item falls back to URL host when title is empty
 		const sourcesSection = page.getByTestId("theme-section-sources");
-		await expect
-			.element(sourcesSection.getByText("[1] toolchain.example"))
-			.toBeInTheDocument();
-		await expect
-			.element(sourcesSection.getByText("[2] Linker Parallelism Notes"))
-			.toBeInTheDocument();
+		expect(
+			sourcesSection
+				.getByRole("listitem")
+				.elements()
+				.map((el) => el.textContent?.replace(/\s+/g, " ").trim()),
+		).toEqual([
+			"1 toolchain.example",
+			"2 Linker Parallelism Notes runtime.example",
+		]);
 
 		// Tapping marker [2] via its accessible name opens reader overlay at source 2
 		await keyPointsSection
@@ -337,6 +344,86 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await expect
 			.element(page.getByTestId("theme-section-versions"))
 			.not.toBeInTheDocument();
+	});
+
+	it("says what it is waiting for while the theme loads", async () => {
+		vi.mocked(getTheme).mockReturnValueOnce(new Promise(() => {}));
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("status"))
+			.toMatchTextContent("Loading this theme…");
+	});
+
+	it("lists the versions with the one on screen first named as such", async () => {
+		vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
+		await render(Page);
+
+		const rows = page
+			.getByTestId("theme-section-versions")
+			.getByRole("listitem");
+		await expect.element(rows.first()).toBeVisible();
+		await expect
+			.element(rows.first())
+			.toMatchTextContent(
+				`Version 2, this one${formatDate(VERSION_2_DATA.createdAt)} · 2 articles`,
+			);
+		await expect
+			.element(rows.nth(1).getByRole("link", { name: /Version 1/ }))
+			.toHaveAttribute("href", `/knowledge/themes/${THEME_ID}?version=1`);
+	});
+
+	it("shows three sources until the rest are asked for, and opens any of them by number", async () => {
+		const sources = [1, 2, 3, 4, 5].map((n) => ({
+			articleId: `01938e82-7c00-7a7b-9b10-20000000000${n}`,
+			title: `Source article ${n}`,
+			url: `https://toolchain.example/${n}`,
+		}));
+		vi.mocked(getTheme).mockResolvedValueOnce({
+			...VERSION_2_DATA,
+			sources,
+			whatChanged: [
+				{
+					text: "The fifth source added a case.",
+					sourceArticleIds: [sources[4]?.articleId ?? ""],
+				},
+			],
+		});
+		await render(Page);
+		await render(ArticleReaderOverlay);
+
+		const section = page.getByTestId("theme-section-sources");
+		await expect.element(section.getByRole("listitem").nth(2)).toBeVisible();
+		expect(section.getByRole("listitem").elements()).toHaveLength(3);
+		const all = section.getByRole("button", { name: "All 5" });
+		await expect.element(all).toHaveAttribute("aria-expanded", "false");
+		await all.click();
+		expect(section.getByRole("listitem").elements()).toHaveLength(5);
+
+		await page
+			.getByTestId("theme-section-what-changed")
+			.getByRole("button", { name: "Open source 5: Source article 5" })
+			.click();
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+		expect(currentPageURL.pathname).toBe(`/articles/${sources[4]?.articleId}`);
+	});
+
+	it("sets questions, sources and versions beside the text on a wide screen", async () => {
+		await page.viewport(1280, 800);
+		vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
+		await render(Page);
+
+		const text = page.getByTestId("theme-section-what-changed");
+		await expect.element(text).toBeVisible();
+		const left = text.element().getBoundingClientRect();
+		for (const id of ["open-questions", "sources"]) {
+			const side = page
+				.getByTestId(`theme-section-${id}`)
+				.element()
+				.getBoundingClientRect();
+			expect(side.left).toBeGreaterThan(left.right);
+		}
+		await page.viewport(414, 896);
 	});
 
 	it("calls recordThemeOpened once per theme+version and again when version changes", async () => {
@@ -405,6 +492,9 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await settle();
 
 		await expect.element(page.getByTestId("theme-error")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("Could not load this theme."))
+			.toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
 
