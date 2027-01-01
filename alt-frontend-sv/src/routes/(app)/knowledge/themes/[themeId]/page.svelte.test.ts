@@ -1073,6 +1073,29 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.toMatchTextContent("Could not remove that. It is still saved.");
 	});
 
+	it("shows the row that could not be removed, after the version has changed", async () => {
+		let fail: (reason: Error) => void = () => {};
+		vi.mocked(removeThemeCuration).mockReturnValueOnce(
+			new Promise((_resolve, reject) => {
+				fail = reject;
+			}),
+		);
+		await openWith(noteA());
+		await removeFirstNote();
+		currentPageURL = new URL(
+			`http://localhost/knowledge/themes/${THEME_ID}?version=1`,
+		);
+		await settle();
+		await expect.element(removed()).not.toBeInTheDocument();
+
+		fail(new Error("unavailable"));
+
+		await expect.element(removed()).toBeVisible();
+		await expect
+			.element(section("seed-notes").getByTestId("theme-curation-error"))
+			.toMatchTextContent("Could not remove that. It is still saved.");
+	});
+
 	it("keeps a row that is waiting to be removed hidden when the list is read again", async () => {
 		vi.mocked(listArticleAnnotations).mockRejectedValueOnce(
 			new Error("unavailable"),

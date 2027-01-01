@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import {
 	MOCK_REPORT,
@@ -337,6 +337,39 @@ describe.each([
 				"Could not check on the run. It may still be running.",
 			);
 		await failure().getByRole("button", { name: "Retry" }).click();
+		await expect.element(writing()).toBeVisible();
+		await expect.element(failure()).not.toBeInTheDocument();
+	});
+
+	it("keeps watching when an older check fails late, after Retry", {
+		timeout: 30000,
+	}, async () => {
+		let failLate: (reason: Error) => void = () => {};
+		rpc.startReportRun.mockResolvedValue({ runId: "run-1" });
+		rpc.getRunStatus
+			.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					failLate = reject;
+				}),
+			)
+			.mockRejectedValueOnce(new Error("gateway timeout"))
+			.mockResolvedValue({ run: { runStatus: "running" } });
+		await render(Page);
+		await generate();
+		// The first check is still open when the second one fails.
+		await expect
+			.poll(() => failure().elements().length, { timeout: 12000 })
+			.toBe(1);
+		const retry = failure().getByRole("button", { name: "Retry" });
+		(retry.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(page.getByRole("heading", { level: 1 })).toHaveFocus();
+
+		failLate(new Error("late"));
+		const checks = rpc.getRunStatus.mock.calls.length;
+		await expect
+			.poll(() => rpc.getRunStatus.mock.calls.length, { timeout: 8000 })
+			.toBeGreaterThan(checks);
 		await expect.element(writing()).toBeVisible();
 		await expect.element(failure()).not.toBeInTheDocument();
 	});

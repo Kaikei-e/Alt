@@ -161,6 +161,29 @@ describe("ReportSection", () => {
 		expect(getComputedStyle(named).borderTopWidth).toBe("0px");
 	});
 
+	it("lists two untitled sources that share their stand-in name", async () => {
+		const untitled = (n: number) => ({
+			claim_id: `c-${n}`,
+			source_type: "article",
+			source_id: `not-an-id-${n}`,
+			quote: `Quote ${n}.`,
+		});
+		await render(ReportSection, {
+			props: {
+				...props,
+				section: {
+					...section,
+					body: "Text.",
+					citationsJson: JSON.stringify(
+						[1, 2].map((n) => ({ ...untitled(n), title: "Same name" })),
+					),
+				},
+			},
+		});
+
+		await expect.element(page.getByRole("listitem").nth(1)).toBeVisible();
+	});
+
 	it("keeps long unbroken titles and quotes inside the screen", async () => {
 		const long = "x".repeat(300);
 		await render(ReportSection, {
