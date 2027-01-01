@@ -605,8 +605,6 @@ describe("ArticleCaptureBar", () => {
 		const open = async () => {
 			const shownQuestion = await show((id) => [listing([listed(id)])]);
 			await expect.element(resolve).toBeInTheDocument();
-			// Presses are dropped for a moment while the row makes room.
-			await settle(600);
 			return shownQuestion;
 		};
 
@@ -701,23 +699,52 @@ describe("ArticleCaptureBar", () => {
 			expect(shown()).toBe(1);
 		});
 
-		it("drops a press that lands as the row makes room for Resolve", async () => {
-			const answer = Promise.withResolvers<Listing>();
-			const { articleId, annotationId } = ids();
-			vi.mocked(listArticleAnnotations).mockResolvedValue([
-				question(articleId, annotationId),
-			]);
-			vi.mocked(listTakeaways).mockReturnValue(answer.promise);
-			await render(ArticleCaptureBar, { props: { articleId } });
-			const remove = page.getByRole("button", { name: "Remove takeaway" });
-			await expect.element(remove).toBeInTheDocument();
+		it.each(["Save takeaway", "Resolve", "Ask Augur", "a stance"])(
+			"takes one press on %s just after Resolve appears",
+			async (target) => {
+				const answer = Promise.withResolvers<Listing>();
+				const { articleId, annotationId } = ids();
+				vi.mocked(listArticleAnnotations).mockResolvedValue([
+					question(articleId, annotationId),
+				]);
+				vi.mocked(listTakeaways).mockReturnValue(answer.promise);
+				vi.mocked(saveArticleAnnotation).mockResolvedValueOnce(
+					question(articleId, `${annotationId}-new`),
+				);
+				await render(ArticleCaptureBar, { props: { articleId } });
+				await page.getByRole("button", { name: "Insight" }).click();
+				await page.getByRole("textbox", { name: "Your note" }).fill("Noted");
+				// Kept from leaving the test page; a dropped press never gets this far.
+				const followed = vi.fn((event: Event) => event.preventDefault());
+				document.addEventListener("click", followed);
 
-			answer.resolve(listing([listed(annotationId)]));
-			await expect.element(resolve).toBeInTheDocument();
-			await remove.click();
+				answer.resolve(listing([listed(annotationId)]));
+				await expect.element(resolve).toBeInTheDocument();
 
-			expect(deleteArticleAnnotation).not.toHaveBeenCalled();
-		});
+				try {
+					if (target === "Save takeaway") {
+						await page.getByRole("button", { name: "Save takeaway" }).click();
+						expect(saveArticleAnnotation).toHaveBeenCalledTimes(1);
+					} else if (target === "Resolve") {
+						await resolve.click();
+						await expect
+							.element(page.getByTestId("article-resolve-form"))
+							.toBeInTheDocument();
+					} else if (target === "Ask Augur") {
+						await page.getByRole("link", { name: "Ask Augur" }).click();
+						expect(followed).toHaveBeenCalledTimes(1);
+					} else {
+						const stance = page.getByRole("button", { name: "Question" });
+						await stance.click();
+						await expect
+							.element(stance)
+							.toHaveAttribute("aria-pressed", "true");
+					}
+				} finally {
+					document.removeEventListener("click", followed);
+				}
+			},
+		);
 
 		it("resolves an open question with a note, and a late listing does not bring it back", async () => {
 			vi.mocked(resolveTakeawayQuestion).mockResolvedValueOnce(undefined);
