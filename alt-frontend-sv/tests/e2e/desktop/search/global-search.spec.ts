@@ -83,12 +83,13 @@ test.describe("Desktop Global Search (/search)", () => {
 		);
 		await expect(recapsSection).toBeVisible();
 		await expect(recapsSection.getByText("Systems Programming")).toBeVisible();
+		await expect(recapsSection.getByText(/7-Day Recap/)).toBeVisible();
 
 		// Tag section
 		const tagsSection = page.locator('[data-role="reference-tags-section"]');
 		await expect(tagsSection).toBeVisible();
 		await expect(tagsSection.getByText("rust")).toBeVisible();
-		await expect(tagsSection.getByText("(24)")).toBeVisible();
+		await expect(tagsSection.getByText("24 articles")).toBeVisible();
 	});
 
 	test("renders degraded section warning banner when degradedSections is non-empty", async ({
