@@ -79,12 +79,17 @@ test.describe("Desktop Tag Articles", () => {
 		expect(page.url()).toContain("tag=C%2B%2B");
 	});
 
-	test("renders articles in a grid layout", async ({
+	test("heads the list with a way back to Tag Trail and a count", async ({
+		page,
 		desktopTagArticlesPage,
 	}) => {
 		await desktopTagArticlesPage.gotoWithTag("AI");
 		await desktopTagArticlesPage.waitForArticlesLoaded();
-		await expect(desktopTagArticlesPage.articleGrid).toBeVisible();
+		await expect(desktopTagArticlesPage.backLink).toHaveAttribute(
+			"href",
+			"/feeds/tag-trail",
+		);
+		await expect(page.getByText(/^\d+ (articles?|shown)$/)).toBeVisible();
 	});
 
 	test("clicking article card opens detail panel", async ({
@@ -116,7 +121,7 @@ test.describe("Desktop Tag Articles", () => {
 		await expect(emptyPrompt).not.toBeVisible({ timeout: 5000 });
 	});
 
-	test("closing detail panel returns to full grid", async ({
+	test("closing detail panel returns to the list", async ({
 		page,
 		desktopTagArticlesPage,
 	}) => {
@@ -131,7 +136,7 @@ test.describe("Desktop Tag Articles", () => {
 				() => `${new URL(page.url()).pathname}${new URL(page.url()).search}`,
 			)
 			.toBe("/articles/by-tag?tag=AI");
-		await expect(desktopTagArticlesPage.articleGrid).toBeVisible();
+		await expect(desktopTagArticlesPage.articleList).toBeVisible();
 	});
 
 	test("Escape key closes detail panel", async ({
@@ -146,7 +151,7 @@ test.describe("Desktop Tag Articles", () => {
 		await expect(desktopTagArticlesPage.detailPanel).not.toBeVisible();
 	});
 
-	test("browser Back closes reader overlay and returns to tag grid", async ({
+	test("browser Back closes reader overlay and returns to the list", async ({
 		page,
 		desktopTagArticlesPage,
 	}) => {
@@ -165,23 +170,6 @@ test.describe("Desktop Tag Articles", () => {
 				() => `${new URL(page.url()).pathname}${new URL(page.url()).search}`,
 			)
 			.toBe("/articles/by-tag?tag=AI");
-		await expect(desktopTagArticlesPage.articleGrid).toBeVisible();
-	});
-
-	test("detail panel is overlay (grid stays 3-col)", async ({
-		page,
-		desktopTagArticlesPage,
-	}) => {
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await desktopTagArticlesPage.gotoWithTag("AI");
-		await desktopTagArticlesPage.waitForArticlesLoaded();
-		await desktopTagArticlesPage.getArticle("trail-art-1").click();
-		await expect(desktopTagArticlesPage.detailPanel).toBeVisible();
-		// Grid should still be mounted and keep its 3-column layout behind the overlay
-		await expect(desktopTagArticlesPage.articleGrid).toBeVisible();
-		const columns = await desktopTagArticlesPage.articleGrid.evaluate((el) =>
-			getComputedStyle(el).gridTemplateColumns.split(" "),
-		);
-		expect(columns).toHaveLength(3);
+		await expect(desktopTagArticlesPage.articleList).toBeVisible();
 	});
 });

@@ -14,6 +14,7 @@ for (const viewport of SIZES) {
 		"feeds/swipe/visual-preview",
 		"search",
 		"feeds/search",
+		"articles/by-tag?tag=example",
 	]) {
 		test(`/${path} keeps its margins without the sidebar at ${viewport.width}px`, async ({
 			page,
