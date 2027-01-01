@@ -1,10 +1,6 @@
 lib/components/dashboard/AdminJobsTab.svelte
-lib/components/dashboard/ClassificationTab.svelte
-lib/components/dashboard/ClusteringTab.svelte
 lib/components/dashboard/LogAnalysisTab.svelte
-lib/components/dashboard/OverviewTab.svelte
 lib/components/dashboard/RecapJobsTab.svelte
-lib/components/dashboard/SummarizationTab.svelte
 lib/components/dashboard/SystemMonitorTab.svelte
 lib/components/knowledge-home-admin/AdminMetricCard.svelte
 lib/components/knowledge-home-admin/AdminTabNavigation.svelte
@@ -38,4 +34,3 @@ lib/components/knowledge-home-admin/observability/MetricSeriesDigest.svelte
 lib/components/knowledge-home-admin/observability/ObservabilityPanel.svelte
 lib/components/knowledge-home-admin/observability/ServiceHealthTable.svelte
 routes/(app)/admin/knowledge-home/+page.svelte
-routes/eval-dashboard/+page.svelte
