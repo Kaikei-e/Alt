@@ -385,4 +385,25 @@ describe("useGlobalSearch", () => {
 
 		cleanup();
 	});
+
+	it("keeps the answer when asking the same words again fails", async () => {
+		mockSearchFn.mockResolvedValueOnce({
+			query: "test",
+			degradedSections: ["tags"],
+		});
+		const { search, cleanup } = createHook();
+		await search.search("test");
+
+		mockSearchFn.mockRejectedValueOnce(new Error("down"));
+		await search.search("test");
+
+		expect(search.error).not.toBeNull();
+		expect(search.result).not.toBeNull();
+
+		mockSearchFn.mockRejectedValueOnce(new Error("down"));
+		await search.search("other");
+
+		expect(search.result).toBeNull();
+		cleanup();
+	});
 });
