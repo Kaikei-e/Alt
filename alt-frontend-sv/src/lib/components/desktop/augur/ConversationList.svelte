@@ -2,6 +2,7 @@
 import { tick } from "svelte";
 import type { AugurConversationSummary } from "#lib/connect/index.js";
 import { createPressHold } from "#lib/lists/press-hold.js";
+import { previewText } from "#lib/reading/preview-text.js";
 import BackHeader from "#lib/ui/BackHeader.svelte";
 import Button from "#lib/ui/Button.svelte";
 import Confirm from "#lib/ui/Confirm.svelte";
@@ -58,6 +59,16 @@ function askToDelete(id: string) {
 	failedId = null;
 }
 
+async function loadMore() {
+	const before = conversations.length;
+	await onLoadMore();
+	await tick();
+	// The last page takes the button away, and the focus with it.
+	if (hasMore || document.activeElement !== document.body) return;
+	const titles = pageEl?.querySelectorAll<HTMLElement>(".open");
+	(titles?.[Math.min(before, titles.length - 1)] ?? startEl)?.focus();
+}
+
 async function confirmDelete(id: string) {
 	if (presses.held()) return;
 	const index = conversations.findIndex((c) => c.id === id);
@@ -87,11 +98,7 @@ async function confirmDelete(id: string) {
 		{/snippet}
 	</ScreenHeader>
 
-	{#if errorMessage && conversations.length > 0 && !failedId}
-		<Notice tone="bad">Could not load more conversations. What is shown is still here.</Notice>
-	{/if}
-
-	{#if conversations.length === 0 && errorMessage}
+	{#if conversations.length === 0 && errorMessage && !hasMore}
 		<StateBlock state="error" title="Could not load your history." onretry={() => void onRetry()}>
 			{#snippet actions()}
 				<details>
@@ -100,9 +107,9 @@ async function confirmDelete(id: string) {
 				</details>
 			{/snippet}
 		</StateBlock>
-	{:else if conversations.length === 0 && isLoading}
+	{:else if conversations.length === 0 && isLoading && !hasMore}
 		<StateBlock state="loading" label="Loading your history" />
-	{:else if conversations.length === 0}
+	{:else if conversations.length === 0 && !hasMore}
 		<StateBlock
 			state="empty"
 			title="No conversations yet."
@@ -116,7 +123,7 @@ async function confirmDelete(id: string) {
 		<ul>
 			{#each conversations as conv (conv.id)}
 				{@const title = labelOf(conv)}
-				{@const preview = formatAugurConversationLabel(conv.lastMessagePreview ?? "")}
+				{@const preview = formatAugurConversationLabel(previewText(conv.lastMessagePreview ?? ""))}
 				<li>
 					<button type="button" class="open" onclick={() => onOpen(conv.id)}>
 						<span class="t-note title" lang={langOf(title)}>{title}</span>
@@ -157,9 +164,12 @@ async function confirmDelete(id: string) {
 			{/each}
 		</ul>
 
+		{#if errorMessage}
+			<Notice tone="bad">Could not load more conversations. What is shown is still here.</Notice>
+		{/if}
 		{#if hasMore}
 			<div class="more">
-				<Button variant="secondary" busy={isLoading} busyLabel="Loading…" onclick={() => void onLoadMore()}>
+				<Button variant="secondary" busy={isLoading} busyLabel="Loading…" onclick={() => void loadMore()}>
 					Load more
 				</Button>
 			</div>
@@ -180,6 +190,8 @@ async function confirmDelete(id: string) {
 	.open {
 		display: grid;
 		width: 100%;
+		min-height: var(--target-min);
+		align-content: center;
 		gap: var(--space-1);
 		text-align: left;
 		cursor: pointer;
@@ -222,11 +234,6 @@ async function confirmDelete(id: string) {
 
 	li > :global(.a-confirm) {
 		margin: var(--space-3) 0;
-	}
-
-	/* "Delete conversation" does not fit half a phone's width on one line. */
-	li :global(.a-confirm .a-btnrow) {
-		grid-template-columns: auto minmax(0, 1fr);
 	}
 
 	summary {

@@ -118,7 +118,7 @@ async function loadMore() {
 		items = [...items, ...added];
 		nextPageToken = page.nextPageToken;
 		// The last page takes the button away, and the focus with it.
-		if (!nextPageToken) await keepFocus(added[0]?.annotationId);
+		if (!nextPageToken) await keepFocus(rowToFocus(added));
 	} catch {
 		if (seq === requestSeq) moreError = true;
 	} finally {
@@ -134,6 +134,14 @@ function loadTotal() {
 			totalCapped = result.totalCountCapped;
 		})
 		.catch(() => {});
+}
+
+// The first added row on screen, or else the last one there, so a filter does not send you to the top.
+function rowToFocus(added: TakeawayView[]): string | undefined {
+	const shown = groups.flatMap((group) => group.items);
+	const ids = new Set(added.map((item) => item.annotationId));
+	const first = shown.find((item) => ids.has(item.annotationId));
+	return (first ?? shown.at(-1))?.annotationId;
 }
 
 async function keepFocus(annotationId: string | undefined) {
@@ -152,7 +160,7 @@ function change(annotationId: string, patch: Partial<TakeawayView>) {
 }
 
 async function hide(item: TakeawayView) {
-	// Resolving moves Hide along its row, and it cannot be undone.
+	// Resolving or closing a form moves rows, and hiding cannot be undone.
 	if (presses.held()) return;
 	failed = null;
 	try {
@@ -166,14 +174,19 @@ async function hide(item: TakeawayView) {
 }
 
 async function startResolve(item: TakeawayView) {
-	failed = null;
-	resolvingId = item.annotationId;
-	resolveNote = "";
+	if (resolvingId !== item.annotationId) {
+		// The other form closes, and a second tap would land on this one's Save.
+		if (resolvingId) presses.start();
+		failed = null;
+		resolvingId = item.annotationId;
+		resolveNote = "";
+	}
 	await tick();
 	resolveInputEl?.focus();
 }
 
 async function cancelResolve(returnFocusTo: string) {
+	presses.start();
 	dropDraft(`resolve:${resolvingId}`);
 	resolvingId = null;
 	resolveNote = "";
@@ -184,7 +197,7 @@ async function cancelResolve(returnFocusTo: string) {
 }
 
 async function submitResolve(item: TakeawayView) {
-	if (isResolving) return;
+	if (isResolving || presses.held()) return;
 	isResolving = true;
 	failed = null;
 	const note = resolveNote.trim();
@@ -405,16 +418,13 @@ rememberList(
 		max-width: var(--measure);
 	}
 
-	/* "Question" needs more of the width than "All" does. */
-	.kinds > :global(.a-seg) {
-		grid-auto-columns: minmax(var(--target-min), auto);
-	}
-
+	/* Five kinds share a narrow screen, where "All" would fall under a finger's width. */
 	.kinds > :global(.a-seg > *) {
+		min-width: var(--target-min);
 		padding: 0 var(--space-1);
 	}
 
-	/* The last row of a month needs no rule: the next month brings its own. */
+	/* The rule goes under a row's notice and form, not between them and the entry. */
 	li:not(:last-child) {
 		border-bottom: var(--rule-row) solid var(--surface-border);
 	}

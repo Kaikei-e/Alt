@@ -145,14 +145,6 @@ onMount(() => {
 </div>
 
 <style>
-	li {
-		border-bottom: var(--rule-row) solid var(--surface-border);
-	}
-
-	li > :global(.a-row) {
-		border-bottom: 0;
-	}
-
 	.a-page > :global(.a-notice) {
 		margin-top: var(--space-3);
 	}
@@ -163,6 +155,7 @@ onMount(() => {
 	}
 
 	.count {
-		margin-top: var(--space-4);
+		padding-top: var(--space-4);
+		border-top: var(--rule-row) solid var(--surface-border);
 	}
 </style>

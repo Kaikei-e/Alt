@@ -76,7 +76,7 @@ onMount(() => {
 			testId="themes-error"
 		/>
 	{:else if themes.length === 0 && absent}
-		<StackNotSetUp stack="recap" />
+		<StackNotSetUp stack="recap" name="Themes" />
 	{:else if themes.length === 0}
 		<StateBlock
 			state="empty"
