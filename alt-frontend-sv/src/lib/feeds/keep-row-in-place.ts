@@ -2,7 +2,13 @@ import { tick } from "svelte";
 
 /** How long after a change of width the browser may still move the page on its own. */
 const SETTLE_MS = 500;
-const READER_MOVES = ["wheel", "touchstart", "pointerdown", "keydown"];
+const READER_MOVES = [
+	"wheel",
+	"touchstart",
+	"touchmove",
+	"pointerdown",
+	"keydown",
+];
 
 /** Keeps the first row or tile in view through a change of width, where scroll anchoring gives up. */
 export function keepRowInPlace(rows: () => HTMLElement[]) {
