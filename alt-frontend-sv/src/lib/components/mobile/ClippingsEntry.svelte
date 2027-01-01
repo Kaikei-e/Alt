@@ -24,7 +24,7 @@ const from = $derived(
 <article class="entry" aria-label="Favorite: {feed.title}">
 	{#if failed}
 		<Notice tone="bad">
-			Could not remove. The article is still in Favorites.
+			Could not confirm the removal. Reload to see if it is still in Favorites.
 			{#snippet action()}<Button variant="quiet" onclick={onRetry}>Retry</Button>{/snippet}
 		</Notice>
 	{/if}

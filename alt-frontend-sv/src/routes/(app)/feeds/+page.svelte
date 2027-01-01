@@ -39,6 +39,7 @@ import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import Segmented from "#lib/ui/Segmented.svelte";
 import Toast from "#lib/ui/Toast.svelte";
 import { getEffectiveDomain } from "#lib/utils/feed-source-filter.js";
+import { page } from "$app/state";
 
 interface PageData {
 	initialFeeds?: RenderFeed[];
@@ -153,7 +154,7 @@ $effect(() => {
 	const unsubscribe = connectionRecovery.subscribe((info) => {
 		console.info("[Feeds] Connection recovery triggered:", info.reason);
 		void loadFeedSources();
-		feedGridApi?.refresh();
+		void reload();
 	});
 	return unsubscribe;
 });
@@ -358,7 +359,51 @@ $effect(() => {
 });
 
 const listed = $derived(feedGridApi?.getVisibleFeeds() ?? []);
-const selected = $derived(listed.find((f) => f.normalizedUrl === selectedUrl));
+const found = $derived(listed.find((f) => f.normalizedUrl === selectedUrl));
+
+// A recovered connection empties the list for a moment; the panel keeps its article through it.
+let kept = $state<RenderFeed>();
+const selected = $derived(found ?? kept);
+
+async function reload() {
+	kept = found;
+	await feedGridApi?.refresh();
+	kept = undefined;
+}
+
+rememberOnBack(
+	"library-selection",
+	() => selectedUrl,
+	(saved) => {
+		selectedUrl = saved;
+	},
+);
+
+// The reader takes the focus with it when it closes over an article that has since left the list.
+let readerOpen = false;
+$effect(() => {
+	const open = Boolean(page.state.reader);
+	const closed = readerOpen && !open;
+	readerOpen = open;
+	if (closed && isDesktop()) {
+		void tick().then(() => {
+			if (document.activeElement === document.body) void focusSide();
+		});
+	}
+});
+
+// The browser drops the focus as the panel is hidden, so where it was is noted on the way in.
+let focusWasInSide = false;
+function noteFocus(event: FocusEvent) {
+	focusWasInSide = Boolean(side?.contains(event.target as Node));
+}
+
+$effect.pre(() => {
+	if (isDesktop() || !focusWasInSide) return;
+	focusWasInSide = false;
+	const row = root?.querySelector<HTMLElement>("[aria-current]");
+	void tick().then(() => row?.focus());
+});
 
 // A selected row that leaves hands over to the one that took its place.
 let place = 0;
@@ -368,6 +413,7 @@ $effect.pre(() => {
 		place = index;
 		return;
 	}
+	if (kept) return;
 	const next = listed[place] ?? listed.at(-1);
 	const hadFocus = side?.contains(document.activeElement);
 	if (next) {
@@ -394,6 +440,8 @@ function pressRow(feed: RenderFeed, index: number, total: number) {
 }
 
 function leaveSide(event: KeyboardEvent) {
+	// Escape belongs to the reader while it covers the list.
+	if (page.state.reader || event.defaultPrevented) return;
 	if (event.key !== "Escape" || !side?.contains(document.activeElement)) return;
 	root?.querySelector<HTMLElement>("[aria-current]")?.focus();
 }
@@ -417,6 +465,13 @@ function offerUnqueue(feed: RenderFeed) {
 	});
 }
 
+// A message takes the place of the one before it, so nothing is left waiting behind an Undo.
+function sayFailed(message: string) {
+	session.flush();
+	offer = null;
+	toast.push(message, "error");
+}
+
 function handleFeedGridReady(api: FeedGridApi) {
 	feedGridApi = api;
 }
@@ -426,7 +481,7 @@ function handleFeedGridReady(api: FeedGridApi) {
 	<title>Library - Alt</title>
 </svelte:head>
 
-<svelte:window onkeydown={leaveSide} />
+<svelte:window onkeydown={leaveSide} onfocusin={noteFocus} />
 
 <Toast items={toast.items} onDismiss={dismissToast} />
 
@@ -523,6 +578,8 @@ function handleFeedGridReady(api: FeedGridApi) {
 						onRead={() => handleSelectFeed(selected, 0, 0)}
 						onMarkAsRead={() => handleMarkAsReadFromCard(selected.normalizedUrl)}
 						onQueued={offerUnqueue}
+						onFailed={sayFailed}
+						visible={isDesktop()}
 					/>
 				{/key}
 			</div>

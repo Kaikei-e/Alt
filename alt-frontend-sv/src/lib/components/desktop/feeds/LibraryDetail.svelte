@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, tick, untrack } from "svelte";
 import type { SvelteMap } from "svelte/reactivity";
 import { registerFavoriteFeedClient } from "#lib/api/client/articles.js";
 import { getArticleTagsClient } from "#lib/api/client/tagTrail.js";
@@ -27,10 +27,22 @@ interface Props {
 	onRead: () => void;
 	onMarkAsRead: () => void;
 	onQueued: (feed: RenderFeed) => void;
+	/** A save that fails after the reader has moved on, named by its article. */
+	onFailed: (message: string) => void;
+	/** False while the screen is too narrow to show the panel. */
+	visible: boolean;
 }
 
-const { feed, favorites, held, onRead, onMarkAsRead, onQueued }: Props =
-	$props();
+const {
+	feed,
+	favorites,
+	held,
+	onRead,
+	onMarkAsRead,
+	onQueued,
+	onFailed,
+	visible,
+}: Props = $props();
 
 const summarizer = useSummarize();
 const original = $derived(safeArticleHref(feed.link));
@@ -48,8 +60,32 @@ let queuing = $state(false);
 let queueError = $state<string | null>(null);
 let favoriteFailed = $state(false);
 
+let section = $state<HTMLElement>();
+let summarizeButton = $state<HTMLElement | null>(null);
+let favoriteButton = $state<HTMLElement | null>(null);
+let gone = false;
+let asked: string | undefined;
+
+// A pressed button that is about to go hands its focus to what took its place.
+function handOver(button: HTMLElement | null, to: string) {
+	if (!button || document.activeElement !== button) return;
+	void tick().then(() => section?.querySelector<HTMLElement>(to)?.focus());
+}
+
+$effect.pre(() => {
+	if (summarizer.summary)
+		untrack(() => handOver(summarizeButton, ".summary-head"));
+	else if (summarizer.summaryUnavailable) {
+		untrack(() => handOver(summarizeButton, "h2"));
+	}
+});
+$effect.pre(() => {
+	if (favorite === "saved") untrack(() => handOver(favoriteButton, ".done"));
+});
+
 $effect(() => {
-	if (!articleId) return;
+	if (!visible || !articleId || asked === articleId) return;
+	asked = articleId;
 	getArticleTagsClient(articleId)
 		.then((found) => {
 			tags = found;
@@ -62,16 +98,24 @@ onMount(() => {
 		void readTodayQueue.refresh().catch(() => {});
 	}
 });
-onDestroy(() => summarizer.reset());
+onDestroy(() => {
+	gone = true;
+	summarizer.reset();
+});
 
 async function toggleQueue() {
 	if (queuing || held() || !articleId) return;
 	// Queuing takes the row off the unread list, and this panel with it.
 	const target = feed;
 	const report = onQueued;
+	const failed = onFailed;
 	const removing = queued;
 	queuing = true;
 	queueError = null;
+	const fail = (message: string) => {
+		if (gone) failed(`${target.title}: ${message}`);
+		else queueError = message;
+	};
 	try {
 		if (removing) {
 			await readTodayQueue.unqueue(articleId);
@@ -88,17 +132,21 @@ async function toggleQueue() {
 					})
 				: null;
 		if (!result || result.outcome === QueueArticleOutcome.QUEUE_FULL) {
-			queueError = `Read today is full (${result?.cap || readTodayQueue.cap}). Read or remove one first.`;
+			fail(
+				`Read today is full (${result?.cap || readTodayQueue.cap}). Read or remove one first.`,
+			);
 		} else if (isQueueSuccessOutcome(result.outcome)) {
 			report(target);
 		} else {
-			queueError = "Could not add to Read today.";
+			fail("Could not add to Read today.");
 		}
 	} catch (error) {
 		console.error("Failed to change Read today:", error);
-		queueError = removing
-			? "Could not remove from Read today."
-			: "Could not add to Read today.";
+		fail(
+			removing
+				? "Could not remove from Read today."
+				: "Could not add to Read today.",
+		);
 	} finally {
 		queuing = false;
 	}
@@ -106,6 +154,8 @@ async function toggleQueue() {
 
 async function addFavorite() {
 	const url = feed.normalizedUrl;
+	const { title } = feed;
+	const failed = onFailed;
 	if (favorites.has(url)) return;
 	favoriteFailed = false;
 	favorites.set(url, "saving");
@@ -115,7 +165,8 @@ async function addFavorite() {
 	} catch (error) {
 		console.error("Failed to add to Favorites:", error);
 		favorites.delete(url);
-		favoriteFailed = true;
+		if (gone) failed(`${title}: Could not add to Favorites.`);
+		else favoriteFailed = true;
 	}
 }
 
@@ -124,7 +175,7 @@ function summarize() {
 }
 </script>
 
-<section class="detail" aria-label="Selected article">
+<section class="detail" aria-label="Selected article" bind:this={section}>
 	<p class="t-meta slate">{from}</p>
 	<h2 class="t-title title" tabindex="-1" lang={langOf(feed.title)}>{feed.title}</h2>
 	{#if feed.excerpt}
@@ -150,15 +201,15 @@ function summarize() {
 	</div>
 	<div class="a-acts">
 		{#if !summarizer.summary && !summarizer.summaryUnavailable}
-			<Button variant="quiet" busy={summarizer.isSummarizing} busyLabel="Summarizing…" onclick={summarize}>
+			<Button bind:element={summarizeButton} variant="quiet" busy={summarizer.isSummarizing} busyLabel="Summarizing…" onclick={summarize}>
 				Summarize
 			</Button>
 		{/if}
-		{#if favorite === "saved"}
-			<span class="t-ui slate done" role="status">Added to Favorites</span>
-		{:else}
-			<Button variant="quiet" busy={favorite === "saving"} onclick={addFavorite}>Add to Favorites</Button>
+		{#if favorite !== "saved"}
+			<Button bind:element={favoriteButton} variant="quiet" busy={favorite === "saving"} onclick={addFavorite}>Add to Favorites</Button>
 		{/if}
+		<!-- Already on the page when the words arrive, so that they are announced. -->
+		<span class="t-ui slate done" role="status" tabindex="-1">{favorite === "saved" ? "Added to Favorites" : ""}</span>
 		{#if original}
 			<Button variant="quiet" href={original} target="_blank" rel="noopener noreferrer">Open original</Button>
 		{/if}
@@ -186,7 +237,7 @@ function summarize() {
 
 	{#if summarizer.summary}
 		<div class="a-section">
-			<h3 class="t-section">Summary by Alt</h3>
+			<h3 class="t-section summary-head" tabindex="-1">Summary by Alt</h3>
 			<p class="t-body summary" lang={langOf(summarizer.summary)}>{summarizer.summary}</p>
 		</div>
 	{/if}
@@ -233,6 +284,10 @@ function summarize() {
 		display: inline-flex;
 		align-items: center;
 		min-height: var(--target-min);
+	}
+
+	.done:empty {
+		position: absolute;
 	}
 
 	.summary {
