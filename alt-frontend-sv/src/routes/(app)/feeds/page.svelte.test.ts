@@ -653,6 +653,25 @@ describe("Library marks that cross another event", () => {
 		},
 	);
 
+	it("stops saying a row is unread once the reader has found its ID and read it", async () => {
+		serve(WIRE);
+		vi.mocked(updateFeedReadStatusClient).mockRejectedValueOnce(
+			new Error("offline"),
+		);
+		await desk();
+		await mark().click();
+		window.dispatchEvent(new Event("pagehide"));
+		await expect.element(page.getByRole("alert")).toBeInTheDocument();
+		await settle(600);
+
+		await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
+		const ctx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
+		ctx?.onArticleIdResolved?.(FIRST.normalizedUrl, "article-1");
+		ctx?.onArticlesRead?.(["article-1"]);
+
+		await expect.poll(() => page.getByRole("alert").query()).toBeNull();
+	});
+
 	it("takes Undo away once a hidden tab has sent the mark", async () => {
 		await desk();
 		await mark().click();

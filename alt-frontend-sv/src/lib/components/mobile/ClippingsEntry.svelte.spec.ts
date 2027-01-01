@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
+import "../../../routes/layout.css";
 import ClippingsEntry from "./ClippingsEntry.svelte";
 
 const readFeed = { ...renderFeedFixture, isRead: true };
@@ -78,5 +79,21 @@ describe("ClippingsEntry", () => {
 			);
 		await page.getByRole("button", { name: "Retry" }).click();
 		expect(onRetry).toHaveBeenCalledOnce();
+	});
+
+	it("tints the row for the article, not for Remove", async () => {
+		await render(ClippingsEntry, {
+			props: { feed: unreadFeed, onRemove: vi.fn() },
+		});
+		const head = document.querySelector(".head");
+		if (!head) throw new Error("no row");
+		const tint = () => getComputedStyle(head).backgroundColor;
+		const resting = tint();
+
+		await page.getByRole("button", { name: /^Remove from Favorites/ }).hover();
+		expect(tint()).toBe(resting);
+
+		await page.getByRole("button", { name: /^Open / }).hover();
+		await expect.poll(tint).not.toBe(resting);
 	});
 });

@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -275,6 +276,24 @@ describe("Clippings File continuity across a rotation", () => {
 		await settle(600);
 		await page.getByRole("button", { name: "Retry" }).click();
 		await settle(100);
+		expect(cardCount()).toBe(MANY.length - 1);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("takes a removal the server has no record of as done", async () => {
+		vi.mocked(removeFavoriteFeedClient).mockRejectedValue(
+			new ConnectError("favorite feed not found", Code.NotFound),
+		);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page
+			.getByRole("button", { name: /^Remove from Favorites/ })
+			.first()
+			.click();
+		await settle(100);
+
 		expect(cardCount()).toBe(MANY.length - 1);
 		expect(page.getByRole("alert").query()).toBeNull();
 	});
