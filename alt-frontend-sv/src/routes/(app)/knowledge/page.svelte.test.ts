@@ -231,4 +231,15 @@ describe("/knowledge Themes list page", () => {
 		await expect.element(page.getByText("./bin/altctl up recap")).toBeVisible();
 		expect(page.getByTestId("themes-empty").elements()).toHaveLength(0);
 	});
+
+	it("names Themes when the stack behind them is not set up", async () => {
+		pageState.data = { absentStacks: ["recap"] };
+		vi.mocked(listThemes).mockResolvedValueOnce([]);
+
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Themes are not set up on this server."))
+			.toBeVisible();
+	});
 });

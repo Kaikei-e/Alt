@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import "../../../layout.css";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/state", () => ({ page: { data: {}, state: {} } }));
@@ -181,5 +182,132 @@ describe("Augur history page", () => {
 		await page.getByRole("button", { name: "Retry" }).click();
 		await expect.element(page.getByText("Conversation first")).toBeVisible();
 		expect(page.getByRole("alert").elements()).toHaveLength(0);
+	});
+
+	async function deleteRow(title: string) {
+		await rowDelete(title).click();
+		await confirm().click();
+		await settle();
+	}
+
+	const pages = (first: string[], token = "tok-2") =>
+		listAugurConversations.mockResolvedValueOnce({
+			conversations: first.map(conversation),
+			nextPageToken: token,
+		});
+	const loadMore = () => page.getByRole("button", { name: "Load more" });
+	const open = (id: string) =>
+		page.getByRole("button", { name: new RegExp(`^Conversation ${id}`) });
+
+	it("does not blame the list for a delete that failed, once another row is asked about", async () => {
+		deleteAugurConversation.mockRejectedValue(new Error("boom"));
+		await render(Page);
+
+		await deleteRow("Conversation first");
+		await rowDelete("Conversation second").click();
+
+		expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
+	});
+
+	it("calls the history empty, not unreadable, when the last row goes after a failed delete", async () => {
+		listAugurConversations.mockReset();
+		pages(["first"], "");
+		deleteAugurConversation.mockRejectedValueOnce(new Error("boom"));
+		await render(Page);
+
+		await deleteRow("Conversation first");
+		await deleteRow("Conversation first");
+
+		await expect.element(page.getByText("No conversations yet.")).toBeVisible();
+		expect(page.getByText(/Could not/).elements()).toHaveLength(0);
+	});
+
+	it("keeps saying a page failed to load when a delete fails after it", async () => {
+		listAugurConversations.mockReset();
+		pages(["first", "second"]);
+		listAugurConversations.mockRejectedValue(new Error("boom"));
+		deleteAugurConversation.mockRejectedValue(new Error("boom"));
+		await render(Page);
+
+		await loadMore().click();
+		await deleteRow("Conversation first");
+
+		await expect
+			.element(page.getByText("Could not load more conversations."))
+			.toBeVisible();
+		await expect
+			.element(page.getByText("Could not delete this conversation."))
+			.toBeVisible();
+	});
+
+	it("says a page failed to load next to Load more", async () => {
+		listAugurConversations.mockReset();
+		pages(["first"]);
+		listAugurConversations.mockRejectedValue(new Error("boom"));
+		await render(Page);
+
+		await loadMore().click();
+
+		const notice = page.getByText("Could not load more conversations.");
+		await expect.element(notice).toBeVisible();
+		expect(
+			open("first").element().compareDocumentPosition(notice.element()) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	it("puts the focus on the first added row when the last page takes Load more away", async () => {
+		listAugurConversations.mockReset();
+		pages(["first"]);
+		pages(["second", "third"], "");
+		await render(Page);
+
+		await loadMore().click();
+
+		await expect.element(open("second")).toHaveFocus();
+	});
+
+	it("does not call the history empty while older pages are still to be read", async () => {
+		listAugurConversations.mockReset();
+		pages(["first"]);
+		listAugurConversations
+			.mockRejectedValueOnce(new Error("boom"))
+			.mockResolvedValueOnce({
+				conversations: [conversation("second")],
+				nextPageToken: "",
+			});
+		await render(Page);
+
+		await deleteRow("Conversation first");
+		expect(page.getByText("No conversations yet.").elements()).toHaveLength(0);
+
+		await loadMore().click();
+		await expect
+			.element(page.getByText("Could not load more conversations."))
+			.toBeVisible();
+		await loadMore().click();
+		await expect.element(open("second")).toBeVisible();
+	});
+
+	it("shows a preview without its Markdown marks, and keeps a bare row pressable", async () => {
+		listAugurConversations.mockReset().mockResolvedValue({
+			conversations: [
+				{
+					...conversation("first"),
+					lastMessagePreview:
+						"## Summary\n**Fuel** stops at `one` place [1] [2",
+				},
+				conversation("second"),
+			],
+			nextPageToken: "",
+		});
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Summary Fuel stops at one place"))
+			.toBeVisible();
+		expect(
+			open("second").element().getBoundingClientRect().height,
+		).toBeGreaterThanOrEqual(44);
 	});
 });

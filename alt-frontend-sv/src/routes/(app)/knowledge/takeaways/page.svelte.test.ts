@@ -370,4 +370,76 @@ describe("/knowledge/takeaways page", () => {
 			.element(page.getByRole("button", { name: "Article 2", exact: true }))
 			.toHaveFocus();
 	});
+
+	const question = (n: number) =>
+		takeaway(n, { stance: AnnotationStance.QUESTION });
+	const resolveRow = (n: number) =>
+		page.getByRole("button", { name: `Resolve "Article ${n}"` });
+	const hideRow = (n: number) =>
+		page.getByRole("button", { name: `Hide "Article ${n}" from revisit` });
+	const note = () => page.getByRole("textbox", { name: "Resolution note" });
+
+	async function renderRows(...items: TakeawayView[]) {
+		vi.mocked(listTakeaways).mockResolvedValue({ items, nextPageToken: "" });
+		await render(Page);
+	}
+
+	it("holds Hide for a moment after Cancel pulls the next row up", async () => {
+		await renderRows(question(1), takeaway(2));
+
+		await resolveRow(1).click();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await hideRow(2).click();
+
+		expect(hideTakeawayFromRevisit).not.toHaveBeenCalled();
+		await settle(600);
+		await hideRow(2).click();
+		expect(hideTakeawayFromRevisit).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not resolve from a Save that moved up when another row's form closed", async () => {
+		await renderRows(question(1), question(2));
+
+		await resolveRow(1).click();
+		await resolveRow(2).click();
+		await page.getByRole("button", { name: "Save" }).click();
+
+		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+		await settle(600);
+		await page.getByRole("button", { name: "Save" }).click();
+		expect(resolveTakeawayQuestion).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the note when Resolve is pressed again on the open row", async () => {
+		await renderRows(question(1));
+
+		await resolveRow(1).click();
+		await note().fill("Half written");
+		await resolveRow(1).click();
+
+		await expect.element(note()).toHaveValue("Half written");
+		await expect.element(note()).toHaveFocus();
+	});
+
+	for (const [name, second, focused] of [
+		["the first added row of that kind", question(4), "Article 4"],
+		["the last row of that kind when none was added", takeaway(4), "Article 1"],
+	] as const) {
+		it(`stays in place under a filter: focus goes to ${name}`, async () => {
+			vi.mocked(listTakeaways)
+				.mockResolvedValueOnce({ items: [question(1)], nextPageToken: "tok-2" })
+				.mockResolvedValueOnce({
+					items: [takeaway(3), second],
+					nextPageToken: "",
+				});
+			await render(Page);
+
+			await page.getByRole("button", { name: "Question", exact: true }).click();
+			await page.getByRole("button", { name: "Load more" }).click();
+
+			await expect
+				.element(page.getByRole("button", { name: focused, exact: true }))
+				.toHaveFocus();
+		});
+	}
 });
