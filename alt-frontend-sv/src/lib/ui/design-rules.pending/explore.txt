@@ -8,4 +8,3 @@ lib/components/desktop/tag-verse/TagVerseScreen.svelte
 lib/components/desktop/tag-verse/TagVerseToolbar.svelte
 lib/components/desktop/tag-verse/TopicsKey.svelte
 lib/components/desktop/tag-verse/scene/TagNodes.svelte
-routes/(app)/feeds/tag-verse/+page.svelte
