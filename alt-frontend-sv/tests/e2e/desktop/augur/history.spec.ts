@@ -77,27 +77,27 @@ test.describe("Desktop Augur History & Conversation Detail", () => {
 		await page.goto("./augur/history");
 
 		await expect(
-			page.getByRole("heading", { name: "Conversations" }),
+			page.getByRole("heading", { level: 1, name: "History" }),
 		).toBeVisible();
 		await expect(page.getByText("What changed in Rust 2024?")).toBeVisible();
 		await expect(page.getByText("Summarize today's AI papers")).toBeVisible();
 
 		// Delete first conversation
 		const deleteButtons = page.getByRole("button", {
-			name: "Delete conversation",
+			name: /^Delete conversation:/,
 		});
 		await expect(deleteButtons).toHaveCount(2);
-		// The second click of an impatient double click must not reach the next row.
+		// The second click of an impatient double click must not delete anything.
 		await deleteButtons.first().dblclick();
-		const dialog = page.getByRole("dialog");
-		await expect(dialog).toContainText("What changed in Rust 2024?");
+		const confirm = page.getByRole("group", {
+			name: "Delete this conversation?",
+		});
+		await expect(confirm).toBeVisible();
 		expect(deletedId).toBeNull();
-		await dialog.getByRole("button", { name: "Delete" }).click();
+		await confirm.getByRole("button", { name: "Delete conversation" }).click();
 
 		await expect.poll(() => deletedId, { timeout: 10000 }).toBe("conv-101");
-		await expect(
-			page.getByText("What changed in Rust 2024?"),
-		).not.toBeVisible();
+		await expect(page.getByText("What changed in Rust 2024?")).toHaveCount(0);
 		await expect(page.getByText("Summarize today's AI papers")).toBeVisible();
 	});
 
@@ -115,7 +115,7 @@ test.describe("Desktop Augur History & Conversation Detail", () => {
 		const current = page.locator("nav a[aria-current='page']");
 		await expect(current).toHaveCSS("color", "rgb(47, 79, 79)");
 
-		const row = page.getByRole("button", { name: /What changed in Rust/ });
+		const row = page.getByRole("button", { name: /^What changed in Rust/ });
 		await row.focus();
 		await page.keyboard.press("Tab");
 		await page.keyboard.press("Shift+Tab");

@@ -249,6 +249,25 @@ describe("curation-helpers", () => {
 	});
 
 	describe("groupTakeawaysByMonth", () => {
+		it("keeps the last seven days apart and drops the year of this year's months", () => {
+			const groups = groupTakeawaysByMonth(
+				[
+					{ createdAt: new Date(2027, 2, 10, 9) },
+					{ createdAt: new Date(2027, 2, 4, 23) },
+					{ createdAt: new Date(2027, 2, 3, 23) },
+					{ createdAt: new Date(2027, 1, 1) },
+					{ createdAt: new Date(2026, 11, 31) },
+				],
+				new Date(2027, 2, 10, 12),
+			);
+			expect(groups.map((g) => [g.label, g.items.length])).toEqual([
+				["This week", 2],
+				["March", 1],
+				["February", 1],
+				["December 2026", 1],
+			]);
+		});
+
 		it("groups consecutive items by local month in order", () => {
 			const groups = groupTakeawaysByMonth([
 				{ id: "a", createdAt: new Date(2026, 10, 20) },

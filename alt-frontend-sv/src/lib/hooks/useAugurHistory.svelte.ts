@@ -85,7 +85,6 @@ export function useAugurHistory(options: UseAugurHistoryOptions = {}) {
 			await deleteAugurConversation(createClientTransport(), id);
 		} catch (err) {
 			removedIds = removedIds.filter((removed) => removed !== id);
-			errorMessage = err instanceof Error ? err.message : "Failed to delete";
 			throw err;
 		}
 	}
