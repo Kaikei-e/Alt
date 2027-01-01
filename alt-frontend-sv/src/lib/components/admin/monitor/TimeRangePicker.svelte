@@ -51,7 +51,8 @@ function selectWindow(nextWindow: RangeWindow, label: WindowOpt) {
 
 <div class="picker" role="group" aria-label="Time range">
 	<fieldset>
-		<legend>Window</legend>
+		<legend class="sr-only">Window</legend>
+		<div class="a-seg">
 		{#each windows as w (w.value)}
 			<label class="seg" class:active={window === w.value}>
 				<input
@@ -64,9 +65,11 @@ function selectWindow(nextWindow: RangeWindow, label: WindowOpt) {
 				<span>{w.label}</span>
 			</label>
 		{/each}
+		</div>
 	</fieldset>
 	<fieldset>
-		<legend>Step</legend>
+		<legend class="sr-only">Step</legend>
+		<div class="a-seg">
 		{#each steps as s (s.value)}
 			{@const disabled = stepDisabled(s.label)}
 			<label
@@ -87,60 +90,45 @@ function selectWindow(nextWindow: RangeWindow, label: WindowOpt) {
 				<span>{s.label}</span>
 			</label>
 		{/each}
+		</div>
 	</fieldset>
 </div>
 
 <style>
 	.picker {
 		display: flex;
-		gap: 0.6rem;
-		align-items: center;
 		flex-wrap: wrap;
+		gap: var(--space-2) var(--space-3);
+		min-width: 0;
+		max-width: 100%;
 	}
-
 	fieldset {
-		display: inline-flex;
-		gap: 0;
-		border: 0.5px solid var(--obs-rule, var(--surface-border));
-		padding: 0;
-		margin: 0;
-		background: var(--surface-bg);
+		min-width: 0;
+		max-width: 100%;
 	}
-
-	legend {
-		display: none;
-	}
-
 	.seg {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 2.4rem;
-		padding: 0.25rem 0.55rem;
-		font-family: var(--font-mono);
-		font-size: 0.74rem;
-		color: var(--alt-slate);
+		position: relative;
 		cursor: pointer;
-		border-right: 0.5px solid var(--obs-rule, var(--surface-border));
 	}
-
-	.seg:last-child {
-		border-right: none;
+	input {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
 	}
-
 	.seg.active {
 		background: var(--alt-charcoal);
 		color: var(--surface-bg);
 	}
-
 	.seg.disabled {
-		opacity: 0.35;
-		cursor: not-allowed;
+		color: var(--alt-slate);
+		cursor: default;
+		text-decoration: line-through;
 	}
-
-	.seg input {
-		position: absolute;
-		opacity: 0;
-		pointer-events: none;
+	.seg:has(input:focus-visible) {
+		outline: var(--rule-focus) solid var(--alt-pencil);
+		outline-offset: 2px;
 	}
 </style>

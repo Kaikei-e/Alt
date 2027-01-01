@@ -33,7 +33,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await page.goto("/admin/monitor");
 
 		await expect(
-			page.getByRole("heading", { name: "System Monitor" }),
+			page.getByRole("heading", { name: "System Monitor", level: 1 }),
 		).toBeVisible();
 		await expect(page.getByTestId("header-timezone")).toContainText(
 			/Times in \S+/,
@@ -41,7 +41,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		const attention = page.locator("#attention");
 		await expect(attention).toBeVisible();
-		await expect(attention).toContainText("CRIT");
+		await expect(attention).toContainText("Critical");
 		await expect(attention).toContainText(/Edge SLO page burn active/i);
 		await expect(attention).toContainText(
 			"KnowledgeLoopRecapTopicSnapshotProducerDead",
@@ -118,8 +118,8 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 
 		await page.setViewportSize({ width: 390, height: 844 });
 		const overflowingChildren = await page.evaluate(() => {
-			const root = document.querySelector("main.monitor");
-			if (!root) return ["missing main.monitor"];
+			const root = document.querySelector(".monitor");
+			if (!root) return ["missing .monitor"];
 			const vw = window.innerWidth;
 			const bad: string[] = [];
 			for (const child of Array.from(root.children)) {
@@ -163,8 +163,11 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		const attention = page.locator("#attention");
 		await expect(attention).toContainText("No snapshot received yet");
 		await expect(attention).not.toContainText("All checks passing");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).toContainText("alerts unknown");
+		await expect(attention.locator(".verdict")).toHaveText(
+			"Waiting for the first reading",
+		);
 
 		const alerts = page.locator("#alerts");
 		await expect(alerts).toContainText("NO DATA");
@@ -184,7 +187,10 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await page.clock.runFor(16_000);
 
 		await expect(page.getByTestId("stale-badge")).toBeVisible();
-		await expect(page.getByTestId("stale-badge")).toContainText("STALE");
+		await expect(page.getByTestId("stale-badge")).toContainText("Stale");
+		await expect(attention.locator(".verdict")).toContainText(
+			/^At \d\d:\d\d:\d\d, /,
+		);
 	});
 
 	test("never renders an OK verdict when record-backed keys have zero series or stale points", async ({
@@ -205,8 +211,8 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(attention).toContainText(
 			"No current samples for edge_rps, host_cpu_utilization, host_memory_utilization, http_rps",
 		);
-		await expect(attention.locator(".verdict-badge")).toContainText("WARN");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).toContainText("attention");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).not.toContainText("All checks passing");
 
 		mode = "stale";
@@ -214,8 +220,8 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		await expect(attention).toContainText(
 			"No current samples for edge_rps, host_cpu_utilization, host_memory_utilization, http_rps",
 		);
-		await expect(attention.locator(".verdict-badge")).toContainText("WARN");
-		await expect(attention.locator(".verdict-badge")).not.toContainText("OK");
+		await expect(attention.locator(".verdict")).toContainText("attention");
+		await expect(attention.locator(".verdict")).not.toContainText("up");
 		await expect(attention).not.toContainText("All checks passing");
 	});
 });

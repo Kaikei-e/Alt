@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import AlertsPanel from "#lib/components/admin/monitor/AlertsPanel.svelte";
 import AttentionSummary from "#lib/components/admin/monitor/AttentionSummary.svelte";
 import CertificatesPanel from "#lib/components/admin/monitor/CertificatesPanel.svelte";
+import { formatLocalTime } from "#lib/components/admin/monitor/format.js";
 import GoldenSignalsRow from "#lib/components/admin/monitor/GoldenSignalsRow.svelte";
 import HostResources from "#lib/components/admin/monitor/HostResources.svelte";
 import MonitorErrorBanner from "#lib/components/admin/monitor/MonitorErrorBanner.svelte";
@@ -16,6 +17,7 @@ import {
 	buildPipelines,
 	buildServiceRows,
 	certsAvailability,
+	freshness,
 	indexMetrics,
 	type LatestValueOptions,
 	MONITOR_KEYS,
@@ -33,6 +35,7 @@ import {
 	type UseConnectAdminMetricsResult,
 	useConnectAdminMetrics,
 } from "#lib/hooks/useConnectAdminMetrics.svelte.js";
+import Section from "#lib/ui/Section.svelte";
 
 let window = $state(RangeWindow.RANGE_WINDOW_1H);
 let step = $state(Step.STEP_30S);
@@ -104,13 +107,21 @@ const attentionItems = $derived(
 		maxAgeSeconds,
 	}),
 );
+// A paused, silent or reconnecting screen speaks of the reading it has, not of now.
+const asOf = $derived.by(() => {
+	const time = stream?.snapshotTime;
+	if (!time) return null;
+	const current =
+		!paused && stream?.state === "live" && !freshness(time, now).stale;
+	return current ? null : formatLocalTime(time);
+});
 </script>
 
 <svelte:head>
-	<title>System Monitor — Admin</title>
+	<title>System Monitor - Alt</title>
 </svelte:head>
 
-<main class="monitor" data-style="alt-paper">
+<div class="a-page monitor">
 	{#if stream}
 		<MonitorHeader
 			bind:window
@@ -134,6 +145,8 @@ const attentionItems = $derived(
 			{serviceRows}
 			{alertRows}
 			alertsAvailable={alertAvailability.available}
+			{asOf}
+			received={Boolean(stream.snapshotTime)}
 		/>
 
 		<AlertsPanel
@@ -142,13 +155,12 @@ const attentionItems = $derived(
 			availability={alertAvailability}
 		/>
 
-		<section id="edge" class="edge-section" aria-label="Edge">
-			<header class="section-bar">
-				<h2 class="section-head">Edge — Golden Signals &amp; SLO Burn</h2>
-			</header>
-			<GoldenSignalsRow metrics={metricMap} {evalOpts} />
-			<SLOBurnPanel metrics={metricMap} {evalOpts} />
-		</section>
+		<div id="edge">
+			<Section title="Edge">
+				<GoldenSignalsRow metrics={metricMap} {evalOpts} />
+				<SLOBurnPanel metrics={metricMap} {evalOpts} />
+			</Section>
+		</div>
 
 		<ServiceREDTable metrics={metricMap} rows={serviceRows} />
 
@@ -158,58 +170,19 @@ const attentionItems = $derived(
 
 		<PipelinesPanel {pipelines} />
 	{/if}
-</main>
+</div>
 
 <style>
+	/* The panels still read these names. */
 	.monitor {
 		--obs-good: var(--alt-success);
 		--obs-warn: var(--alt-warning);
 		--obs-critical: var(--alt-error);
-		--obs-muted: #6b655c;
-		--obs-rule: #cfc8bb;
-		--obs-rule-strong: #b4ab9b;
-		--obs-spark-stroke: #3b3630;
-		--obs-spark-threshold: var(--obs-warn);
-
-		display: grid;
-		gap: 1.4rem;
-		padding: 1.4rem 1.6rem 2.5rem;
-		max-width: 1480px;
-		width: 100%;
-		box-sizing: border-box;
-		margin: 0 auto;
-		font-family: var(--font-body);
-		color: var(--alt-charcoal);
-		background: var(--surface-bg);
-		min-height: 100dvh;
-	}
-
-	.edge-section {
-		display: grid;
-		gap: 0.85rem;
+		--obs-muted: var(--alt-slate);
+		--obs-rule: var(--surface-border);
+		--obs-rule-strong: var(--surface-border);
+		--obs-spark-stroke: var(--alt-charcoal);
+		--obs-spark-threshold: var(--alt-warning);
 		min-width: 0;
-	}
-
-	.section-bar {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		border-top: 1px solid var(--obs-rule-strong, var(--surface-border));
-		padding-top: 0.55rem;
-	}
-
-	.section-head {
-		font-family: var(--font-display, var(--font-serif));
-		font-size: 0.92rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		margin: 0;
-		color: var(--alt-charcoal);
-	}
-
-	@media (max-width: 540px) {
-		.monitor {
-			padding: 1rem 0.9rem 2rem;
-		}
 	}
 </style>
