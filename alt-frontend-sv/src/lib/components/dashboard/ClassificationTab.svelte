@@ -1,6 +1,8 @@
 <script lang="ts">
 import { getMetrics } from "#lib/api/client/dashboard.js";
-import type { SystemMetric } from "#lib/schema/dashboard.js";
+import Figure from "#lib/ui/Figure.svelte";
+import RecordsPanel from "./RecordsPanel.svelte";
+import { formatAt, metricValue, show, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -8,192 +10,53 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-let metrics = $state<SystemMetric[]>([]);
-let loading = $state(true);
-let error = $state<string | null>(null);
+const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
+const two = (value: number) => value.toFixed(2);
+const four = (value: number) => value.toFixed(4);
 
-$effect(() => {
-	void loadData();
-});
-
-async function loadData() {
-	loading = true;
-	error = null;
-	try {
-		metrics = await getMetrics("classification", windowSeconds, 500);
-	} catch (e) {
-		error = e instanceof Error ? e.message : String(e);
-		console.error("Failed to load classification metrics:", e);
-	} finally {
-		loading = false;
-	}
-}
-
-function getMetricValue(metric: SystemMetric, key: string): number {
-	const value = metric.metrics[key];
-	if (typeof value === "number") return value;
-	return 0;
-}
+const metrics = useRecords(() =>
+	getMetrics("classification", windowSeconds, 500),
+);
+const latest = $derived(metrics.rows[0]);
+const summary = $derived(
+	metricValue(latest, "accuracy") === undefined
+		? "The latest run recorded no accuracy."
+		: `Latest run: accuracy ${show(latest, "accuracy", percent)}, macro F1 ${show(latest, "macro_f1", two)}.`,
+);
 </script>
 
-<div>
-	<h2 class="text-2xl font-bold mb-4" style="color: var(--text-primary);">
-		Classification Metrics
-	</h2>
+<RecordsPanel title="Classification metrics" what="classification metrics" {windowSeconds} records={metrics} {summary}>
+	<div class="a-figs">
+		<Figure label="Latest accuracy" value={show(latest, "accuracy", percent)} compare={formatAt(latest?.timestamp)} />
+		<Figure label="Latest macro F1" value={show(latest, "macro_f1", two)} compare={formatAt(latest?.timestamp)} />
+		<Figure
+			label="Hamming loss"
+			value={show(latest, "hamming_loss", four)}
+			compare={metricValue(latest, "hamming_loss") === undefined ? "Not measured" : formatAt(latest?.timestamp)}
+		/>
+	</div>
 
-	{#if loading}
-		<div class="p-8 text-center" style="color: var(--text-muted);">
-			Loading...
-		</div>
-	{:else if error}
-		<div class="p-8 text-center" style="color: var(--alt-error);">
-			Error: {error}
-		</div>
-	{:else if metrics.length === 0}
-		<div class="p-8 text-center" style="color: var(--text-muted);">
-			No classification metrics found.
-		</div>
-	{:else}
-		{#if metrics[0]}
-			{@const latest = metrics[0]}
-			{@const accuracy = getMetricValue(latest, "accuracy")}
-			{@const macroF1 = getMetricValue(latest, "macro_f1")}
-			{@const hammingLoss = getMetricValue(latest, "hamming_loss")}
-
-			<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-				<div
-					class="p-4 border"
-					style="
-						background: var(--surface-bg);
-						border-color: var(--surface-border);
-						box-shadow: var(--shadow-sm);
-					"
-				>
-					<div class="text-sm mb-1" style="color: var(--text-muted);">
-						Latest Accuracy
-					</div>
-					<div class="text-2xl font-bold" style="color: var(--text-primary);">
-						{(accuracy * 100).toFixed(2)}%
-					</div>
-				</div>
-				<div
-					class="p-4 border"
-					style="
-						background: var(--surface-bg);
-						border-color: var(--surface-border);
-						box-shadow: var(--shadow-sm);
-					"
-				>
-					<div class="text-sm mb-1" style="color: var(--text-muted);">
-						Latest Macro F1
-					</div>
-					<div class="text-2xl font-bold" style="color: var(--text-primary);">
-						{macroF1.toFixed(2)}
-					</div>
-				</div>
-				<div
-					class="p-4 border"
-					style="
-						background: var(--surface-bg);
-						border-color: var(--surface-border);
-						box-shadow: var(--shadow-sm);
-					"
-				>
-					<div class="text-sm mb-1" style="color: var(--text-muted);">
-						Hamming Loss
-					</div>
-					<div class="text-2xl font-bold" style="color: var(--text-primary);">
-						{hammingLoss.toFixed(4)}
-					</div>
-				</div>
-			</div>
-		{/if}
-
-		<div
-			class="border overflow-hidden"
-			style="
-				background: var(--surface-bg);
-				border-color: var(--surface-border);
-				box-shadow: var(--shadow-sm);
-			"
-		>
-			<table class="w-full">
-				<thead
-					style="
-						background: var(--surface-hover);
-						border-bottom: 1px solid var(--surface-border);
-					"
-				>
-					<tr>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Timestamp
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Accuracy
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Macro F1
-						</th>
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted);"
-						>
-							Hamming Loss
-						</th>
-					</tr>
-				</thead>
-				<tbody style="border-top: 1px solid var(--surface-border);">
-					{#each metrics.slice(0, 50) as metric}
-						<tr
-							style="
-								border-bottom: 1px solid var(--surface-border);
-								transition: background 0.2s;
-							"
-							onmouseenter={(e) => {
-								e.currentTarget.style.background = "var(--surface-hover)";
-							}}
-							onmouseleave={(e) => {
-								e.currentTarget.style.background = "transparent";
-							}}
-						>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{new Date(metric.timestamp).toLocaleString()}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{(getMetricValue(metric, "accuracy") * 100).toFixed(2)}%
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{getMetricValue(metric, "macro_f1").toFixed(2)}
-							</td>
-							<td
-								class="px-6 py-4 whitespace-nowrap text-sm"
-								style="color: var(--text-primary);"
-							>
-								{getMetricValue(metric, "hamming_loss").toFixed(4)}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+	<table class="a-table">
+		<thead>
+			<tr>
+				<th scope="col">Timestamp</th>
+				<th scope="col" class="r">Accuracy</th>
+				<th scope="col" class="r">Macro F1</th>
+				<th scope="col" class="r">Hamming loss</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each metrics.rows.slice(0, 50) as metric}
+				<tr>
+					<td class="num">{formatAt(metric.timestamp)}</td>
+					<td class="r">{show(metric, "accuracy", percent)}</td>
+					<td class="r">{show(metric, "macro_f1", two)}</td>
+					<td class="r">{show(metric, "hamming_loss", four)}</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+	{#if metrics.rows.length > 50}
+		<p class="note t-meta slate">Showing the newest 50 of {metrics.rows.length} records.</p>
 	{/if}
-</div>
-
+</RecordsPanel>

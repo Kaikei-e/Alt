@@ -27,10 +27,10 @@ describe("Recap Evaluation page", () => {
 		expect(document.title).toBe("Recap Evaluation - Alt");
 		await expect.poll(() => page.getByRole("option").elements().length).toBe(8);
 
-		await page.getByRole("combobox", { name: "Section" }).selectOptions("2");
+		await page.getByRole("combobox", { name: "Section" }).selectOptions("1");
 
 		await expect
-			.element(page.getByRole("heading", { name: "Clustering metrics" }))
+			.element(page.getByRole("heading", { name: "Classification metrics" }))
 			.toBeVisible();
 		await expect.element(page.getByRole("main")).toBeVisible();
 	});
