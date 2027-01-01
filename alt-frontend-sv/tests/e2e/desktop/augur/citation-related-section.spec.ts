@@ -96,12 +96,12 @@ test.describe("Augur Related Citation Section", () => {
 		// Both sections route articles through /articles/<refId>.
 		await expect(
 			page
-				.locator(".citation-rail .rail-list a.item-title")
+				.locator(".citation-rail .a-src a")
 				.filter({ hasText: "Direct Article A" }),
 		).toHaveAttribute("href", `/articles/${directRefIdA}`);
 		await expect(
 			page
-				.locator(".citation-rail .rail-list-related a.item-title")
+				.locator(".citation-rail .rail-list-related a")
 				.filter({ hasText: "Neighbor X" }),
 		).toHaveAttribute("href", `/articles/${relatedRefIdX}`);
 

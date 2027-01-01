@@ -33,18 +33,8 @@ import {
 	type TypewriterReveal,
 } from "#lib/utils/typewriterReveal.js";
 import CitationRail from "./CitationRail.svelte";
+import type { Citation } from "./sources";
 import ThreadEntry from "./ThreadEntry.svelte";
-
-type CitationKindName = "UNSPECIFIED" | "WEB" | "ARTICLE" | "SUMMARY";
-
-type Citation = {
-	URL: string;
-	Title: string;
-	PublishedAt?: string;
-	Score?: number;
-	Kind?: CitationKindName;
-	RefID?: string;
-};
 
 type Message = {
 	id: string;
@@ -103,36 +93,8 @@ let lastAutoSentQuestion = "";
 
 let hasMessages = $derived(messages.length > 0);
 
-// The latest assistant turn drives the right-column citation rail. Past
-// answers' citations stay reachable through the inline footer in ThreadEntry.
-let railCitations = $derived.by<Citation[]>(() => {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const m = messages[i];
-		if (m?.role === "assistant") {
-			return m.citations ?? [];
-		}
-	}
-	return [];
-});
-
-// Sibling "Related" rail driven by the same latest assistant turn. Empty
-// arrays collapse the section so legacy conversations (no inline related
-// projection) render exactly as before.
-let railRelatedCitations = $derived.by<Citation[]>(() => {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const m = messages[i];
-		if (m?.role === "assistant") {
-			return m.relatedCitations ?? [];
-		}
-	}
-	return [];
-});
-
-let railActiveIndex = $state(-1);
-
-function focusCitation(index: number) {
-	railActiveIndex = index;
-}
+// The latest assistant turn drives the rail; earlier turns keep their own list under the answer.
+const latestAnswer = $derived(messages.findLast((m) => m.role === "assistant"));
 
 function precedingUserQuestionFor(assistantIndex: number): string {
 	for (let i = assistantIndex - 1; i >= 0; i--) {
@@ -538,6 +500,7 @@ $effect(() => {
 					citations={msg.citations}
 					index={idx}
 					streaming={isTurnStreaming}
+					sourcesInRail={msg.id === latestAnswer?.id}
 					canPromoteToTheme={Boolean(
 						themeId &&
 							msg.role === "assistant" &&
@@ -601,11 +564,9 @@ $effect(() => {
 
 	<aside class="augur-rail-slot">
 		<CitationRail
-			citations={railCitations as Citation[]}
-			relatedCitations={railRelatedCitations as Citation[]}
-			activeIndex={railActiveIndex}
-			onSelect={focusCitation}
-			loading={isLoading && railCitations.length === 0}
+			citations={latestAnswer?.citations ?? []}
+			relatedCitations={latestAnswer?.relatedCitations ?? []}
+			answered={Boolean(latestAnswer?.message) && !latestAnswer?.failed && !isLoading}
 		/>
 	</aside>
 </div>
@@ -860,9 +821,10 @@ $effect(() => {
 	}
 
 	/* ===== Wide desktop: the citation rail earns its column ===== */
-	@media (min-width: 80rem) {
+	@media (width >= 64rem) {
 		.augur-shell {
-			grid-template-columns: minmax(0, 1fr) 320px;
+			grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr);
+			column-gap: var(--space-10);
 		}
 		.augur-column {
 			margin: 0;
@@ -871,6 +833,7 @@ $effect(() => {
 		.augur-rail-slot {
 			display: block;
 			height: calc(100dvh - 5rem);
+			overflow-y: auto;
 			position: sticky;
 			top: 0;
 		}
