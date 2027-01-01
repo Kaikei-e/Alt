@@ -340,7 +340,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-section-open-questions"))
-			.not.toBeInTheDocument();
+			.toMatchTextContent("No open questions yet.");
 		await expect
 			.element(page.getByTestId("theme-section-versions"))
 			.not.toBeInTheDocument();
@@ -564,7 +564,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			)
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole("link", { name: "Open thread" }))
+			.element(page.getByRole("link", { name: "Open answer" }))
 			.toHaveAttribute(
 				"href",
 				`/augur/conv-77?themeId=${THEME_ID}&themeTitle=Compiler+Toolchains`,
@@ -610,9 +610,12 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.element(
 				page
 					.getByTestId("theme-keypoint-actions")
-					.getByRole("button", { name: "Pinned" }),
+					.getByRole("button", { name: "Unpin" }),
 			)
-			.toBeInTheDocument();
+			.toHaveFocus();
+		await expect
+			.element(page.getByTestId("theme-keypoint-row"))
+			.toMatchTextContent("Pinned");
 
 		// Add a user question via composer
 		await page.getByTestId("theme-add-curation-toggle").click();
@@ -807,6 +810,164 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await expect.element(resolveNote()).toHaveValue("");
 	});
 
+	const curation = (
+		kind: ThemeCurationKind,
+		over: Partial<ThemeCurationItem> = {},
+	): ThemeCurationItem => ({
+		curationId: "01938e82-7c00-7a7b-9b10-300000000009",
+		themeId: THEME_ID,
+		kind,
+		targetHash: "",
+		targetText: "Does caching help?",
+		userNote: "",
+		augurConversationId: "",
+		createdAt: new Date("2026-11-20T00:00:00Z"),
+		...over,
+	});
+	const openWith = async (...items: ThemeCurationItem[]) => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		vi.mocked(listThemeCurations).mockResolvedValueOnce(items);
+		await render(Page);
+		await settle();
+	};
+	const section = (id: string) => page.getByTestId(`theme-section-${id}`);
+
+	it("offers to add a question where the questions are, and gives the focus back", async () => {
+		await openWith();
+		const add = section("open-questions").getByRole("button", {
+			name: "Add yours",
+		});
+		await add.click();
+		await expect.element(composer()).toHaveFocus();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(composer()).not.toBeInTheDocument();
+		await expect.element(add).toHaveFocus();
+	});
+
+	it("shows the reader's own question as theirs, with its actions", async () => {
+		await openWith(curation(ThemeCurationKind.ADD_QUESTION));
+		const own = section("open-questions").getByTestId("takeaway-entry");
+
+		await expect.element(own).toMatchTextContent(/Yours\s*· saved/);
+		await expect
+			.element(own.getByRole("button", { name: "Resolve" }))
+			.toBeVisible();
+		await expect
+			.element(own.getByRole("link", { name: "Ask Augur" }))
+			.toBeVisible();
+		await expect
+			.element(own.getByRole("button", { name: "Remove" }))
+			.toBeVisible();
+	});
+
+	it.each([
+		{
+			kind: ThemeCurationKind.ADD_QUESTION,
+			id: "open-questions",
+			message: "Question removed",
+		},
+		{
+			kind: ThemeCurationKind.ADD_SEED_NOTE,
+			id: "seed-notes",
+			message: "Note removed",
+		},
+		{
+			kind: ThemeCurationKind.PROMOTE_AUGUR_INSIGHT,
+			id: "promoted-insights",
+			message: "Saved answer removed",
+		},
+	])("puts back what was removed: $message", async ({ kind, id, message }) => {
+		const item = curation(kind, {
+			userNote: "Only for warm caches.",
+			augurConversationId: "01938e82-7c00-7a7b-9b10-400000000001",
+		});
+		await openWith(item);
+		vi.mocked(curateThemeItem).mockResolvedValueOnce(item);
+
+		await section(id).getByRole("button", { name: "Remove" }).click();
+		await expect.element(page.getByText(message)).toBeVisible();
+		await expect
+			.element(page.getByText("Does caching help?"))
+			.not.toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Undo" }).click();
+
+		await expect.element(page.getByText("Does caching help?")).toBeVisible();
+		expect(curateThemeItem).toHaveBeenCalledWith(
+			"client-transport",
+			expect.objectContaining({
+				themeId: THEME_ID,
+				kind,
+				targetText: "Does caching help?",
+				userNote: "Only for warm caches.",
+				augurConversationId: item.augurConversationId,
+			}),
+		);
+	});
+
+	it("says when an undo did not work, where the thing was, and tries again", async () => {
+		const note = curation(ThemeCurationKind.ADD_SEED_NOTE);
+		await openWith(note);
+		vi.mocked(curateThemeItem)
+			.mockRejectedValueOnce(new Error("unavailable"))
+			.mockResolvedValueOnce(note);
+
+		await section("seed-notes").getByRole("button", { name: "Remove" }).click();
+		await page.getByRole("button", { name: "Undo" }).click();
+
+		const failure = section("seed-notes").getByTestId("theme-curation-error");
+		await expect
+			.element(failure)
+			.toMatchTextContent("Could not restore what you removed.");
+		await failure.getByRole("button", { name: "Retry" }).click();
+		await expect.element(page.getByText("Does caching help?")).toBeVisible();
+		await expect.element(failure).not.toBeInTheDocument();
+	});
+
+	it("keeps the focus near a key point that is dismissed and brought back", async () => {
+		await openWith();
+		const points = section("key-points");
+		vi.mocked(curateThemeItem).mockResolvedValueOnce(
+			curation(ThemeCurationKind.DISMISS_KEY_POINT, {
+				targetText: "Incremental linking cuts rebuild latency.",
+			}),
+		);
+
+		await points.getByRole("button", { name: "Dismiss" }).click();
+		const dismissed = points.getByRole("button", { name: "1 dismissed" });
+		await expect.element(dismissed).toHaveFocus();
+		await dismissed.click();
+		await points.getByRole("button", { name: "Restore" }).click();
+
+		await expect
+			.element(points.getByRole("button", { name: "Pin" }))
+			.toHaveFocus();
+	});
+
+	it("keeps the focus on a question as it is resolved and reopened", async () => {
+		await openWith();
+		const questions = section("open-questions");
+		vi.mocked(curateThemeItem).mockResolvedValueOnce(
+			curation(ThemeCurationKind.RESOLVE_QUESTION, {
+				targetText: "How do remote caches handle stale object files?",
+				userNote: "By content hash.",
+			}),
+		);
+
+		await questions.getByRole("button", { name: "Resolve" }).click();
+		await expect.element(resolveNote()).toHaveFocus();
+		await page.getByRole("button", { name: "Mark resolved" }).click();
+
+		const reopen = questions.getByRole("button", { name: "Reopen" });
+		await expect.element(reopen).toHaveFocus();
+		await expect.element(questions).toMatchTextContent("Resolved");
+		await expect.element(questions).toMatchTextContent("By content hash.");
+		await reopen.click();
+		await expect
+			.element(questions.getByRole("button", { name: "Resolve" }))
+			.toHaveFocus();
+	});
+
 	describe.each([
 		{
 			action: "Pin",
@@ -862,7 +1023,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			await failLate(async () => {});
 			await expect
 				.element(page.getByTestId("theme-curation-error"))
-				.toBeVisible();
+				.toMatchTextContent(/Could not .*\./);
 		});
 
 		it("does not blame the theme the reader moved to", async () => {
