@@ -221,16 +221,20 @@ async function retry() {
 		<StateBlock state="loading" label="Loading Knowledge Home" />
 	{/if}
 
-	{#if admin.error}
+	{#if admin.error || admin.actionError}
 		<Notice tone="bad" data-role="error-banner">
-			{admin.stale ? "Could not load admin data." : "Could not complete that action."}
-			{#if admin.stale && checkedAt}Showing what was loaded at {checkedAt}.{/if}
+			{admin.error ? "Could not load admin data." : `Could not ${admin.actionError?.what}.`}
+			{#if admin.error && checkedAt}Showing what was loaded at {checkedAt}.{/if}
 			<details class="details">
 				<summary>Details</summary>
-				{admin.error.message}
+				{admin.error?.message ?? admin.actionError?.reason}
 			</details>
 			{#snippet action()}
-				<Button variant="quiet" onclick={retry}>Retry</Button>
+				{#if admin.error}
+					<Button variant="quiet" onclick={retry}>Retry</Button>
+				{:else}
+					<Button variant="quiet" onclick={() => admin.dismissActionError()}>Dismiss</Button>
+				{/if}
 			{/snippet}
 		</Notice>
 	{:else if seeded && unread.length}

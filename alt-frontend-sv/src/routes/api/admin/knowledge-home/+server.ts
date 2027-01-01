@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { RequestHandler } from "@sveltejs/kit";
 import { verifyCsrfToken } from "#lib/api.js";
 import {
@@ -264,6 +265,14 @@ export const POST: RequestHandler = async ({ locals, request, cookies }) => {
 			"[api/admin/knowledge-home] Failed to run admin action:",
 			error,
 		);
+		// A precondition refusal is the server saying why; anything naming an address stays here.
+		if (
+			error instanceof ConnectError &&
+			error.code === Code.FailedPrecondition &&
+			!error.rawMessage.includes("://")
+		) {
+			return Response.json({ error: error.rawMessage }, { status: 409 });
+		}
 		return Response.json(
 			{ error: "Failed to run admin action." },
 			{ status: 502 },
