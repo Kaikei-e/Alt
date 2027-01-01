@@ -224,20 +224,11 @@ a.external-link::after {
 	--shadow-sm: none;
 	--shadow-md: none;
 	--accent-primary: var(--alt-primary);
-	--alt-glass: var(--surface-bg);
-	--alt-glass-border: var(--surface-border);
 	--alt-text-secondary: var(--alt-slate);
-	--badge-gray-bg: transparent;
-	--badge-gray-border: currentColor;
-	--badge-gray-text: var(--alt-slate);
 	--border-color: var(--surface-border);
 	--destructive: var(--alt-error);
 	--muted: var(--surface-2);
 	--nav-bg: var(--surface-bg);
-}
-
-.animate-shimmer-warm {
-	background: var(--surface-2);
 }
 
 @theme {

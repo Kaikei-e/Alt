@@ -5,17 +5,26 @@ import type { HTMLAttributes } from "svelte/elements";
 type Props = HTMLAttributes<HTMLElement> & {
 	title: string;
 	action?: Snippet;
+	/** Takes the focus when what was focused inside is gone. */
+	heading?: HTMLElement | null;
 	children: Snippet;
 };
 
-const { title, action, children, class: className, ...rest }: Props = $props();
+let {
+	title,
+	action,
+	heading = $bindable(null),
+	children,
+	class: className,
+	...rest
+}: Props = $props();
 
 const id = $props.id();
 </script>
 
 <section class={["a-section", className]} aria-labelledby={id} {...rest}>
 	<div class="a-section__head">
-		<h2 class="t-section" {id}>{title}</h2>
+		<h2 bind:this={heading} class="t-section" {id} tabindex="-1">{title}</h2>
 		{@render action?.()}
 	</div>
 	{@render children()}

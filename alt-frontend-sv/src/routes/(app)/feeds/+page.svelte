@@ -360,9 +360,9 @@ const WIRE_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 				<div class={WIRE_LIST_CLASS} aria-hidden="true">
 					{#each Array(5) as _, i}
 						<div class="skeleton-entry" style="animation-delay: {i * 80}ms;">
-							<div class="skeleton-line skeleton-line--title animate-shimmer-warm"></div>
-							<div class="skeleton-line skeleton-line--full animate-shimmer-warm"></div>
-							<div class="skeleton-line skeleton-line--short animate-shimmer-warm"></div>
+							<div class="skeleton-line skeleton-line--title"></div>
+							<div class="skeleton-line skeleton-line--full"></div>
+							<div class="skeleton-line skeleton-line--short"></div>
 						</div>
 					{/each}
 				</div>
@@ -402,10 +402,8 @@ const WIRE_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 	}
 
 	.wire-body {
-		/* The phone list held its dispatches to a readable measure and centred
-		   them; the desk grid runs the full column width. */
+		/* The phone list held its dispatches to a readable measure; the desk grid runs the full column width. */
 		max-width: 42rem;
-		margin: 0 auto;
 		padding: 0 1.25rem 1.25rem;
 		width: 100%;
 	}
@@ -463,6 +461,7 @@ const WIRE_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 
 	.skeleton-line {
 		height: 0.75rem;
+		background: var(--surface-2);
 	}
 
 	.skeleton-line--title {

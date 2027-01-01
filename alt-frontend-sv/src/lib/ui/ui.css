@@ -811,9 +811,11 @@ textarea.a-input {
 }
 .a-toast button,
 .a-toast a {
+	min-width: var(--target-min);
 	min-height: var(--target-min);
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	font-weight: 700;
 	text-decoration: underline;
 	text-underline-offset: 4px;
