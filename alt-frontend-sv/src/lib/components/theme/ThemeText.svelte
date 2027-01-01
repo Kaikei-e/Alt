@@ -4,7 +4,7 @@ import {
 	resolveSourceMarkers,
 	sourceTitleOf,
 } from "#lib/reading/themes-format.js";
-import { langOf } from "#lib/ui/format.js";
+import { CITE_GAP, langOf } from "#lib/ui/format.js";
 
 interface Props {
 	/** One sentence of the page, which a model wrote, so it is set in sans. */
@@ -17,18 +17,24 @@ interface Props {
 const { text, sourceArticleIds, sources, onopen }: Props = $props();
 
 const markers = $derived(resolveSourceMarkers(sourceArticleIds, sources));
+// A button may always move to the next line, so the last word is kept together with the numbers.
+const end = $derived(text.search(/[!-~]{1,24}$|.{1,2}$/su));
 </script>
 
-<p class="t-body" lang={langOf(text)}>{text}{#if markers.length > 0}<span data-testid="theme-marker-row">{" "}{#each markers as marker (marker.number)}<button
+<p class="t-body" lang={langOf(text)}>{#if markers.length > 0}{text.slice(0, end)}<span class="end" data-testid="theme-marker-row">{text.slice(end)}{#each markers as marker (marker.number)}{CITE_GAP}<button
 					type="button"
 					class="a-cite"
 					aria-label="Open source {marker.number}: {sourceTitleOf(marker.source.title, marker.source.url)}"
 					onclick={() => onopen(marker.sourceIndex)}
-				>{marker.number}</button>{/each}</span>{/if}</p>
+				>{marker.number}</button>{/each}</span>{:else}{text}{/if}</p>
 
 <style>
 	p {
 		overflow-wrap: anywhere;
+	}
+
+	.end {
+		white-space: nowrap;
 	}
 
 	/* Tall enough for a finger without opening the lines up; the neighbour limits the width. */

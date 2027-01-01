@@ -228,9 +228,10 @@ RED-per-service, USE-per-resource, and the 1h/6h SLO burn rates.
 - Picker-driven `window` and `step` are bound to the same `RangeWindow`/`Step`
   enums; the picker disables any step that would exceed the 720-point server
   guard for the chosen window.
-- Burn-rate tiers follow the SRE Workbook 99.9% baseline: page-tier 1 at
-  14.4× (1h), page-tier 2 at 6× (6h), ticket at 1×. The SLOBurnPanel encodes
-  the tier with text + glyph; dashed reference lines mark the thresholds.
+- Burn-rate tiers follow the SRE Workbook 99.9% baseline: page when both 1h
+  and 5m are above 14.4×, ticket when both 6h and 30m are above 6×. The
+  SLOBurnPanel encodes the tier with text + glyph; reference lines mark the
+  thresholds.
 - `MonitorErrorBanner` surfaces the `service_quality` 3-state (ADR-000485)
   whenever any allowlisted key returns `degraded=true`, or the stream is in
   `connecting`/`degraded`. Color is never the sole channel — banner uses

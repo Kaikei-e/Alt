@@ -239,6 +239,9 @@
 	display: inline-grid;
 	justify-items: center;
 }
+.a-btn--quiet .a-btn__labels {
+	justify-items: start;
+}
 .a-btn__labels > * {
 	grid-area: 1 / 1;
 	display: inline-flex;
@@ -634,6 +637,9 @@ li:last-child > .a-take {
 /* Field, Switch */
 .a-field > * + * {
 	margin-top: var(--space-2);
+}
+.a-field > .sr-only + * {
+	margin-top: 0;
 }
 .a-field > label {
 	display: block;

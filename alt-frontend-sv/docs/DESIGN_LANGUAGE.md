@@ -29,14 +29,14 @@ Altは、記事を読み、考えを残し、次の1本へ進むための道具�
 | `StateBlock`、`Notice`、`Toast`、`Confirm` | 読み込み中・空・失敗、一部の失敗、取り消せる操作の返事、取り消せない操作の確認 |
 | `Status`、`Figure` | 状態（形・色・言葉）、数と線 |
 
-- `Toast` は6秒で消え、1度に1つだけ出す。失敗には `Notice` を使う。
+- `Toast` は6秒で消え、1度に1つだけ出す。失敗には `Notice` を使う。記事を重ねて開いている間の失敗だけは、下の `Notice` が隠れるので `Toast` に出し、閉じるまで残す。
 - `Confirm` は押したボタンと入れ替わりに出る。やめたときにフォーカスを戻す先を `returnTo` で渡す。
 
 画面の型は [design/screens.md](design/screens.md)、文言と日付は [design/writing.md](design/writing.md) に書く。
 
 ## 検査
 
-[`src/lib/ui/design-rules.test.ts`](../src/lib/ui/design-rules.test.ts) が、`.svelte` の中の直に書いた色、12px未満の文字、型に無い大きさ、斜体、角丸、左の太い帯、大文字の変換、影、48rem と 64rem 以外の切り替え、代わりの輪が無い `outline: none`、宣言の無いトークンを落とす。`src/lib/ui/design-rules.pending/` の一覧は減らすことだけができる。
+[`src/lib/ui/design-rules.test.ts`](../src/lib/ui/design-rules.test.ts) が、`.svelte` の中の直に書いた色、12px未満の文字、型に無い大きさ、斜体、角丸、左の太い帯、大文字の変換、影、48rem と 64rem 以外の切り替え、代わりの輪が無い `outline: none`、宣言の無いトークンを落とす。`src/lib/ui/design-rules.pending/unused.txt` は、どの画面からも使われていないので検査から外したファイルの一覧で、減らすことだけができる。`src/app.css` の末尾の古い名前は主にこのファイルのために残してあり、新しい画面では使わない。
 
 ## 色
 

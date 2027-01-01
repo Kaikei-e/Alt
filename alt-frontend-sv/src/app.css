@@ -189,14 +189,9 @@ a.external-link::after {
 	content: " ↗";
 }
 
-/* Old names for the values above, for the screens in lib/ui/design-rules.pending. */
+/* Old names for the values above. Only the files that no screen renders (lib/ui/design-rules.pending), what belongs to them, and the scene of Tag Verse still use them. */
 :root {
 	--alt-ash: var(--alt-slate);
-	--alt-secondary: var(--alt-slate);
-	--alt-tertiary: var(--alt-slate);
-	--alt-terracotta: var(--alt-error);
-	--alt-sand: var(--alt-warning);
-	--alt-sage: var(--alt-success);
 	--text-primary: var(--alt-charcoal);
 	--text-secondary: var(--alt-slate);
 	--text-muted: var(--alt-slate);
@@ -209,7 +204,6 @@ a.external-link::after {
 	--chip-bg: var(--surface-2);
 	--chip-border: var(--surface-border);
 	--chip-text: var(--alt-charcoal);
-	--skeleton-base: var(--surface-2);
 	--accent-emphasis-text: var(--alt-error);
 	--accent-emphasis-bg: transparent;
 	--accent-emphasis-border: currentColor;
@@ -222,21 +216,11 @@ a.external-link::after {
 	--divider-rule: var(--surface-border);
 	--app-bg: var(--surface-bg);
 	--shadow-sm: none;
-	--shadow-md: none;
 	--accent-primary: var(--alt-primary);
-	--alt-text-secondary: var(--alt-slate);
-	--border-color: var(--surface-border);
-	--destructive: var(--alt-error);
 	--muted: var(--surface-2);
 	--nav-bg: var(--surface-bg);
 }
 
 @theme {
-	--color-text-primary: var(--alt-charcoal);
-	--color-text-secondary: var(--alt-slate);
-	--color-text-muted: var(--alt-slate);
 	--text-sm: 0.9375rem;
-	--text-2xl: 1.375rem;
-	--text-3xl: 1.625rem;
-	--text-4xl: 2.125rem;
 }

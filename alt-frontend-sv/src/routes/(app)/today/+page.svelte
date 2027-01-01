@@ -413,7 +413,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				testId="today-empty"
 			>
 				{#snippet actions()}
-					<div class="a-btnrow">
+					<div class={["a-btnrow", isDesktop() && "a-btnrow--wide"]}>
 						<Button href="/feeds/swipe/visual-preview">Open Swipe</Button>
 						<Button variant="secondary" href="/feeds/visual-preview">Gallery</Button>
 					</div>

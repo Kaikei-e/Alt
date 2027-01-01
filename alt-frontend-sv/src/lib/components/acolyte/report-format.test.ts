@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CITE_GAP } from "#lib/ui/format.js";
 import {
 	changeLines,
 	humanize,
@@ -100,7 +101,7 @@ describe("linkMarkers", () => {
 
 	it("turns known markers into numbers that point at their source", () => {
 		expect(linkMarkers("<p>A [S1, S3].</p>", ids)).toBe(
-			'<p>A <a class="a-cite" href="#source-1" aria-label="Source 1">1</a><a class="a-cite" href="#source-3" aria-label="Source 3">3</a>.</p>',
+			`<p>A${CITE_GAP}<a class="a-cite" href="#source-1" aria-label="Source 1">1</a>${CITE_GAP}<a class="a-cite" href="#source-3" aria-label="Source 3">3</a>.</p>`,
 		);
 	});
 

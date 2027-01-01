@@ -155,13 +155,13 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 		font-weight: 700;
 	}
 
-	/* Tall enough for a finger without opening the lines up. */
+	/* Large enough for a finger without opening the words or the lines up. Inline, or it could start a line. */
 	.prose :global(a.a-cite) {
-		display: inline-block;
-		min-width: calc(var(--space-5) + var(--space-1));
-		margin-block: calc(-1 * var(--space-4));
-		padding-block: var(--space-4);
-		text-align: center;
+		margin-inline: calc(-1 * var(--space-1));
+		padding: var(--space-4) var(--space-2);
+	}
+	.prose :global(a.a-cite + a.a-cite) {
+		margin-left: 0;
 	}
 
 	li > div {

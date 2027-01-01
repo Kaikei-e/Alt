@@ -177,7 +177,7 @@ test.describe("README Screenshot Captures", () => {
 				page.getByRole("heading", { level: 1, name: "Today" }),
 			).toBeVisible();
 			await expect(page.getByTestId("today-queue-count")).toContainText(
-				"5 / 7",
+				"5 of 7 articles",
 			);
 			await expect(page.getByTestId("today-recall-row")).toHaveCount(
 				TODAY_REVISIT_ITEMS.length,
@@ -207,7 +207,7 @@ test.describe("README Screenshot Captures", () => {
 				page.getByRole("navigation", { name: "Main navigation" }),
 			).toBeVisible();
 			await expect(page.getByTestId("today-queue-count")).toContainText(
-				"5 / 7",
+				"5 of 7 articles",
 			);
 
 			await captureSurface(page, {
@@ -378,14 +378,12 @@ test.describe("README Screenshot Captures", () => {
 
 			await page.goto("/recap/morning-letter");
 
-			await expect(page.locator(".morning-letter-page.revealed")).toBeVisible();
-			await expect(
-				page.getByPlaceholder("Ask about this edition..."),
-			).toBeVisible();
+			const letter = page.getByRole("article").first();
+			await expect(letter).toBeVisible();
 
 			await captureSurface(page, {
 				filename: "morning-letter-desktop.png",
-				contentLocator: page.locator(".letter-document"),
+				contentLocator: letter,
 				expectedTitles: MORNING_LETTER_EXPECTED_TEXTS,
 			});
 		});

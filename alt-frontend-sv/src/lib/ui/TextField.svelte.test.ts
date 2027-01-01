@@ -27,6 +27,13 @@ describe("TextField", () => {
 			.toBeVisible();
 		const label = page.getByText("Words to search for").element();
 		expect(label.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+		// Beside a button it has to start where the button does.
+		const input = page.getByRole("textbox").element();
+		const field = input.parentElement as HTMLElement;
+		field.style.display = "flow-root";
+		expect(input.getBoundingClientRect().top).toBe(
+			field.getBoundingClientRect().top,
+		);
 	});
 
 	it("explains above the field, and says what fixes it below", async () => {

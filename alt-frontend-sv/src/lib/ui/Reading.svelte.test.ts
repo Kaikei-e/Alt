@@ -167,6 +167,27 @@ describe("SourceList and Cite", () => {
 		expect(style.textDecorationLine).toBe("none");
 	});
 
+	it("does not leave a number at the start of the next line", async () => {
+		const { container } = await render(Cite, { props: { n: 2 } });
+		const box = container as HTMLElement;
+		const words = document.createElement("span");
+		words.textContent = "公開された。";
+		box.prepend(words);
+		box.style.font = "16px/1.65 sans-serif";
+		box.style.width = `${words.getBoundingClientRect().width + 4}px`;
+		const cite = box.querySelector("a") as HTMLElement;
+		const last = document.createRange();
+		last.setStart(words.firstChild as Text, 5);
+		last.setEnd(words.firstChild as Text, 6);
+		const middle = (r: DOMRect) => r.top + r.height / 2;
+		expect(
+			Math.abs(
+				middle(cite.getBoundingClientRect()) -
+					middle(last.getBoundingClientRect()),
+			),
+		).toBeLessThan(8);
+	});
+
 	it("opens from anywhere on a source's row", async () => {
 		const onopen = vi.fn();
 		const { container } = await render(SourceList, {

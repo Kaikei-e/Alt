@@ -1,4 +1,4 @@
-import { formatDate } from "#lib/ui/format.js";
+import { CITE_GAP, formatDate } from "#lib/ui/format.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import { type CitationKindName, citationHref } from "./citation-href";
 
@@ -63,8 +63,8 @@ export function groupSources(citations: readonly Citation[]): {
 }
 
 const VERBATIM = /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]*>)/;
-const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
-const REPEATED = /(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g;
+const MARKER = / *\[(\d+(?:\s*,\s*\d+)*)\]/g;
+const REPEATED = /(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:[\s\u2060]*\1)+/g;
 
 // Runs on sanitised HTML and adds nothing but numbers and `prefix`, which the caller makes up.
 export function linkCitations(
@@ -73,7 +73,7 @@ export function linkCitations(
 	prefix: string,
 ): string {
 	const anchor = (n: number) =>
-		`<a class="a-cite" href="#${prefix}-${n}" data-cite="${n}" aria-label="Source ${n}">${n}</a>`;
+		`${CITE_GAP}<a class="a-cite" href="#${prefix}-${n}" data-cite="${n}" aria-label="Source ${n}">${n}</a>`;
 	return html
 		.split(VERBATIM)
 		.map((part, index) =>
@@ -84,7 +84,7 @@ export function linkCitations(
 							.split(",")
 							.flatMap((n) => numberOf[Number(n) - 1] ?? []);
 						return found.length > 0
-							? [...new Set(found)].map(anchor).join(" ")
+							? [...new Set(found)].map(anchor).join("")
 							: marker;
 					}),
 		)

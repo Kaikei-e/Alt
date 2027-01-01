@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CITE_GAP } from "#lib/ui/format.js";
 import { type Citation, groupSources, linkCitations } from "./sources";
 
 const article = (refId: string, title: string): Citation => ({
@@ -78,6 +79,13 @@ describe("linkCitations", () => {
 		expect(html).toContain('href="#t0-2"');
 		expect(html).toContain('aria-label="Source 2"');
 		expect(html).not.toContain("[1]");
+	});
+
+	it("keeps a number on the line of the words before it", () => {
+		const html = linkCitations("<p>A [1][2].</p>", [1, 2], "t");
+		expect(html.replace(/<a [^>]*>/g, "<a>")).toBe(
+			`<p>A${CITE_GAP}<a>1</a>${CITE_GAP}<a>2</a>.</p>`,
+		);
 	});
 
 	it("names one source once where its chunks are cited side by side", () => {

@@ -32,6 +32,9 @@ function toDate(when: When): Date | undefined {
 	return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+/** Stands before the number of a source: a gap that keeps it on the line of the words it belongs to. */
+export const CITE_GAP = "\u00a0\u2060";
+
 /** `Jan 5`, or `Dec 20, 2025` in another year. */
 export function formatDate(when: When, now = new Date()): string {
 	const date = toDate(when);

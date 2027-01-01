@@ -114,7 +114,7 @@ The app uses SvelteKit file-system routing at the root base path. The `(app)` ro
 | `/menu` | Mobile menu / navigation hub | `(app)` |
 | `/admin/knowledge-home` | Knowledge Home admin dashboard (SLO, Reproject, Backfill, Projection Health) | `(app)` |
 | `/admin/monitor` | System monitor (Prometheus-backed, via `AdminMonitorService`) | `(app)` |
-| `/eval-dashboard` | Evaluation metrics dashboard (classification, clustering, summarization) | root |
+| `/eval-dashboard` | `Recap Evaluation`: evaluation metrics dashboard (classification, clustering, summarization) | root |
 | `/[...path]` | Catch-all: throws HTTP 404 (`error(404, "Not Found")`) for unknown paths | root |
 
 > **Legacy `/sv/*` redirects**: `/sv`, `/sv/home` (→ `/feeds`) and `/sv/error`, `/sv/register`, `/sv/auth/login` (→ the equivalent root path) are pure server-side redirect stubs (`+page.server.ts`, no UI) kept for old bookmarks and Kratos return URLs from when the app was served under `/sv`. There is no `/sv/desktop/*` or `/sv/mobile/*` — those legacy device-specific route trees have been removed; only the responsive `(app)` layout remains.

@@ -3,7 +3,7 @@ import type {
 	AcolyteCitation,
 } from "#lib/connect/acolyte.js";
 import { sourceHostOf } from "#lib/reading/themes-format.js";
-import { formatDate } from "#lib/ui/format.js";
+import { CITE_GAP, formatDate } from "#lib/ui/format.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import { citationArticleHref } from "./acolyteCitations.js";
 
@@ -86,16 +86,19 @@ export function linkMarkers(
 	html: string,
 	numbers: ReadonlyMap<string, number>,
 ): string {
-	return html.replace(/\[(S\d+(?:\s*,\s*S\d+)*)\]/g, (marker, list: string) => {
-		const found = list.split(",").map((id) => numbers.get(id.trim()));
-		if (found.some((n) => n === undefined)) return marker;
-		return found
-			.map(
-				(n) =>
-					`<a class="a-cite" href="#source-${n}" aria-label="Source ${n}">${n}</a>`,
-			)
-			.join("");
-	});
+	return html.replace(
+		/ *\[(S\d+(?:\s*,\s*S\d+)*)\]/g,
+		(marker, list: string) => {
+			const found = list.split(",").map((id) => numbers.get(id.trim()));
+			if (found.some((n) => n === undefined)) return marker;
+			return found
+				.map(
+					(n) =>
+						`${CITE_GAP}<a class="a-cite" href="#source-${n}" aria-label="Source ${n}">${n}</a>`,
+				)
+				.join("");
+		},
+	);
 }
 
 export function reasonLabel(reason: string): string {

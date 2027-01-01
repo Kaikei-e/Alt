@@ -8,6 +8,19 @@ import { html } from "./test-snippet";
 const children = html("<span>Save takeaway</span>");
 
 describe("Button", () => {
+	it("starts a quiet label where the line starts", async () => {
+		await render(Button, {
+			props: {
+				variant: "quiet",
+				children: html("<b>Go</b>"),
+				busyLabel: "Going there now…",
+			},
+		});
+		const box = page.getByRole("button").element().getBoundingClientRect();
+		const word = page.getByText("Go", { exact: true }).element();
+		expect(word.getBoundingClientRect().left - box.left).toBeLessThan(3);
+	});
+
 	it("centers a short label over a longer busy one", async () => {
 		await render(Button, {
 			props: { children: html("<b>Go</b>"), busyLabel: "Going there now…" },
