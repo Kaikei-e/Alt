@@ -267,6 +267,7 @@ specs = [
   "tests/e2e/desktop/feeds/tag-trail.spec.ts",
   "tests/e2e/desktop/feeds/tag-verse.spec.ts",
   "tests/e2e/mobile/feeds/tag-trail.spec.ts",
+  "tests/e2e/mobile/feeds/tag-verse.spec.ts",
 ]
 
 [[rules]]
