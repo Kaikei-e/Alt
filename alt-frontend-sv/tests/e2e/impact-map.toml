@@ -102,6 +102,17 @@ specs = [
 ]
 
 [[rules]]
+name = "shared-look"
+paths = [
+  "src/app.css",
+  "src/lib/ui",
+  "src/lib/components/layout/ResponsiveLayout.svelte",
+]
+specs = [
+  "tests/e2e/mobile/tablet-gutters.spec.ts",
+]
+
+[[rules]]
 name = "articles-detail-and-reader"
 routes = [
   "src/routes/(app)/articles/[id]",
