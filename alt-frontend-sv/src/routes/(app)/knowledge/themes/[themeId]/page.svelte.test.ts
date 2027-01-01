@@ -942,9 +942,19 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 	it("sends the earlier removal at the next one, and ignores a second tap", async () => {
 		await openWith(noteA(), noteB());
-		await removeFirstNote();
+		// Pressed in the page itself: a slow runner would put more than the hold between two locator clicks.
+		const press = () =>
+			(
+				section("seed-notes")
+					.getByRole("button", { name: "Remove" })
+					.first()
+					.element() as HTMLElement
+			).click();
+		press();
+		await settle(20);
 		// The next row has just moved up under the finger.
-		await removeFirstNote();
+		press();
+		await settle(20);
 		expect(removeThemeCuration).not.toHaveBeenCalled();
 		await expect
 			.element(page.getByText("Measure on cold runners."))

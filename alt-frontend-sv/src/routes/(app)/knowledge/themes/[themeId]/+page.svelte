@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Code, ConnectError } from "@connectrpc/connect";
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
 import ThemeSources from "#lib/components/theme/ThemeSources.svelte";
 import ThemeText from "#lib/components/theme/ThemeText.svelte";
 import ThemeTimeline from "#lib/components/theme/ThemeTimeline.svelte";
@@ -19,6 +19,7 @@ import {
 	type ThemePageData,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import {
 	buildThemeAugurHref,
@@ -66,6 +67,17 @@ const HEADINGS = {
 	"key-points": "key-points",
 };
 const toast = useToastStore();
+// A removed row takes the rows below it up, under a second tap.
+const moved = createPressHold();
+// A removal is only sent once Undo is gone, so the item keeps its id, date and place.
+let pendingRemoval: {
+	item: ThemeCurationItem;
+	where: Place;
+	toastId: string;
+} | null = null;
+let hiddenIds = $state<string[]>([]);
+let curationsState = $state<"loading" | "ready" | "failed">("loading");
+let isRetrying = $state(false);
 
 const themeId = $derived(page.params.themeId ?? "");
 const requestedVersion = $derived(
@@ -82,11 +94,7 @@ let curations = $state<ThemeCurationItem[]>([]);
 let sourceAnnotations = $state<ArticleAnnotationItem[]>([]);
 let loadState = $state<LoadState>("loading");
 // It is shown in the section it happened in, which can be far from the top.
-let curationError = $state<{
-	where: Place;
-	message: string;
-	retry?: () => void;
-} | null>(null);
+let curationError = $state<{ where: Place; message: string } | null>(null);
 let rootEl = $state<HTMLElement | null>(null);
 let readerItemsFailed = $state(false);
 let showDismissed = $state(false);
@@ -140,9 +148,13 @@ function setPending(key: string, value: boolean) {
 let requestSeq = 0;
 let lastRecordedKey: string | null = null;
 
+const shown = $derived(
+	curations.filter((c) => !hiddenIds.includes(c.curationId)),
+);
+
 const curationView = $derived(
 	theme
-		? deriveThemeCurationView(theme.keyPoints, theme.openQuestions, curations)
+		? deriveThemeCurationView(theme.keyPoints, theme.openQuestions, shown)
 		: null,
 );
 
@@ -161,6 +173,7 @@ async function loadThemePage(id: string, version: number | undefined) {
 	loadState = "loading";
 	theme = null;
 	curations = [];
+	curationsState = "loading";
 	sourceAnnotations = [];
 	curationError = null;
 	readerItemsFailed = false;
@@ -198,7 +211,6 @@ async function loadThemePage(id: string, version: number | undefined) {
 
 async function loadReaderItems(data: ThemePageData) {
 	const seq = requestSeq;
-	readerItemsFailed = false;
 	const transport = getReadingTransport();
 	const sourceIds = data.sources.map((s) => s.articleId).filter(Boolean);
 	const [loadedCurations, loadedAnnotations] = await Promise.allSettled([
@@ -210,6 +222,9 @@ async function loadReaderItems(data: ThemePageData) {
 	if (seq !== requestSeq) return;
 	if (loadedCurations.status === "fulfilled") {
 		curations = loadedCurations.value;
+		curationsState = "ready";
+	} else if (curationsState === "loading") {
+		curationsState = "failed";
 	}
 	if (loadedAnnotations.status === "fulfilled") {
 		sourceAnnotations = loadedAnnotations.value;
@@ -219,13 +234,8 @@ async function loadReaderItems(data: ThemePageData) {
 		loadedAnnotations.status === "rejected";
 }
 
-function failCuration(
-	target: string,
-	where: Place,
-	message: string,
-	retry?: () => void,
-) {
-	if (target === themeId) curationError = { where, message, retry };
+function failCuration(target: string, where: Place, message: string) {
+	if (target === themeId) curationError = { where, message };
 }
 
 // What held the focus may be gone or replaced; only then is it moved.
@@ -239,6 +249,13 @@ async function focusOn(name: string) {
 		) ?? rootEl?.querySelector<HTMLElement>("h1");
 	target?.focus();
 }
+
+// Leaving the screen, the theme or the version takes Undo away, so what waits is sent.
+$effect(() => {
+	void themeId;
+	void requestedVersion;
+	return () => untrack(() => void commitRemoval(true));
+});
 
 $effect(() => {
 	if (!themeId) {
@@ -368,49 +385,66 @@ async function handleRemoveCurations(
 	}
 }
 
-// Removing asks nothing, so the toast can put the same words back.
-async function handleRemoveOwn(item: ThemeCurationItem | undefined) {
+function handleRemoveOwn(item: ThemeCurationItem | undefined) {
 	const removed = item && REMOVED[item.kind];
-	if (!item || !removed || isPending(`cur:${item.curationId}`)) return;
+	if (!item || !removed || moved.held()) return;
 	const [where, message] = removed;
-	const target = themeId;
-	setPending(`cur:${item.curationId}`, true);
+	void commitRemoval();
+	moved.start();
 	curationError = null;
+	hiddenIds = [...hiddenIds, item.curationId];
+	const toastId = toast.push(message, "info", {
+		action: { label: "Undo", run: undoRemoval },
+	});
+	pendingRemoval = { item, where, toastId };
+	void focusOn(`[data-testid="theme-section-${HEADINGS[where]}"] h2`);
+}
+
+function undoRemoval() {
+	const id = pendingRemoval?.item.curationId;
+	pendingRemoval = null;
+	hiddenIds = hiddenIds.filter((hidden) => hidden !== id);
+}
+
+async function commitRemoval(keepalive = false) {
+	const pending = pendingRemoval;
+	if (!pending) return;
+	pendingRemoval = null;
+	toast.remove(pending.toastId);
+	const { curationId, themeId: owner } = pending.item;
 	try {
-		await removeThemeCuration(getReadingTransport(), item.curationId);
-		curations = curations.filter((c) => c.curationId !== item.curationId);
-		toast.push(message, "info", {
-			action: { label: "Undo", run: () => void restore(item, where) },
-		});
-		await focusOn(`[data-testid="theme-section-${HEADINGS[where]}"] h2`);
+		await removeThemeCuration(getReadingTransport(keepalive), curationId);
+		curations = curations.filter((c) => c.curationId !== curationId);
 	} catch {
-		failCuration(target, where, "Could not remove that. It is still saved.");
-	} finally {
-		setPending(`cur:${item.curationId}`, false);
+		hiddenIds = hiddenIds.filter((hidden) => hidden !== curationId);
+		failCuration(
+			owner,
+			pending.where,
+			"Could not remove that. It is still saved.",
+		);
 	}
 }
 
-async function restore(item: ThemeCurationItem, where: Place) {
-	curationError = null;
-	try {
-		const saved = await curateThemeItem(getReadingTransport(), {
-			themeId: item.themeId,
-			kind: item.kind,
-			targetHash: item.targetHash,
-			targetText: item.targetText,
-			userNote: item.userNote,
-			augurConversationId: item.augurConversationId,
-			createdAt: item.createdAt ?? undefined,
-		});
-		if (item.themeId === themeId) curations = [saved, ...curations];
-	} catch {
-		failCuration(
-			item.themeId,
-			where,
-			"Could not restore what you removed.",
-			() => void restore(item, where),
-		);
-	}
+function dismissToast(id: string) {
+	toast.remove(id);
+	if (id === pendingRemoval?.toastId) void commitRemoval();
+}
+
+function sendWhenHidden() {
+	if (document.visibilityState === "hidden") void commitRemoval(true);
+}
+
+async function retryReaderItems() {
+	if (!theme || isRetrying) return;
+	isRetrying = true;
+	await loadReaderItems(theme);
+	isRetrying = false;
+	if (!readerItemsFailed) await focusOn("title");
+}
+
+async function retryTheme() {
+	await loadThemePage(themeId, requestedVersion);
+	if (loadState === "ready") await focusOn("title");
 }
 
 function promotedThreadHref(conversationId: string): string {
@@ -483,6 +517,7 @@ async function handleResolveQuestion(text: string, hash: string) {
 		isSubmittingResolve = false;
 	}
 }
+
 async function toggleComposer() {
 	showAddComposer = !showAddComposer;
 	curationError = null;
@@ -514,21 +549,18 @@ function cancelResolve(hash: string) {
 }
 </script>
 
+<svelte:window onpagehide={() => void commitRemoval(true)} />
+<svelte:document onvisibilitychange={sendWhenHidden} />
+
 <svelte:head>
 	<title>{theme ? `${theme.title} - Alt` : "Theme - Alt"}</title>
 </svelte:head>
 
 {#snippet failure(where: Place)}
 	{#if curationError?.where === where}
-		{@const retry = curationError.retry}
 		<div class="notice">
 			<Notice tone="bad" data-testid="theme-curation-error">
 				{curationError.message}
-				{#snippet action()}
-					{#if retry}
-						<Button variant="quiet" onclick={retry}>Retry</Button>
-					{/if}
-				{/snippet}
 			</Notice>
 		</div>
 	{/if}
@@ -567,7 +599,7 @@ function cancelResolve(hash: string) {
 			title="Could not load this theme."
 			text="What you saved here is kept."
 			testId="theme-error"
-			onretry={() => void loadThemePage(themeId, requestedVersion)}
+			onretry={() => void retryTheme()}
 		/>
 	{:else if theme && curationView}
 		<div class="columns">
@@ -603,7 +635,8 @@ function cancelResolve(hash: string) {
 							{#snippet action()}
 								<Button
 									variant="quiet"
-									onclick={() => theme && void loadReaderItems(theme)}
+									busy={isRetrying}
+									onclick={() => void retryReaderItems()}
 								>
 									Retry
 								</Button>
@@ -646,6 +679,28 @@ function cancelResolve(hash: string) {
 							{/if}
 						{/snippet}
 						{@render failure("key-points")}
+						{#if showDismissed && dismissed.length > 0}
+							<ul data-testid="theme-dismissed-list">
+								{#each dismissed as row (row.dismissCuration.curationId)}
+									<li class="row">
+										<p class="t-body slate" lang={langOf(row.item.text)}>{row.item.text}</p>
+										<Button
+											variant="quiet"
+											busy={isPending(`kp:${row.hash}`)}
+											onclick={() =>
+												void handleRemoveCurations(
+													row.dismissCurations.map((c) => c.curationId),
+													`kp:${row.hash}`,
+													"key-points",
+													`pin:${row.hash}`,
+												)}
+										>
+											Restore
+										</Button>
+									</li>
+								{/each}
+							</ul>
+						{/if}
 						<ul>
 							{#each curationView.visibleKeyPoints as row (row.hash + row.item.text)}
 								<li class="row" data-testid="theme-keypoint-row">
@@ -684,29 +739,6 @@ function cancelResolve(hash: string) {
 								</li>
 							{/each}
 						</ul>
-
-						{#if showDismissed && dismissed.length > 0}
-							<ul data-testid="theme-dismissed-list">
-								{#each dismissed as row (row.dismissCuration.curationId)}
-									<li class="row">
-										<p class="t-body slate" lang={langOf(row.item.text)}>{row.item.text}</p>
-										<Button
-											variant="quiet"
-											busy={isPending(`kp:${row.hash}`)}
-											onclick={() =>
-												void handleRemoveCurations(
-													row.dismissCurations.map((c) => c.curationId),
-													`kp:${row.hash}`,
-													"key-points",
-													`pin:${row.hash}`,
-												)}
-										>
-											Restore
-										</Button>
-									</li>
-								{/each}
-							</ul>
-						{/if}
 					</Section>
 				{/if}
 
@@ -732,7 +764,7 @@ function cancelResolve(hash: string) {
 							Add yours
 						</Button>
 					{/snippet}
-										{@render failure("questions")}
+					{@render failure("questions")}
 
 					{#if showAddComposer}
 						<form
@@ -775,7 +807,11 @@ function cancelResolve(hash: string) {
 						</form>
 					{/if}
 
-					{#if curationView.openQuestionRows.length === 0}
+					{#if curationsState === "loading" && curationView.openQuestionRows.length === 0}
+						<StateBlock state="loading" label="Loading your questions" />
+					{:else if curationsState === "failed"}
+						<p class="t-meta slate empty">Could not load your questions.</p>
+					{:else if curationView.openQuestionRows.length === 0}
 						<p class="t-meta slate empty">No open questions yet.</p>
 					{/if}
 					<ul>
@@ -821,16 +857,13 @@ function cancelResolve(hash: string) {
 										<button
 											type="button"
 											aria-disabled={isPending(`cur:${row.userCurationId}`)}
-											onclick={() => void handleRemoveOwn(own)}
+											onclick={() => handleRemoveOwn(own)}
 										>
 											Remove
 										</button>
 									{/if}
 								{/snippet}
 
-								{#if row.resolvedCuration}
-									<p class="t-meta slate">Resolved</p>
-								{/if}
 								{#if row.isUserAdded}
 									<TakeawayEntry
 										stance={AnnotationStance.QUESTION}
@@ -849,10 +882,17 @@ function cancelResolve(hash: string) {
 										/>
 									</div>
 								{/if}
-								{#if row.resolvedCuration?.userNote}
-									<p class="t-note resolution" lang={langOf(row.resolvedCuration.userNote)}>
-										{row.resolvedCuration.userNote}
-									</p>
+								{#if row.resolvedCuration}
+									<div class="resolution">
+										<p class="t-meta slate">
+											Resolved {formatDate(row.resolvedCuration.createdAt)}
+										</p>
+										{#if row.resolvedCuration.userNote}
+											<p class="t-ui answer" lang={langOf(row.resolvedCuration.userNote)}>
+												{row.resolvedCuration.userNote}
+											</p>
+										{/if}
+									</div>
 								{/if}
 								<div class="a-acts links">{@render actions()}</div>
 
@@ -920,7 +960,7 @@ function cancelResolve(hash: string) {
 
 				{#if curationView.promotedInsights.length > 0 || curationError?.where === "augur"}
 					<Section title="Saved from Augur" data-testid="theme-section-promoted-insights">
-												{@render failure("augur")}
+						{@render failure("augur")}
 						<ul>
 							{#each curationView.promotedInsights as insight (insight.curationId)}
 								<li class="row">
@@ -939,7 +979,7 @@ function cancelResolve(hash: string) {
 										<Button
 											variant="quiet"
 											busy={isPending(`cur:${insight.curationId}`)}
-											onclick={() => void handleRemoveOwn(insight)}
+											onclick={() => handleRemoveOwn(insight)}
 										>
 											Remove
 										</Button>
@@ -952,7 +992,7 @@ function cancelResolve(hash: string) {
 
 				{#if curationView.seedNotes.length > 0 || curationError?.where === "notes"}
 					<Section title="Your notes" data-testid="theme-section-seed-notes">
-												{@render failure("notes")}
+						{@render failure("notes")}
 						<ul>
 							{#each curationView.seedNotes as seed (seed.curationId)}
 								<li>
@@ -967,7 +1007,7 @@ function cancelResolve(hash: string) {
 											<button
 												type="button"
 												aria-disabled={isPending(`cur:${seed.curationId}`)}
-												onclick={() => void handleRemoveOwn(seed)}
+												onclick={() => handleRemoveOwn(seed)}
 											>
 												Remove
 											</button>
@@ -995,7 +1035,7 @@ function cancelResolve(hash: string) {
 	{/if}
 </div>
 
-<Toast items={toast.items} onDismiss={toast.remove} />
+<Toast items={toast.items} onDismiss={dismissToast} />
 
 <style>
 	.columns {
@@ -1043,7 +1083,17 @@ function cancelResolve(hash: string) {
 	}
 
 	.resolution {
-		margin-top: var(--space-1);
+		margin-top: var(--space-2);
+	}
+
+	.answer {
+		font-weight: 400;
+		overflow-wrap: anywhere;
+	}
+
+	/* A citation reaches below its line, which must not be over a button. */
+	.row:has(:global(.a-cite)) > .a-acts {
+		margin-top: var(--space-3);
 	}
 
 	.form {

@@ -37,15 +37,5 @@ const rows = $derived(
 			</Button>
 		{/if}
 	{/snippet}
-	<div class="sources">
-		<SourceList sources={rows} idPrefix="theme-source" {onopen} />
-	</div>
+	<SourceList sources={rows} idPrefix="theme-source" {onopen} />
 </Section>
-
-<style>
-	.sources :global(.a-src__open) {
-		display: inline-block;
-		margin-block: calc(-1 * var(--space-3));
-		padding-block: var(--space-3);
-	}
-</style>

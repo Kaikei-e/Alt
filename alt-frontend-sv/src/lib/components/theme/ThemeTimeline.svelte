@@ -25,7 +25,7 @@ const dayOf = (raw: string) =>
 	<ul>
 		{#each entries as entry, idx (idx)}
 			<li>
-				<span class="t-meta slate">{dayOf(entry.date)}</span>
+				<span class="t-meta slate date">{dayOf(entry.date)}</span>
 				<ThemeText
 					text={entry.text}
 					sourceArticleIds={entry.sourceArticleIds}
@@ -38,10 +38,21 @@ const dayOf = (raw: string) =>
 </Section>
 
 <style>
+	.date {
+		white-space: nowrap;
+	}
+
+	/* One column for every date, as wide as the longest. */
+	ul {
+		display: grid;
+		grid-template-columns: minmax(var(--space-16), max-content) minmax(0, 1fr);
+		column-gap: var(--space-3);
+	}
+
 	li {
 		display: grid;
-		grid-template-columns: var(--space-16) minmax(0, 1fr);
-		column-gap: var(--space-3);
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
 		padding: var(--space-3) 0;
 		border-bottom: var(--rule-row) solid var(--surface-border);
 	}

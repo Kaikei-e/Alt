@@ -166,11 +166,8 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 
 		const tapTargets = [
 			page.getByTestId("theme-back").getByRole("link", { name: "Themes" }),
-			page
-				.getByTestId("theme-section-sources")
-				.getByRole("listitem")
-				.first()
-				.getByRole("button"),
+			// The whole row opens the source.
+			page.getByTestId("theme-section-sources").getByRole("listitem").first(),
 			page.getByTestId("theme-section-versions").getByRole("link").first(),
 		];
 

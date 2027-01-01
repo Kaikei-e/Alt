@@ -299,21 +299,6 @@ export function deriveThemeCurationView(
 	}
 
 	const openQuestionRows: ThemeOpenQuestionRow[] = [];
-	for (const item of openQuestions) {
-		const hash = hashTargetSentence(item.text);
-		const matchingResolutions = resolutions.filter((c) =>
-			matchesTarget(c, hash, item.text),
-		);
-		openQuestionRows.push({
-			text: item.text,
-			sourceArticleIds: [...item.sourceArticleIds],
-			hash,
-			isUserAdded: false,
-			userCurationId: null,
-			resolvedCuration: matchingResolutions[0] ?? null,
-			resolvedCurations: matchingResolutions,
-		});
-	}
 	for (const q of userQuestions) {
 		const text = q.targetText.trim();
 		if (!text) continue;
@@ -331,7 +316,21 @@ export function deriveThemeCurationView(
 			resolvedCurations: matchingResolutions,
 		});
 	}
-
+	for (const item of openQuestions) {
+		const hash = hashTargetSentence(item.text);
+		const matchingResolutions = resolutions.filter((c) =>
+			matchesTarget(c, hash, item.text),
+		);
+		openQuestionRows.push({
+			text: item.text,
+			sourceArticleIds: [...item.sourceArticleIds],
+			hash,
+			isUserAdded: false,
+			userCurationId: null,
+			resolvedCuration: matchingResolutions[0] ?? null,
+			resolvedCurations: matchingResolutions,
+		});
+	}
 	return {
 		visibleKeyPoints: [...pinnedRows, ...unpinnedRows],
 		dismissedKeyPoints,
