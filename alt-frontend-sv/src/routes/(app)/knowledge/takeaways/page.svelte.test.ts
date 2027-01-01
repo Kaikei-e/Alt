@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type MockInstance,
+	vi,
+} from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { ReaderOverlayRouteState } from "#lib/reader/types.js";
@@ -83,7 +90,10 @@ function takeaway(
 }
 
 describe("/knowledge/takeaways page", () => {
+	let clockSpy: MockInstance<() => number> | undefined;
+
 	beforeEach(() => {
+		clockSpy?.mockRestore();
 		resetReaderOverlaySessions();
 		currentPageState = {};
 		vi.mocked(createClientTransport).mockReturnValue(
@@ -379,6 +389,12 @@ describe("/knowledge/takeaways page", () => {
 		page.getByRole("button", { name: `Hide "Article ${n}" from revisit` });
 	const note = () => page.getByRole("textbox", { name: "Resolution note" });
 
+	// The hold lasts 500ms of real time, which a loaded machine can spend between two clicks.
+	const stopClock = () => {
+		clockSpy = vi.spyOn(performance, "now").mockReturnValue(1e6);
+		return clockSpy;
+	};
+
 	async function renderRows(...items: TakeawayView[]) {
 		vi.mocked(listTakeaways).mockResolvedValue({ items, nextPageToken: "" });
 		await render(Page);
@@ -388,11 +404,12 @@ describe("/knowledge/takeaways page", () => {
 		await renderRows(question(1), takeaway(2));
 
 		await resolveRow(1).click();
+		const clock = stopClock();
 		await page.getByRole("button", { name: "Cancel" }).click();
 		await hideRow(2).click();
 
 		expect(hideTakeawayFromRevisit).not.toHaveBeenCalled();
-		await settle(600);
+		clock.mockReturnValue(1e6 + 600);
 		await hideRow(2).click();
 		expect(hideTakeawayFromRevisit).toHaveBeenCalledTimes(1);
 	});
@@ -401,11 +418,12 @@ describe("/knowledge/takeaways page", () => {
 		await renderRows(question(1), question(2));
 
 		await resolveRow(1).click();
+		const clock = stopClock();
 		await resolveRow(2).click();
 		await page.getByRole("button", { name: "Save" }).click();
 
 		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
-		await settle(600);
+		clock.mockReturnValue(1e6 + 600);
 		await page.getByRole("button", { name: "Save" }).click();
 		expect(resolveTakeawayQuestion).toHaveBeenCalledTimes(1);
 	});

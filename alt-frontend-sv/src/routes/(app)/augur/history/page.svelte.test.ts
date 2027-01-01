@@ -42,6 +42,7 @@ async function settle() {
 
 describe("Augur history page", () => {
 	beforeEach(() => {
+		vi.restoreAllMocks();
 		listAugurConversations.mockReset().mockResolvedValue({
 			conversations: IDS.map(conversation),
 			nextPageToken: "",
@@ -117,6 +118,8 @@ describe("Augur history page", () => {
 		await render(Page);
 
 		await rowDelete("Conversation first").click();
+		// The hold lasts 500ms of real time, which a loaded machine can spend between two clicks.
+		vi.spyOn(performance, "now").mockReturnValue(1e6);
 		await rowDelete("Conversation second").click();
 		await confirm().click();
 
