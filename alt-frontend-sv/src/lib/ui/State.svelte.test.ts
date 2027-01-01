@@ -72,6 +72,22 @@ describe("StateBlock", () => {
 		expect(style.animationFillMode).toBe("both");
 	});
 
+	it("keeps Retry and the focus while it tries again", async () => {
+		const onretry = vi.fn();
+		const view = await render(StateBlock, {
+			props: { state: "error", title: "Could not load your library.", onretry },
+		});
+		const retry = page.getByRole("button", { name: "Retry" });
+		await retry.click();
+		expect(onretry).toHaveBeenCalledOnce();
+		await view.rerender({ busy: true });
+		await expect
+			.element(page.getByRole("button", { name: "Trying again…" }))
+			.toHaveFocus();
+		(page.getByRole("button").element() as HTMLElement).click();
+		expect(onretry).toHaveBeenCalledOnce();
+	});
+
 	it("says what belongs here when there is nothing", async () => {
 		await render(StateBlock, {
 			props: {
