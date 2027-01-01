@@ -939,6 +939,79 @@ describe("/today page", () => {
 		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
 	});
 
+	it("does not hide the next row on the second tap of Cancel", async () => {
+		mockRevisit([
+			revisitFixture({
+				stance: AnnotationStance.QUESTION,
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+			revisitFixture({ annotationId: "next-row" }),
+		]);
+		await render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		await section.getByRole("button", { name: /^Resolve / }).click();
+		const hide = section
+			.getByRole("button", { name: /^Hide / })
+			.elements()[1] as HTMLElement;
+		(
+			section.getByRole("button", { name: "Cancel" }).element() as HTMLElement
+		).click();
+		hide.click();
+		await settle();
+		expect(hideTakeawayFromRevisit).not.toHaveBeenCalled();
+
+		await settle(600);
+		hide.click();
+		await settle();
+		expect(hideTakeawayFromRevisit).toHaveBeenCalledOnce();
+	});
+
+	it("does not resolve another question with nothing written on a double tap", async () => {
+		const open = {
+			stance: AnnotationStance.QUESTION,
+			reason: RevisitReason.OPEN_QUESTION,
+		};
+		mockRevisit([
+			revisitFixture(open),
+			revisitFixture({ ...open, annotationId: "next-row" }),
+		]);
+		await render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		const [first, second] = section
+			.getByRole("button", { name: /^Resolve / })
+			.elements() as HTMLElement[];
+		first?.click();
+		await settle(600);
+		second?.click();
+		await settle(50);
+		(
+			section.getByRole("button", { name: "Save" }).element() as HTMLElement
+		).click();
+		await settle();
+		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+	});
+
+	it("keeps the written note when Resolve is pressed again", async () => {
+		mockRevisit([
+			revisitFixture({
+				stance: AnnotationStance.QUESTION,
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+		]);
+		await render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		const resolve = section.getByRole("button", { name: /^Resolve / });
+		await resolve.click();
+		const note = section.getByRole("textbox", { name: "Resolution note" });
+		await note.fill("Fuel is for tests");
+		await resolve.click();
+		await expect.element(note).toHaveValue("Fuel is for tests");
+		await expect.element(note).toHaveFocus();
+	});
+
 	it("cancels the inline Resolve input without calling the API", async () => {
 		mockRevisit([
 			revisitFixture({
