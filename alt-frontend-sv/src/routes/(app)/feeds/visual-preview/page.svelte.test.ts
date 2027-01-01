@@ -95,8 +95,8 @@ import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { createRenderFeed } from "../../../../../tests/fixtures/feeds";
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const GALLERY_ARTICLE_UUID = "01938e82-7c00-7a7b-9b10-000000000111";
 
@@ -256,7 +256,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		expect(cardLabels()).toHaveLength(afterRead);
 	});
 
-	it("keeps the same grid element across a 851 -> 393 -> 851 round trip", async () => {
+	it("keeps the same grid element across a 1180 -> 820 -> 1180 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 		await settle(400);
@@ -275,7 +275,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		expect(after?.dataset.identityProbe).toBe("landscape");
 	});
 
-	it("does not re-fetch the wire, or lose cards, when the phone is rotated", async () => {
+	it("does not re-fetch the wire, or lose cards, when the tablet is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle(400);
@@ -315,9 +315,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 		const live = document.querySelector('.sr-only[aria-live="assertive"]');
 		expect(live?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
-		const toastMessage = document.querySelector(
-			".toast-kind-error .toast-message",
-		);
+		const toastMessage = document.querySelector(".a-toast[role='alert'] span");
 		expect(toastMessage?.textContent?.trim()).toBe(MARK_AS_READ_FAILED_MESSAGE);
 		expect(cardLabels()).toContain(openLabel(FIRST));
 	});

@@ -1,34 +1,17 @@
-<script lang="ts">
-import { Loader2 } from "@lucide/svelte";
-import altLogo from "#lib/assets/augur1.png";
-import { cn } from "#lib/utils.js";
-
-interface Props {
-	class?: string;
-	reduceMotion?: boolean;
-}
-
-const { class: className, reduceMotion = false }: Props = $props();
-</script>
-
-<div
-	class={cn(
-		"fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface-bg)]",
-		className
-	)}
-	data-testid="system-loader"
-	role="status"
-	aria-label="Loading Alt"
->
-	<div class="flex flex-col items-center gap-6">
-		<img src={altLogo} alt="Alt Logo" class="w-16 h-16" />
-
-		<p class="text-lg font-medium text-[var(--text-primary)]">
-			Loading Alt
-		</p>
-
-		<Loader2
-			class={cn("h-8 w-8 text-[var(--alt-primary)]", !reduceMotion && "animate-spin")}
-		/>
-	</div>
+<div class="veil" data-testid="system-loader">
+	<p class="a-wait" role="status"><i></i><span>Loading Alt…</span></p>
 </div>
+
+<style>
+	.veil {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: var(--surface-bg);
+		/* Until the words come, the page that was open stays in sight. */
+		animation: a-late 1ms 0.4s both;
+	}
+</style>

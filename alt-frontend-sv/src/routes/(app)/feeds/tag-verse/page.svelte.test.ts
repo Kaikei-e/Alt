@@ -17,8 +17,8 @@ vi.mock("#lib/components/desktop/tag-verse/TagVerseScreen.svelte", () => ({
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -60,7 +60,7 @@ describe("Tag Verse page", () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await settle();
 
-		// Dragging a desktop window across 768px must not throw the reader out
+		// Dragging a desktop window across 64rem must not throw the reader out
 		// of the page; the notice above is the answer instead.
 		expect(goto).not.toHaveBeenCalled();
 		await expect

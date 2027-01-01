@@ -15,12 +15,17 @@ describe("Status", () => {
 		["warn", "Slow", "rgb(138, 90, 0)", "path"],
 		["bad", "Failed", "rgb(140, 29, 29)", "rect"],
 		["none", "No data", "rgb(92, 92, 88)", "circle"],
-	] as const)("tells %s by shape, color and word", async (tone, label, color, shape) => {
-		const { container } = await render(Status, { props: { tone, label } });
-		const status = page.getByText(label).element();
-		expect(getComputedStyle(status).color).toBe(color);
-		expect(container.querySelector(`svg[aria-hidden] ${shape}`)).not.toBeNull();
-	});
+	] as const)(
+		"tells %s by shape, color and word",
+		async (tone, label, color, shape) => {
+			const { container } = await render(Status, { props: { tone, label } });
+			const status = page.getByText(label).element();
+			expect(getComputedStyle(status).color).toBe(color);
+			expect(
+				container.querySelector(`svg[aria-hidden] ${shape}`),
+			).not.toBeNull();
+		},
+	);
 });
 
 describe("Notice", () => {
@@ -35,7 +40,7 @@ describe("Notice", () => {
 		const alert = page.getByRole("alert");
 		await expect
 			.element(alert)
-			.toHaveTextContent("Could not save your takeaway.");
+			.toMatchTextContent(/^Could not save your takeaway\./);
 		await expect
 			.element(alert.getByRole("button", { name: "Retry" }))
 			.toBeVisible();
@@ -70,16 +75,15 @@ describe("StateBlock", () => {
 		await render(StateBlock, {
 			props: {
 				state: "empty",
-				title: "No favorites yet",
+				title: "No favorites yet.",
 				text: "Articles you favorite appear here.",
 				actions: html('<a href="/feeds">Open Library</a>'),
 			},
 		});
 		await expect
-			.element(page.getByRole("heading", { name: "No favorites yet" }))
-			.toBeVisible();
-		await expect
-			.element(page.getByText("Articles you favorite appear here."))
+			.element(
+				page.getByText("No favorites yet. Articles you favorite appear here."),
+			)
 			.toBeVisible();
 		await expect
 			.element(page.getByRole("link", { name: "Open Library" }))
@@ -94,7 +98,7 @@ describe("StateBlock", () => {
 		const alert = page.getByRole("alert");
 		await expect
 			.element(alert)
-			.toHaveTextContent("Could not load your library.");
+			.toMatchTextContent(/^Could not load your library\./);
 		await alert.getByRole("button", { name: "Retry" }).click();
 		expect(onretry).toHaveBeenCalledOnce();
 	});
@@ -146,7 +150,11 @@ describe("Confirm", () => {
 describe("Figure", () => {
 	it("reads as a name, a number and a comparison", async () => {
 		const { container } = await render(Figure, {
-			props: { label: "Articles", value: "48,302", compare: "+212 since yesterday" },
+			props: {
+				label: "Articles",
+				value: "48,302",
+				compare: "+212 since yesterday",
+			},
 		});
 		expect(container.querySelector("dt")?.textContent).toBe("Articles");
 		expect(

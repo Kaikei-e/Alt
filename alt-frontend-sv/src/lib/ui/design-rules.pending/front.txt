@@ -2,12 +2,7 @@ lib/components/desktop/dashboard/RecapSummaryWidget.svelte
 lib/components/desktop/dashboard/StatsBarWidget.svelte
 lib/components/desktop/dashboard/UnreadFeedsWidget.svelte
 lib/components/desktop/layout/Sidebar.svelte
-lib/components/layout/ResponsiveLayout.svelte
-lib/components/layout/SessionEndedNotice.svelte
-lib/components/layout/StackNotSetUp.svelte
-lib/components/mobile/MobileBottomNav.svelte
 lib/components/mobile/MobileMenuPage.svelte
-lib/components/ui/system-loader/SystemLoader.svelte
 routes/(app)/dashboard/+page.svelte
 routes/(app)/today/+page.svelte
 routes/+page.svelte

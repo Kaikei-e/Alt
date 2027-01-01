@@ -40,7 +40,6 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => ({
 
 // The controls' real sizes come from the app stylesheet.
 import "../../routes/layout.css";
-import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import {
 	getReadTodayQueue,
 	listArticleAnnotations,
@@ -48,6 +47,7 @@ import {
 } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
+import Toast from "#lib/ui/Toast.svelte";
 import ArticleReaderOverlay from "./ArticleReaderOverlay.svelte";
 import {
 	openReaderOverlay,

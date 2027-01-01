@@ -1,0 +1,60 @@
+<script lang="ts">
+import { onMount } from "svelte";
+import { on } from "svelte/events";
+import Button from "./Button.svelte";
+
+interface Props {
+	title: string;
+	/** What is lost, as a number. */
+	text?: string;
+	/** What happens: `Delete report`, never `OK`. */
+	confirmLabel: string;
+	cancelLabel?: string;
+	busy?: boolean;
+	busyLabel?: string;
+	onconfirm: () => void;
+	oncancel: () => void;
+}
+
+const {
+	title,
+	text,
+	confirmLabel,
+	cancelLabel = "Keep it",
+	busy = false,
+	busyLabel,
+	onconfirm,
+	oncancel,
+}: Props = $props();
+
+const id = $props.id();
+let keep = $state<HTMLElement | null>(null);
+
+// It takes the place of the button that was pressed, so the focus has to come along.
+onMount(() => keep?.focus());
+
+function cancelOnEscape(node: HTMLElement) {
+	return on(node, "keydown", (event) => {
+		if (event.key !== "Escape" || busy) return;
+		event.stopPropagation();
+		oncancel();
+	});
+}
+</script>
+
+<div
+	class="a-confirm"
+	role="group"
+	aria-labelledby="{id}-title"
+	aria-describedby={text ? `${id}-text` : undefined}
+	{@attach cancelOnEscape}
+>
+	<p>
+		<b id="{id}-title">{title}</b>
+		{#if text}<span id="{id}-text">{text}</span>{/if}
+	</p>
+	<div class="a-btnrow">
+		<Button variant="danger" {busy} {busyLabel} onclick={onconfirm}>{confirmLabel}</Button>
+		<Button variant="secondary" bind:element={keep} onclick={oncancel}>{cancelLabel}</Button>
+	</div>
+</div>

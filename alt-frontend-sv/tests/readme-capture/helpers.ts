@@ -102,6 +102,7 @@ const LOADING_INDICATORS_SELECTOR = [
 	".loading-dot:visible",
 	".thumbnail-shimmer:visible",
 	".rail-skeleton:visible",
+	".a-wait:visible",
 	".animate-spin:visible",
 	".animate-pulse:visible",
 	'[role="progressbar"]:visible',

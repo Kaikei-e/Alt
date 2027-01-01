@@ -4,7 +4,6 @@ lib/components/desktop/feeds/FeedGrid.svelte
 lib/components/desktop/feeds/FeedSourceExcludeFilter.svelte
 lib/components/desktop/feeds/VisualFeedCard.svelte
 lib/components/desktop/layout/PageHeader.svelte
-lib/components/knowledge-home/Toast.svelte
 lib/components/mobile/ClippingsEntry.svelte
 lib/components/mobile/EmptyFeedState.svelte
 lib/components/mobile/EmptyViewedFeedsState.svelte

@@ -14,8 +14,8 @@ vi.mock("$app/state", () => ({ page: { data: {} } }));
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const title = () => page.getByLabelText("Title", { exact: true });
 const topic = () => page.getByLabelText("Topic / Scope", { exact: true });

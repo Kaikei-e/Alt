@@ -84,7 +84,7 @@ function handleSwipe(direction: number) {
 
 <style>
   .recap-screen {
-    min-height: calc(100dvh - 2.75rem - env(safe-area-inset-bottom, 0px));
+    min-height: calc(100dvh - var(--bottom-nav));
     position: relative;
     display: flex;
     flex-direction: column;

@@ -16,7 +16,7 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 		const section = page.getByTestId("today-recall-section");
 		await expect(section).toBeVisible();
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(3);
-		await expect(section.getByText("Saved 10 days ago")).toBeVisible();
+		await expect(section.getByText("saved 10 days ago")).toBeVisible();
 		await expect(section.getByText("Open question")).toBeVisible();
 		await expect(
 			section.getByText('Related to "Chip supply chains"'),

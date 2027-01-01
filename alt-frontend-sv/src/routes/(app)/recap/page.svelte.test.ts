@@ -230,7 +230,7 @@ describe("Recap page", () => {
 		const answer = Promise.withResolvers<typeof RECAP>();
 		vi.mocked(getThreeDayRecap).mockReturnValueOnce(answer.promise);
 		const store = createLoadingStore();
-		await page.viewport(851, 393);
+		await page.viewport(1180, 820);
 		await render(Page, { context: new Map([[LOADING_STORE_KEY, store]]) });
 		await expect.poll(() => store.isDesktopLoading).toBe(true);
 

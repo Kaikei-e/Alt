@@ -415,13 +415,13 @@ describe("/today page", () => {
 		const section = page.getByTestId("today-recall-section");
 		await expect.element(section).toBeInTheDocument();
 		await expect
-			.element(section.getByText("Saved 12 days ago"))
+			.element(section.getByText("saved 12 days ago"))
 			.toBeInTheDocument();
 		await expect
-			.element(section.getByText("Open question"))
+			.element(section.getByText("open question"))
 			.toBeInTheDocument();
 		await expect
-			.element(section.getByText('Related to "Chip supply"'))
+			.element(section.getByText('related to "Chip supply"'))
 			.toBeInTheDocument();
 		await expect
 			.element(section.getByText("Arena allocators").first())
@@ -441,10 +441,10 @@ describe("/today page", () => {
 		await settle();
 		const section = page.getByTestId("today-recall-section");
 		await expect
-			.element(section.getByText("Saved 12 days ago"))
+			.element(section.getByText("saved 12 days ago"))
 			.toBeInTheDocument();
 		expect(
-			section.getByText(/Saved \d+ days? ago|Saved today/).elements(),
+			section.getByText(/saved \d+ days? ago|saved today/).elements(),
 		).toHaveLength(1);
 	});
 
@@ -993,11 +993,11 @@ describe("/today page", () => {
 		await expect.element(resolutionNote()).toHaveFocus();
 	});
 
-	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {
+	it("prints the stance of a takeaway in pencil", async () => {
 		mockRevisit([revisitFixture()]);
 		await render(Page);
 		await settle();
 		const stance = page.getByTestId("takeaway-stance").element();
-		expect(getComputedStyle(stance).textTransform).toBe("uppercase");
+		expect(stance.classList).toContain("yours");
 	});
 });

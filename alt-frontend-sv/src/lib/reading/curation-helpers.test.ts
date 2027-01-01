@@ -13,7 +13,6 @@ import {
 	deriveThemeCurationView,
 	formatReadDate,
 	formatRevisitCount,
-	formatSavedAgo,
 	groupTakeawaysByMonth,
 	hashTargetSentence,
 	MAX_CURATION_TEXT_LENGTH,
@@ -211,28 +210,28 @@ describe("curation-helpers", () => {
 					daysSinceSaved: 12,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Saved 12 days ago");
+			).toBe("saved 12 days ago");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.SAVED_DAYS_AGO,
 					daysSinceSaved: 1,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Saved 1 day ago");
+			).toBe("saved 1 day ago");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.OPEN_QUESTION,
 					daysSinceSaved: 4,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Open question");
+			).toBe("open question");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.RELATED_RECENT_READ,
 					daysSinceSaved: 4,
 					relatedArticleTitle: "Chip supply",
 				}),
-			).toBe('Related to "Chip supply"');
+			).toBe('related to "Chip supply"');
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.UNSPECIFIED,
@@ -271,48 +270,6 @@ describe("curation-helpers", () => {
 				"Undated",
 			]);
 			expect(groups[0]?.items.map((i) => i.id)).toEqual(["a", "b"]);
-		});
-	});
-
-	describe("formatSavedAgo", () => {
-		const now = new Date("2026-11-28T12:00:00Z");
-
-		it("reports whole elapsed days relative to the injected now", () => {
-			expect(formatSavedAgo(new Date("2026-11-28T03:00:00Z"), now)).toBe(
-				"Saved today",
-			);
-			expect(formatSavedAgo(new Date("2026-11-27T11:00:00Z"), now)).toBe(
-				"Saved 1 day ago",
-			);
-			expect(formatSavedAgo(new Date("2026-11-21T12:00:00Z"), now)).toBe(
-				"Saved 7 days ago",
-			);
-		});
-
-		it("counts local calendar days, not 24-hour spans", () => {
-			expect(
-				formatSavedAgo(
-					new Date(2026, 10, 27, 23, 30),
-					new Date(2026, 10, 28, 0, 10),
-				),
-			).toBe("Saved 1 day ago");
-			expect(
-				formatSavedAgo(
-					new Date(2026, 10, 28, 0, 5),
-					new Date(2026, 10, 28, 23, 50),
-				),
-			).toBe("Saved today");
-		});
-
-		it("accepts ISO strings and treats future or invalid input safely", () => {
-			expect(formatSavedAgo("2026-11-25T12:00:00Z", now)).toBe(
-				"Saved 3 days ago",
-			);
-			expect(formatSavedAgo(new Date("2026-12-01T00:00:00Z"), now)).toBe(
-				"Saved today",
-			);
-			expect(formatSavedAgo("not-a-date", now)).toBe("");
-			expect(formatSavedAgo(null, now)).toBe("");
 		});
 	});
 });

@@ -27,11 +27,11 @@ vi.mock("$app/navigation", () => ({
 
 import Page from "./+page.svelte";
 
-// A Pixel 5 is 393x851 upright; rotated it is 851 wide, past the 768px
-// breakpoint. Both orientations are the same phone, so a rotation must not
+// An iPad Air is 820x1180 upright; rotated it is 1180 wide, past the 64rem
+// breakpoint. Both orientations are the same tablet, so a rotation must not
 // leave the reader anywhere they cannot get out of.
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -53,7 +53,7 @@ describe("Menu page", () => {
 		expect(goto).toHaveBeenCalledWith("/feeds", { replace: true });
 	});
 
-	it("keeps the menu readable when the phone is rotated into landscape", async () => {
+	it("keeps the menu readable when the tablet is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await expect
@@ -71,7 +71,7 @@ describe("Menu page", () => {
 			.toBeInTheDocument();
 	});
 
-	it("does not navigate just because the phone was rotated", async () => {
+	it("does not navigate just because the tablet was rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle();
@@ -82,7 +82,7 @@ describe("Menu page", () => {
 
 		// Turning a phone is not an arrival. A `goto` in an `$effect` would fire
 		// here, and would also yank a desktop reader away every time a window
-		// was dragged across 768px.
+		// was dragged across 64rem.
 		expect(goto).not.toHaveBeenCalled();
 	});
 

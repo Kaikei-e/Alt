@@ -88,8 +88,8 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 import { ThemeCurationKind } from "#lib/connect/reading.js";
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const QUESTION = "What changed in AI chips today?";
 
@@ -132,7 +132,7 @@ describe("Augur page overflow lock", () => {
 		expect(hasAugurClass()).toBe(false);
 	});
 
-	it("releases the lock when the phone is rotated into landscape", async () => {
+	it("releases the lock when the tablet is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle();

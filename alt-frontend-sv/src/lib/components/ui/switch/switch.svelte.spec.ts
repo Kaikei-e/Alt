@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 
+import "../../../../routes/layout.css";
 import Switch from "./switch.svelte";
 
 describe("Switch", () => {
@@ -69,9 +70,6 @@ describe("Switch", () => {
 		expect(control).not.toBeNull();
 		const box = (control as HTMLElement).getBoundingClientRect();
 
-		// DESIGN_LANGUAGE.md: "Alt's baseline is 44px; never go below." The
-		// existing settings/feeds toggle is 24px, which is why this is asserted
-		// rather than assumed.
 		expect(box.height).toBeGreaterThanOrEqual(44);
 		expect(box.width).toBeGreaterThanOrEqual(44);
 	});

@@ -10,7 +10,6 @@ import FeedGrid from "#lib/components/desktop/feeds/FeedGrid.svelte";
 import type { FeedGridApi } from "#lib/components/desktop/feeds/feed-grid-types.js";
 import VisualFeedCard from "#lib/components/desktop/feeds/VisualFeedCard.svelte";
 import PageHeader from "#lib/components/desktop/layout/PageHeader.svelte";
-import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import MobileGalleryTile from "#lib/components/mobile/feeds/gallery/MobileGalleryTile.svelte";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
@@ -29,6 +28,7 @@ import type { RenderFeed } from "#lib/schema/feed.js";
 import { ogImageOverlay } from "#lib/stores/ogImageOverlay.svelte.js";
 import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import Toast from "#lib/ui/Toast.svelte";
 import { selectOgImagePrefetchIds } from "#lib/utils/ogImagePrefetch.js";
 import { createRequestQueue } from "#lib/utils/requestQueue.js";
 
@@ -140,7 +140,7 @@ async function handleMarkAsReadInOverlay(item: ReaderArticleItem) {
 	} catch (error) {
 		console.error("Failed to mark feed as read:", error);
 		announce(MARK_AS_READ_FAILED_MESSAGE, 4000);
-		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error", 4000);
+		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error");
 	} finally {
 		isMarkingAsRead = false;
 	}
@@ -248,7 +248,7 @@ function handleFeedGridReady(api: FeedGridApi) {
 		padding: 0 0.5rem;
 	}
 
-	@media (width >= 48rem) {
+	@media (width >= 64rem) {
 		.gallery-body {
 			padding: 0;
 		}

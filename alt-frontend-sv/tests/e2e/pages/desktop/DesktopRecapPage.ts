@@ -27,7 +27,7 @@ export class DesktopRecapPage extends BasePage {
 		// Page elements - PageHeader has static title "Recap"
 		this.pageTitle = page.getByRole("heading", { name: /Recap/i });
 		this.topicCardsLink = page.getByRole("link", { name: "Topic cards" });
-		this.loadingSpinner = page.locator(".animate-spin").first();
+		this.loadingSpinner = page.locator(".a-wait, .animate-spin").first();
 		this.emptyState = page.getByText("No recap data available");
 		this.errorMessage = page.getByText("Error loading recap");
 

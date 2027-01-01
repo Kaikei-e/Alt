@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapGenre } from "#lib/schema/recap.js";
 import { assertDefined } from "#lib/test-utils/assert.js";
+import "../../../../routes/layout.css";
 import SwipeRecapScreen from "./SwipeRecapScreen.svelte";
 
 const genre = (name: string): RecapGenre => ({

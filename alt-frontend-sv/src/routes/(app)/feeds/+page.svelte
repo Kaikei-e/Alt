@@ -8,7 +8,6 @@ import DesktopFeedCard from "#lib/components/desktop/feeds/DesktopFeedCard.svelt
 import FeedFilters from "#lib/components/desktop/feeds/FeedFilters.svelte";
 import FeedGrid from "#lib/components/desktop/feeds/FeedGrid.svelte";
 import type { FeedGridApi } from "#lib/components/desktop/feeds/feed-grid-types.js";
-import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import EmptyFeedState from "#lib/components/mobile/EmptyFeedState.svelte";
 import FeedCard from "#lib/components/mobile/FeedCard.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
@@ -29,6 +28,7 @@ import {
 } from "#lib/stores/connection-recovery.svelte.js";
 import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { isDesktop, isMobile } from "#lib/stores/viewport.svelte.js";
+import Toast from "#lib/ui/Toast.svelte";
 
 interface PageData {
 	initialFeeds?: RenderFeed[];
@@ -178,7 +178,7 @@ async function handleMarkAsReadInOverlay(item: ReaderArticleItem) {
 	} catch (error) {
 		console.error("Failed to mark feed as read:", error);
 		announce(MARK_AS_READ_FAILED_MESSAGE, 4000);
-		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error", 4000);
+		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error");
 	} finally {
 		isMarkingAsRead = false;
 	}
@@ -205,7 +205,7 @@ async function handleMarkAsReadFromCard(feedUrl: string) {
 		console.error("Failed to mark feed as read:", e);
 		feedGridApi.restoreFeedByUrl(feedUrl);
 		announce(MARK_AS_READ_FAILED_MESSAGE, 4000);
-		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error", 4000);
+		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error");
 	}
 }
 

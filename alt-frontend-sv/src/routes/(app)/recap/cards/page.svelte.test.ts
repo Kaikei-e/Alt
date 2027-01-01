@@ -245,7 +245,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			Promise.withResolvers<ReturnType<typeof buildMockRecapCardsResponse>>();
 		mockGetTopicCards.mockReturnValueOnce(answer.promise);
 		const store = createLoadingStore();
-		await page.viewport(851, 393);
+		await page.viewport(1180, 820);
 		await render(TopicCardsPage, {
 			context: new Map([[LOADING_STORE_KEY, store]]),
 		});

@@ -17,5 +17,5 @@ it("carries an action to take back", () => {
 	const toasts = useToastStore();
 	const action = { label: "Undo", run: vi.fn() };
 	toasts.push("Removed.", "success", { action });
-	expect(toasts.items[0]?.action).toBe(action);
+	expect(toasts.items[0]?.action).toStrictEqual(action);
 });

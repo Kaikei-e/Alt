@@ -37,7 +37,12 @@ describe("TextField", () => {
 
 	it("takes several lines when asked", async () => {
 		await render(TextField, {
-			props: { label: "Your question", multiline: true, rows: 3, value: "Why?" },
+			props: {
+				label: "Your question",
+				multiline: true,
+				rows: 3,
+				value: "Why?",
+			},
 		});
 		const field = page.getByRole("textbox", { name: "Your question" });
 		expect(field.element().tagName).toBe("TEXTAREA");

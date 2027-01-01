@@ -267,13 +267,13 @@ test.describe("back with a panel open", () => {
 			name: "Unsubscribe from this feed?",
 		});
 		for (let i = 0; i < 2; i++) {
-			await page.setViewportSize({ width: 851, height: 393 });
+			await page.setViewportSize({ width: 1180, height: 820 });
 			await expect(turned).toBeVisible();
 			await page.setViewportSize({ width: 393, height: 727 });
 			await expect(turned).toBeHidden();
 			await expect(confirm.panel(page)).toBeVisible();
 		}
-		await page.setViewportSize({ width: 851, height: 393 });
+		await page.setViewportSize({ width: 1180, height: 820 });
 		await expect(turned).toBeVisible();
 
 		await page.goBack();

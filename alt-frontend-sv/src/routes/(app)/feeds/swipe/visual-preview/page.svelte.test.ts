@@ -292,7 +292,7 @@ describe("Swipe visual preview page first card", () => {
 		const second = page.getByRole("heading", { name: "Second Card" });
 		await expect.element(second).toBeVisible();
 
-		await page.viewport(851, 393);
+		await page.viewport(1180, 820);
 		await settle();
 		await expect.element(second).toBeVisible();
 		await expect.element(page.getByTestId("dispatch-undo")).toBeEnabled();

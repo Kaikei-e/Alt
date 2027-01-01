@@ -18,10 +18,7 @@ let {
 
 <label
 	bind:this={ref}
-	class={cn(
-		"text-sm font-medium leading-none text-[var(--text-primary)] peer-disabled:cursor-not-allowed peer-disabled:opacity-70",
-		className
-	)}
+	class={cn("t-section block", className)}
 	{...restProps}
 >
 	{@render children?.()}

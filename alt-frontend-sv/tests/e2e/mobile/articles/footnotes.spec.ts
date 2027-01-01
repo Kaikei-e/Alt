@@ -16,11 +16,13 @@ async function serveArticle(page: Page) {
 }
 
 async function followTheNoteAndReturn(page: Page) {
-	const address = page.url();
-	const entries = await page.evaluate(() => history.length);
 	const claim = page.getByText("The claim.");
 	const note = page.getByText("The note.");
 	await expect(claim).toBeVisible();
+	// The body brings the article's own id, which goes into the address.
+	await expect(page).toHaveURL(/\/articles\/art-notes/);
+	const address = page.url();
+	const entries = await page.evaluate(() => history.length);
 	await expect(note).not.toBeInViewport();
 
 	await page.locator("sup a").tap();

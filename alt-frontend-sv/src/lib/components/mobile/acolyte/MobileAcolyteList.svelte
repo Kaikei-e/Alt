@@ -20,7 +20,7 @@ const dateStr = new Date().toLocaleDateString("en-US", {
 });
 </script>
 
-<div class="min-h-screen pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))]">
+<div class="min-h-screen">
 	<!-- Masthead -->
 	<header class="text-center px-4 pt-5 pb-3">
 		<div class="h-[2px] mx-auto max-w-[720px]" style="background: var(--alt-charcoal, #1a1a1a);"></div>

@@ -4,30 +4,23 @@ import type {
 } from "svelte/elements";
 import { cn, type WithElementRef } from "#lib/utils.js";
 
-const BASE =
-	"focus-visible:outline-none inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-none text-base font-bold outline-none transition-all disabled:pointer-events-none disabled:opacity-60 aria-disabled:pointer-events-none aria-disabled:opacity-60 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0";
-
+/** The looks of `#lib/ui/Button.svelte` under their old names. */
 const VARIANTS = {
-	default:
-		"bg-[var(--surface-bg)] text-[var(--text-primary)] border-2 border-[var(--alt-primary)] shadow-[var(--shadow-sm)] hover:bg-[var(--alt-primary)] hover:text-white hover:shadow-[var(--shadow-md)]",
-	destructive:
-		"bg-[var(--surface-bg)] text-[#dc2626] border-2 border-[#dc2626] shadow-[var(--shadow-sm)] hover:bg-[#dc2626] hover:text-white hover:shadow-[var(--shadow-md)]",
-	outline:
-		"bg-[var(--surface-bg)] text-[var(--text-primary)] border-2 border-[var(--surface-border)] shadow-[var(--shadow-sm)] hover:bg-[var(--surface-hover)] hover:border-[var(--alt-primary)]",
-	secondary:
-		"bg-[var(--surface-bg)] text-[var(--text-secondary)] border-2 border-[var(--alt-secondary)] shadow-[var(--shadow-sm)] hover:bg-[var(--alt-secondary)] hover:text-white",
-	ghost:
-		"bg-transparent text-[var(--text-primary)] border-2 border-transparent hover:bg-[var(--surface-hover)] hover:border-[var(--surface-border)]",
-	link: "text-[var(--alt-primary)] underline-offset-4 hover:underline border-0 bg-transparent shadow-none",
+	default: "a-btn",
+	destructive: "a-btn a-btn--danger",
+	outline: "a-btn a-btn--secondary",
+	secondary: "a-btn a-btn--secondary",
+	ghost: "a-btn a-btn--quiet",
+	link: "a-btn a-btn--quiet",
 };
 
 const SIZES = {
-	default: "h-9 px-4 py-2 has-[>svg]:px-3",
-	sm: "h-8 gap-1.5 px-3 has-[>svg]:px-2.5 text-sm",
-	lg: "h-10 px-6 has-[>svg]:px-4 text-lg",
-	icon: "size-9",
-	"icon-sm": "size-8",
-	"icon-lg": "size-10",
+	default: "",
+	sm: "",
+	lg: "",
+	icon: "size-11 justify-center p-0",
+	"icon-sm": "size-11 justify-center p-0",
+	"icon-lg": "size-12 justify-center p-0",
 };
 
 export type ButtonVariant = keyof typeof VARIANTS;
@@ -40,7 +33,7 @@ export function buttonVariants({
 	variant?: ButtonVariant;
 	size?: ButtonSize;
 } = {}): string {
-	return cn(BASE, VARIANTS[variant], SIZES[size]);
+	return cn(VARIANTS[variant], SIZES[size]);
 }
 
 export type ButtonProps = WithElementRef<HTMLButtonAttributes> &

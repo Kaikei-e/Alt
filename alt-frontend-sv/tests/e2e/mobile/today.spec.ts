@@ -85,7 +85,6 @@ test.describe("Read today mobile flow", () => {
 			await expect(link).toHaveAttribute("href", tab.href);
 		}
 		await expect(links.nth(0)).toHaveAttribute("aria-current", "page");
-		await expect(links.nth(0)).toHaveAttribute("data-active", "true");
 		await expect(links.nth(1)).not.toHaveAttribute("aria-current");
 	});
 

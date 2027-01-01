@@ -54,8 +54,8 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const ARTICLES: TagTrailArticle[] = [
 	{
@@ -145,7 +145,7 @@ describe("/articles/by-tag page", () => {
 		expect(safeLink?.textContent?.trim()).toBe("Safe HTTPS Link");
 	});
 
-	it("preserves loaded articles without re-fetching across 393x851 <-> 851x393 viewport rotation", async () => {
+	it("preserves loaded articles without re-fetching across 820x1180 <-> 1180x820 viewport rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle(350);

@@ -1,6 +1,5 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
-import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import {
 	AnnotationStance,
 	hideTakeawayFromRevisit,
@@ -29,6 +28,7 @@ import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { useToastStore } from "#lib/stores/toast.svelte.js";
+import Toast from "#lib/ui/Toast.svelte";
 import { page } from "$app/state";
 
 const presses = createPressHold();
@@ -234,7 +234,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		await readTodayQueue.unqueue(item.articleId);
 		liveMessage = `Removed ${item.title}`;
 	} catch {
-		toast.push("Could not remove article. Please try again.", "error", 4000);
+		toast.push("Could not remove article. Please try again.", "error");
 	}
 }
 </script>

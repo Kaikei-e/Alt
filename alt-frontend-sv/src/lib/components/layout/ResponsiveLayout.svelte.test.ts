@@ -13,13 +13,13 @@ vi.mock("$app/navigation", () => ({
 
 import ResponsiveLayout from "./ResponsiveLayout.svelte";
 
-// 393 x 851 is a Pixel 5 held upright; rotating it makes the viewport 851 wide,
-// which is past the 768px desktop breakpoint. A reader who opens the app in
-// landscape, or turns the phone while reading, must get the layout that matches
+// 820 x 1180 is a tablet held upright; turning it makes the viewport 1180 wide,
+// which is past the 64rem desktop breakpoint. A reader who opens the app in
+// landscape, or turns the tablet while reading, must get the layout that matches
 // the width they actually have — not the one that happened to be true when the
 // component first ran.
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const body = createRawSnippet(() => ({
 	render: () => `<p data-testid="page-body">body</p>`,
@@ -47,7 +47,7 @@ describe("ResponsiveLayout", () => {
 		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
 	});
 
-	it("swaps to the desktop layout when the phone is rotated into landscape", async () => {
+	it("swaps to the desktop layout when the tablet is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(ResponsiveLayout, { props: { children: body } });
 		await expect
@@ -60,7 +60,7 @@ describe("ResponsiveLayout", () => {
 		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
 	});
 
-	it("swaps back to the mobile layout when the phone is rotated upright again", async () => {
+	it("swaps back to the mobile layout when the tablet is rotated upright again", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(ResponsiveLayout, { props: { children: body } });
 		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 		return el as HTMLElement;
 	}
 
-	it("keeps the same <main> element when the phone is rotated into landscape", async () => {
+	it("keeps the same <main> element when the tablet is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
@@ -103,7 +103,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 		expect((after as HTMLElement).dataset.identityProbe).toBe("portrait");
 	});
 
-	it("keeps the same <main> element when the phone is rotated upright again", async () => {
+	it("keeps the same <main> element when the tablet is rotated upright again", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },

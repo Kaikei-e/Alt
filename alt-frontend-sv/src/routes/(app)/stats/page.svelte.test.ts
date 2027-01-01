@@ -23,8 +23,8 @@ vi.mock("#lib/hooks/useFeedStats.svelte.js", { spy: true });
 import type { TrendDataResponse } from "#lib/schema/stats.js";
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -67,7 +67,7 @@ describe("Stats page", () => {
 		expect(getDetailedFeedStatsClient).not.toHaveBeenCalled();
 	});
 
-	it("fills in the phone ledger when the phone is rotated upright", async () => {
+	it("fills in the phone ledger when the tablet is rotated upright", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 		await settle();
@@ -86,7 +86,7 @@ describe("Stats page", () => {
 			.toMatchTextContent("7");
 	});
 
-	it("fills in the trend charts when a phone ledger is rotated into landscape", async () => {
+	it("fills in the trend charts when a phone ledger is turned into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle();

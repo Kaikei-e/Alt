@@ -122,7 +122,8 @@ function openSheet() {
 <Sheet.Root bind:open={isSheetOpen}>
 	<Sheet.Content
 		side="bottom"
-		class="max-h-[70dvh] rounded-t-2xl p-0 gap-0 flex flex-col overflow-hidden [&>button.ring-offset-background]:hidden"
+		showClose={false}
+		class="max-h-[70dvh] rounded-t-2xl p-0 gap-0 flex flex-col overflow-hidden"
 		style="background: white !important; {kb.style}"
 		onOpenAutoFocus={(e) => e.preventDefault()}
 		onCloseAutoFocus={(e) => e.preventDefault()}

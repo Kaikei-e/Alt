@@ -18,7 +18,7 @@ export class DesktopSearchPage extends BasePage {
 
 		this.searchInput = page.getByPlaceholder(/search/i);
 		this.searchButton = page.getByRole("button", { name: /search/i });
-		this.loadingSpinner = page.locator(".animate-spin").first();
+		this.loadingSpinner = page.locator(".a-wait, .animate-spin").first();
 		this.resultsList = page.locator("[data-testid='search-results']");
 		this.emptyState = page.getByText(/no results/i);
 		this.errorMessage = page.getByText(/error/i);

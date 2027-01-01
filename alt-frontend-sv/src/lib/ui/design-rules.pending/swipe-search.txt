@@ -14,8 +14,6 @@ lib/components/search/ArticleSearchSection.svelte
 lib/components/search/RecapSearchSection.svelte
 lib/components/search/SearchSectionSkeleton.svelte
 lib/components/search/TagSearchSection.svelte
-lib/components/ui/sheet/sheet-content.svelte
-lib/components/ui/sheet/sheet-overlay.svelte
 routes/(app)/articles/by-tag/+page.svelte
 routes/(app)/feeds/search/+page.svelte
 routes/(app)/feeds/swipe/visual-preview/+page.svelte

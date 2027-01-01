@@ -90,7 +90,7 @@ const cardsButtonTooltip = $derived.by(() => {
 		position: fixed;
 		left: 0;
 		right: 0;
-		bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+		bottom: var(--bottom-nav);
 		z-index: 50;
 		display: flex;
 		gap: 0.75rem;

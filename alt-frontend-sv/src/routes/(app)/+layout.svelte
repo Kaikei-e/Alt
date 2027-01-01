@@ -8,6 +8,7 @@ import { absentFeatureAt } from "#lib/config/optional-stacks.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { registerReadingLifecycle } from "#lib/reading/instrumentation.js";
 import { getLoadingStore } from "#lib/stores/loading.svelte.js";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import { navigating, page } from "$app/state";
 
 let { children }: { children: Snippet } = $props();
@@ -71,14 +72,10 @@ const absentFeature = $derived(
 
 <ResponsiveLayout>
 	{#if absentFeature}
-		<section class="px-5 py-6 md:p-2">
-			<h1
-				class="mb-3 font-[var(--font-display)] text-[1.75rem] font-bold leading-tight text-[var(--alt-charcoal)]"
-			>
-				{absentFeature.name}
-			</h1>
+		<div class="a-page">
+			<ScreenHeader title={absentFeature.name} />
 			<StackNotSetUp stack={absentFeature.stack} />
-		</section>
+		</div>
 	{:else}
 		{@render children()}
 	{/if}

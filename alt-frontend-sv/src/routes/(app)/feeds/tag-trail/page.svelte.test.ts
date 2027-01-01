@@ -37,8 +37,8 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const TAGS: TagTrailTag[] = [
 	{ id: "tag-1", name: "AI" },
@@ -132,7 +132,7 @@ describe("/feeds/tag-trail page", () => {
 		).not.toBeNull();
 	});
 
-	it("preserves trail hops and loaded articles across 393x851 <-> 851x393 viewport rotation", async () => {
+	it("preserves trail hops and loaded articles across 820x1180 <-> 1180x820 viewport rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(300);

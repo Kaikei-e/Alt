@@ -12,7 +12,7 @@ test.describe("Takeaways (desktop)", () => {
 
 		const section = page.getByTestId("today-recall-section");
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(3);
-		await expect(section.getByText("Saved 10 days ago")).toBeVisible();
+		await expect(section.getByText("saved 10 days ago")).toBeVisible();
 		await expect(section.getByText("Open question")).toBeVisible();
 	});
 

@@ -44,14 +44,16 @@ export class DesktopFeedsPage extends BasePage {
 		// `.animate-shimmer-warm` covers the skeleton the wire now shows while it
 		// loads — the same one the phone list always had.
 		this.loadingSpinner = page
-			.locator(".loading-pulse, .animate-spin, .animate-shimmer-warm")
+			.locator(".a-wait, .loading-pulse, .animate-spin, .animate-shimmer-warm")
 			.first();
 		// The empty wire is now the labelled region the phone list always had —
 		// a heading, a sentence, and a link to add a first feed — rather than the
 		// single grey line "No dispatches on the wire" the desk grid used to show
 		// with no way forward.
 		this.emptyState = page.getByRole("region", { name: /empty feed state/i });
-		this.errorMessage = page.locator(".load-failed");
+		this.errorMessage = page
+			.getByRole("alert")
+			.filter({ has: page.getByRole("button", { name: "Retry" }) });
 
 		// Filters (role-based locators)
 		this.unreadOnlyCheckbox = page.getByRole("checkbox", { name: /unread/i });
@@ -79,7 +81,7 @@ export class DesktopFeedsPage extends BasePage {
 		// Infinite scroll elements
 		this.loadMoreTrigger = page.getByText("Scroll for more");
 		this.loadingMoreSpinner = page
-			.locator(".loading-pulse, .animate-spin")
+			.locator(".a-wait, .loading-pulse, .animate-spin")
 			.last();
 		this.noMoreFeedsText = page.getByText("End of wire");
 	}

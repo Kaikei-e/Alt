@@ -6,7 +6,9 @@ import SystemLoader from "./SystemLoader.svelte";
 
 it("waits with one dot and words, not with a turning wheel", async () => {
 	const { container } = await render(SystemLoader);
-	await expect.element(page.getByRole("status")).toHaveTextContent("Loading");
+	await expect
+		.element(page.getByRole("status"))
+		.toHaveTextContent("Loading Alt…");
 	expect(container.querySelector("svg, .animate-spin")).toBeNull();
 	expect(
 		getComputedStyle(page.getByRole("status").element()).animationDelay,

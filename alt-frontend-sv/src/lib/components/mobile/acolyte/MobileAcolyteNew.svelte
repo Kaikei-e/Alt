@@ -41,7 +41,7 @@ const reportTypes = [
 ] as const;
 </script>
 
-<div class="min-h-screen pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))] px-4 pt-4">
+<div class="min-h-screen px-4 pt-4">
 	<!-- Back link -->
 	<nav class="mb-4">
 		<a

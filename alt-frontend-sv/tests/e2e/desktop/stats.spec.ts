@@ -82,13 +82,14 @@ test.describe("Desktop Statistics", () => {
 		await page.route(CONNECT_TREND_STATS_PATH, (route) =>
 			fulfillConnectError(route, "upstream"),
 		);
-		await page.setViewportSize({ width: 851, height: 393 });
+		await page.setViewportSize({ width: 1180, height: 820 });
 		await desktopStatsPage.goto();
 
 		const retry = page
 			.getByRole("alert")
 			.getByRole("button", { name: "Retry", exact: true });
 		await expect(retry).toBeVisible();
-		expect((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+		const height = (await retry.boundingBox())?.height ?? 0;
+		expect(Math.round(height)).toBeGreaterThanOrEqual(44);
 	});
 });

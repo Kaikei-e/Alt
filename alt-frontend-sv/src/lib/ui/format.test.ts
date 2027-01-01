@@ -52,6 +52,8 @@ describe("formatSaved", () => {
 		);
 		expect(formatSaved(daysAgo(9), now)).toBe("saved 9 days ago");
 		expect(formatSaved(daysAgo(30), now)).toBe("saved 30 days ago");
+		expect(formatSaved(daysAgo(-1), now)).toBe("saved today");
+		expect(formatSaved(null, now)).toBe("");
 	});
 
 	it("turns into a date after thirty days", () => {

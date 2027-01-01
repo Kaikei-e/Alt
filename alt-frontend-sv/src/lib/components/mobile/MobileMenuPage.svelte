@@ -16,7 +16,7 @@ const sections = $derived(getVisibleSections(isAdmin, absentStacks));
 </script>
 
 <div
-	class="min-h-screen pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))]"
+	class="min-h-screen"
 	style="background: var(--app-bg);"
 >
 	<header class="px-5 pt-4 pb-2">

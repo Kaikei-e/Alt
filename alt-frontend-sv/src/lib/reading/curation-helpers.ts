@@ -52,27 +52,6 @@ export function stanceLabel(stance: AnnotationStance): string {
 	}
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function startOfLocalDay(d: Date): number {
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-export function formatSavedAgo(
-	savedAt: Date | string | null | undefined,
-	now: Date = new Date(),
-): string {
-	if (!savedAt) return "";
-	const saved = savedAt instanceof Date ? savedAt : new Date(savedAt);
-	if (Number.isNaN(saved.getTime())) return "";
-	const days = Math.max(
-		0,
-		Math.round((startOfLocalDay(now) - startOfLocalDay(saved)) / DAY_MS),
-	);
-	if (days === 0) return "Saved today";
-	return days === 1 ? "Saved 1 day ago" : `Saved ${days} days ago`;
-}
-
 /**
  * Strips non-whitespace control characters, trims, and clamps by Unicode code
  * points so client-side length bounds match the Go server's rune count limit.
@@ -404,14 +383,14 @@ export function revisitReasonLabel(item: {
 	switch (item.reason) {
 		case RevisitReason.SAVED_DAYS_AGO:
 			return item.daysSinceSaved === 1
-				? "Saved 1 day ago"
-				: `Saved ${item.daysSinceSaved} days ago`;
+				? "saved 1 day ago"
+				: `saved ${item.daysSinceSaved} days ago`;
 		case RevisitReason.OPEN_QUESTION:
-			return "Open question";
+			return "open question";
 		case RevisitReason.RELATED_RECENT_READ:
 			return item.relatedArticleTitle
-				? `Related to "${item.relatedArticleTitle}"`
-				: "Related to a recent read";
+				? `related to "${item.relatedArticleTitle}"`
+				: "related to a recent read";
 		default:
 			return "";
 	}

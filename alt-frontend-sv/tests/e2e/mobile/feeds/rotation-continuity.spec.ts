@@ -19,11 +19,11 @@ import { fulfillJson } from "../../utils/mockHelpers";
  * the cards are still there, the page is still where they left it, nothing was
  * re-requested, and an article they dealt with stays dealt with.
  *
- * 851x393 is a Pixel 5 in landscape and 393x851 upright — the widths that
- * straddle the 768px breakpoint on the device this app is mostly read on.
+ * 1180x820 is an iPad Air in landscape and 820x1180 upright — the widths that
+ * straddle the 64rem breakpoint.
  */
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const LIST_SUBSCRIPTIONS =
 	"**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions";
@@ -90,7 +90,7 @@ test.describe("feeds — rotation continuity", () => {
 					.identityProbe ?? null,
 		);
 
-	test("survives 393 -> 851 -> 393 with the same grid, the same cards, one request and no jump to the top", async ({
+	test("survives 820 -> 1180 -> 820 with the same grid, the same cards, one request and no jump to the top", async ({
 		page,
 	}) => {
 		await page.setViewportSize(PORTRAIT);
@@ -122,16 +122,11 @@ test.describe("feeds — rotation continuity", () => {
 
 		// And they were not thrown back to the top.
 		//
-		// Deliberately not an exact `scrollY` equality. A tile is 16:9 of half the
-		// viewport width, so a wider window genuinely makes the document taller,
-		// and Chrome restores the *proportion* of the page scrolled rather than
-		// the pixel offset — measured here, 600px at 393 wide comes back as 1216.
-		// That is reflow, and it is the same for any two-column gallery. What a
-		// rebuilt grid did was different in kind: the list collapsed to its first
-		// page, the document shrank under the reader, and the offset became 0.
-		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(
-			600,
-		);
+		// Deliberately not an exact `scrollY` equality: the wide layout is the
+		// shorter document, and Chrome clamps the offset to it. What a rebuilt
+		// grid did was different in kind: the list collapsed to its first page,
+		// the document shrank under the reader, and the offset became 0.
+		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 	});
 
 	test("keeps an article marked read out of the gallery across a rotation", async ({
@@ -192,6 +187,6 @@ test.describe("feeds — rotation continuity", () => {
 		expect(await columnsAt()).toBe(3);
 
 		await page.setViewportSize(LANDSCAPE);
-		expect(await columnsAt()).toBe(2);
+		expect(await columnsAt()).toBe(3);
 	});
 });

@@ -13,7 +13,7 @@ export interface Violation {
 const SIZES_PX = new Set([12, 13, 15, 16, 17, 18, 19, 20, 22, 26, 28, 34, 60]);
 
 const RETIRED_TOKENS =
-	/var\(\s*(--(?:alt-ash|alt-secondary|alt-tertiary|alt-terracotta|alt-sage|alt-sand|alt-pink|alt-purple|alt-blue|alt-glass[\w-]*|text-(?:primary|secondary|muted|tertiary)|interactive-text[\w-]*|nav-[\w-]+|surface-hover|surface-blur|action-surface[\w-]*|chip-[\w-]+|skeleton-[\w-]+|recall-[\w-]+|accent-[\w-]+|obs-[\w-]+|badge-[\w-]+|chart-[\w-]+|sidebar[\w-]*|shadow-[\w-]+|card-hover-shadow|toast-[\w-]+|divider-rule|app-bg|destructive))\b/g;
+	/var\(\s*(--(?:alt-ash|alt-secondary|alt-tertiary|alt-terracotta|alt-sage|alt-sand|alt-pink|alt-purple|alt-blue|alt-glass[\w-]*|text-(?:primary|secondary|muted|tertiary)|interactive-text[\w-]*|nav-[\w-]+|surface-hover|surface-blur|action-surface[\w-]*|chip-[\w-]+|skeleton-[\w-]+|recall-[\w-]+|accent-[\w-]+|obs-[\w-]+|badge-[\w-]+|chart-[\w-]+|sidebar[\w-]*|shadow-[\w-]+|card-hover-shadow|toast-[\w-]+|divider-rule|app-bg|destructive|muted|border-color|alt-ink|alt-paper|alt-vermillion|alt-primary-rgb|alt-text-secondary|font-serif|font-sans))\b/g;
 
 function px(size: string): number | undefined {
 	const match = size.trim().match(/^(\d*\.?\d+)(px|rem|em)$/);
@@ -73,6 +73,11 @@ export function findViolations(source: string): Violation[] {
 	);
 	report("take the size from the type scale", /\btext-\[([^\]]+)\]/g, (m) =>
 		offScale(m[1] ?? ""),
+	);
+	report(
+		"take the size from the type scale",
+		/(?<![\w-])text-(?:xs|sm|base|lg|xl|\dxl)(?![\w-])/g,
+		isClass,
 	);
 	report(
 		"keep corners square",

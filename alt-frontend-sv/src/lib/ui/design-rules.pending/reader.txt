@@ -6,5 +6,4 @@ lib/reader/ArticleReaderActions.svelte
 lib/reader/ArticleReaderBody.svelte
 lib/reader/ArticleReaderOverlaySession.svelte
 lib/reader/ArticleSummaryBlock.svelte
-lib/reading/TakeawayEntry.svelte
 routes/(app)/articles/[id]/+page.svelte

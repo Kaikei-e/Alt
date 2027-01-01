@@ -18,8 +18,8 @@ vi.mock("#lib/hooks/useFeedStats.svelte.js", { spy: true });
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -69,7 +69,7 @@ describe("Dashboard page", () => {
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it("offers a way out instead of stalling when the phone is rotated upright", async () => {
+	it("offers a way out instead of stalling when the tablet is rotated upright", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 		await expect
@@ -88,7 +88,7 @@ describe("Dashboard page", () => {
 			.toBeInTheDocument();
 	});
 
-	it("does not navigate just because the phone was rotated", async () => {
+	it("does not navigate just because the tablet was rotated", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 		await settle();
@@ -98,7 +98,7 @@ describe("Dashboard page", () => {
 		await settle();
 
 		// A resize is not an arrival: redirecting here would throw away a brief
-		// the reader is part-way through every time a window crossed 768px.
+		// the reader is part-way through every time a window crossed 64rem.
 		expect(goto).not.toHaveBeenCalled();
 	});
 });

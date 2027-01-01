@@ -29,11 +29,14 @@ describe("Button", () => {
 		["secondary", 48],
 		["danger", 48],
 		["quiet", 44],
-	] as const)("gives a finger a %s button %ipx tall", async (variant, height) => {
-		await render(Button, { props: { children, variant } });
-		const box = page.getByRole("button").element().getBoundingClientRect();
-		expect(box.height).toBeGreaterThanOrEqual(height);
-	});
+	] as const)(
+		"gives a finger a %s button %ipx tall",
+		async (variant, height) => {
+			await render(Button, { props: { children, variant } });
+			const box = page.getByRole("button").element().getBoundingClientRect();
+			expect(box.height).toBeGreaterThanOrEqual(height);
+		},
+	);
 
 	it("keeps its width and its focus while it works, and does not work twice", async () => {
 		const onclick = vi.fn();

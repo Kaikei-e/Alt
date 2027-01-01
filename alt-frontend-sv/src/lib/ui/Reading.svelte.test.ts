@@ -68,9 +68,7 @@ describe("ArticleRow", () => {
 		});
 		const row = page.getByRole("link", { name: LONG_JA });
 		await expect.element(row).toHaveAttribute("href", "/articles/1");
-		await expect
-			.element(page.getByText(LONG_JA))
-			.toHaveAttribute("lang", "ja");
+		await expect.element(page.getByText(LONG_JA)).toHaveAttribute("lang", "ja");
 		await page.getByText("19h left").click();
 		expect(onclick).toHaveBeenCalledOnce();
 	});
@@ -86,7 +84,8 @@ describe("ArticleRow", () => {
 		const view = await render(ArticleRow, {
 			props: { title: "Compaction", href: "/a" },
 		});
-		const title = () => getComputedStyle(page.getByText("Compaction").element());
+		const title = () =>
+			getComputedStyle(page.getByText("Compaction").element());
 		expect([title().color, title().fontWeight]).toEqual([
 			"rgb(26, 26, 26)",
 			"700",
@@ -96,9 +95,7 @@ describe("ArticleRow", () => {
 			"rgb(92, 92, 88)",
 			"500",
 		]);
-		await expect
-			.element(page.getByRole("link"))
-			.toHaveAccessibleName(/Read/);
+		await expect.element(page.getByRole("link")).toHaveAccessibleName(/Read/);
 	});
 
 	it("keeps the whole title in a narrow column", async () => {

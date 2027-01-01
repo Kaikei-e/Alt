@@ -59,7 +59,7 @@ export abstract class BasePage {
 	 * Wait for a loading spinner to disappear.
 	 */
 	async waitForLoadingComplete(
-		spinnerSelector = ".animate-spin",
+		spinnerSelector = ".a-wait, .animate-spin",
 		timeout = 15000,
 	): Promise<void> {
 		const spinner = this.page.locator(spinnerSelector);

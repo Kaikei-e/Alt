@@ -26,7 +26,7 @@ export class DesktopSettingsPage extends BasePage {
 		this.pageTitle = page
 			.getByRole("heading", { name: /settings|feeds/i })
 			.first();
-		this.loadingSpinner = page.locator(".animate-spin").first();
+		this.loadingSpinner = page.locator(".a-wait, .animate-spin").first();
 
 		this.feedList = page.locator("[data-testid='feed-list']");
 		this.addFeedInput = page.getByPlaceholder(/url|feed/i);

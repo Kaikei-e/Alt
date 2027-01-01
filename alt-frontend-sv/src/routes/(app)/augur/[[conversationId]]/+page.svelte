@@ -187,7 +187,7 @@ $effect(() => {
 		top: 0;
 		left: 0;
 		right: 0;
-		bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+		bottom: var(--bottom-nav);
 		overflow: hidden;
 	}
 

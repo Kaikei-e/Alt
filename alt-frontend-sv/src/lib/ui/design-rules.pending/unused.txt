@@ -1,4 +1,5 @@
 # No screen renders these. Delete a file together with its line.
+lib/components/desktop/augur/ChatInput.svelte
 lib/components/desktop/augur/ChatMessage.svelte
 lib/components/desktop/augur/CitationChip.svelte
 lib/components/desktop/augur/QuestionInput.svelte
@@ -32,5 +33,5 @@ lib/components/knowledge-trail/Footprint.svelte
 lib/components/knowledge-trail/TrailSearch.svelte
 lib/components/knowledge-trail/TrailSpine.svelte
 lib/components/mobile/recap/RecapCard.svelte
+lib/components/ui/accordion/accordion-content.svelte
 lib/components/ui/accordion/accordion-trigger.svelte
-lib/components/ui/textarea/textarea.svelte

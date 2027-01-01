@@ -43,8 +43,8 @@ describe("Segmented", () => {
 			"rgb(26, 26, 26)",
 		);
 		await view.rerender({ yours: true });
-		expect(getComputedStyle(chosen.element()).backgroundColor).toBe(
-			"rgb(29, 79, 145)",
-		);
+		await expect
+			.poll(() => getComputedStyle(chosen.element()).backgroundColor)
+			.toBe("rgb(29, 79, 145)");
 	});
 });

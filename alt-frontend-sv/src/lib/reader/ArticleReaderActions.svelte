@@ -347,6 +347,7 @@ const summaryUnavailableNoteId = `${uid}-summarize-unavailable`;
 		.action-link {
 			width: auto;
 			height: auto;
+			min-height: var(--target);
 			gap: 0.4rem;
 			padding: 0.4rem 0.75rem;
 			font-family: var(--font-body);

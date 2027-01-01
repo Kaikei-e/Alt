@@ -127,7 +127,7 @@ const formattedDate = $derived(
 );
 </script>
 
-<div class="min-h-screen pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))]">
+<div class="min-h-screen">
 	{#if loading}
 		<div class="flex justify-center py-16" data-testid="detail-loading">
 			<div class="w-[60px] h-[2px] relative overflow-hidden" style="background: var(--surface-border, #c8c8c8);">

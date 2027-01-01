@@ -105,7 +105,7 @@ test.describe("Desktop Tag Trail", () => {
 		await page.route(CONNECT_TAG_TRAIL_PATHS.fetchArticlesByTag, (route) =>
 			fulfillConnectError(route, "upstream"),
 		);
-		await page.setViewportSize({ width: 851, height: 393 });
+		await page.setViewportSize({ width: 1180, height: 820 });
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.clickTag("AI");
 
@@ -124,7 +124,7 @@ test.describe("Desktop Tag Trail", () => {
 		await page.route(CONNECT_TAG_TRAIL_PATHS.streamArticleTags, (route) =>
 			fulfillConnectStreamError(route, "internal", "upstream"),
 		);
-		await page.setViewportSize({ width: 851, height: 393 });
+		await page.setViewportSize({ width: 1180, height: 820 });
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.clickTag("AI");
 
