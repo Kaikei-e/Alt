@@ -35,7 +35,7 @@ const tags = $derived(
 	{/if}
 
 	{#if enrichment.summaryExcerpt}
-		<p class="t-body" lang={langOf(enrichment.summaryExcerpt)}>{enrichment.summaryExcerpt}</p>
+		<p class="t-body excerpt" lang={langOf(enrichment.summaryExcerpt)}>{enrichment.summaryExcerpt}</p>
 	{/if}
 	{#if tags}
 		<p class="t-meta slate" data-role="deck-tags">Tags: {tags}</p>
@@ -77,6 +77,13 @@ const tags = $derived(
 	}
 	article > * + * {
 		margin-top: var(--space-2);
+	}
+	.excerpt {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
 	}
 	.title {
 		display: inline-block;

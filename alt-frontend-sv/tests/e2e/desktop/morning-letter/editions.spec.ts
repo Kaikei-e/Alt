@@ -225,7 +225,7 @@ test.describe("Desktop Morning Letter editions", () => {
 		);
 		await desktopMorningLetterPage.goto();
 		await previousEdition(page).click();
-		await page.getByRole("button", { name: "Write it now" }).click();
+		await page.getByRole("button", { name: "Write today's letter" }).click();
 		await expect(page.getByRole("button", { name: "Writing" })).toBeVisible();
 		await page.goBack();
 		await expect(latestLead(page)).toBeVisible();

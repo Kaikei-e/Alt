@@ -111,3 +111,38 @@ export function deriveWithinHours(targetDate: string | undefined): number {
 
 	return clamped;
 }
+
+// Nothing maps a number in the letter to a source, so the markers say nothing.
+export function stripMarkers(text: string): string {
+	return text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\](?!\()/g, "");
+}
+
+/** One entry per address; `numberOf[i]` is the entry the i-th citation stands in. */
+export function groupCitations<T extends { url: string }>(
+	citations: readonly T[],
+): { cited: T[]; numberOf: number[] } {
+	const cited: T[] = [];
+	const numberOf = citations.map((citation) => {
+		const found = cited.findIndex((c) => c.url && c.url === citation.url);
+		return found >= 0 ? found + 1 : cited.push(citation);
+	});
+	return { cited, numberOf };
+}
+
+/** Runs on sanitised HTML and adds nothing but numbers and `prefix`, which the caller makes up. */
+export function linkMarkers(
+	html: string,
+	numberOf: readonly number[],
+	prefix: string,
+): string {
+	const linked = html.replace(/\[(\d+)\](?![^<]*>)/g, (marker, n: string) => {
+		const at = numberOf[Number(n) - 1];
+		return at
+			? `<a class="a-cite" href="#${prefix}-${at}" data-cite="${at}" aria-label="Source ${at}">${at}</a>`
+			: marker;
+	});
+	return linked.replace(
+		/(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g,
+		"$1",
+	);
+}

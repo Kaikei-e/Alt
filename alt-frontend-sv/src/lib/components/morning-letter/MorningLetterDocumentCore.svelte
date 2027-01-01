@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import SurfaceStatusBanner from "#lib/components/recap/SurfaceStatusBanner.svelte";
 import { convertProtoSurfaceStatus } from "#lib/connect/recap.js";
 import type {
@@ -11,7 +12,7 @@ import { evaluateSurfaceStatus } from "#lib/utils/surface-status.js";
 import ArticleDeck from "./ArticleDeck.svelte";
 import LetterSources from "./LetterSources.svelte";
 import MorningLetterSectionCore from "./MorningLetterSectionCore.svelte";
-import { orderSections } from "./morning-letter-document";
+import { orderSections, stripMarkers } from "./morning-letter-document";
 import SinceYesterdayBand from "./SinceYesterdayBand.svelte";
 import ThroughLineHero from "./ThroughLineHero.svelte";
 
@@ -26,6 +27,8 @@ type Props = {
 	enrichmentsError?: boolean;
 	onRetryEnrichments?: () => void;
 	onPreviousLetterSelected?: (targetDate: string) => void;
+	/** The question box, which sits between the sources and the related stories. */
+	ask?: Snippet;
 };
 
 let {
@@ -39,13 +42,14 @@ let {
 	enrichmentsError = false,
 	onRetryEnrichments,
 	onPreviousLetterSelected,
+	ask,
 }: Props = $props();
 
-const id = $props.id();
 const orderedSections = $derived(orderSections(letter.body?.sections ?? []));
 const surfaceStatus = $derived(convertProtoSurfaceStatus(letter.surfaceStatus));
 const isCurrent = $derived(evaluateSurfaceStatus(surfaceStatus).isCurrent);
 const throughLine = $derived(letter.body?.throughLine ?? "");
+const lead = $derived(stripMarkers(letter.body?.lead ?? ""));
 const previousRef = $derived(letter.body?.previousLetterRef);
 const about = $derived(
 	[
@@ -66,34 +70,9 @@ const named = $derived(
 		return article?.articleTitle ? [article] : [];
 	}),
 );
-const citedBy = $derived(
-	new Map(
-		orderedSections.map((section) => [
-			section.key,
-			named.flatMap((article, i) =>
-				sources.some(
-					(s) =>
-						s.sectionKey === section.key && s.articleId === article.articleId,
-				)
-					? [i + 1]
-					: [],
-			),
-		]),
-	),
-);
-
-let document_: HTMLElement;
-
-// A followed hash would add a history entry.
-function showSource(event: MouseEvent, n: number) {
-	event.preventDefault();
-	const source = document_.querySelector(`#${id}-${n}`);
-	source?.scrollIntoView({ block: "nearest" });
-	source?.querySelector<HTMLElement>("a")?.focus();
-}
 </script>
 
-<article bind:this={document_} class="letter">
+<article class="letter">
 	<SurfaceStatusBanner {surfaceStatus} />
 
 	{#if about}
@@ -102,8 +81,8 @@ function showSource(event: MouseEvent, n: number) {
 	{#if throughLine}
 		<ThroughLineHero {throughLine} />
 	{/if}
-	{#if letter.body?.lead}
-		<p class="t-body" lang={langOf(letter.body.lead)}>{letter.body.lead}</p>
+	{#if lead}
+		<p class="t-body" lang={langOf(lead)}>{lead}</p>
 	{/if}
 
 	{#if previousRef}
@@ -115,7 +94,7 @@ function showSource(event: MouseEvent, n: number) {
 	{/if}
 
 	{#each orderedSections as section (section.key)}
-		<MorningLetterSectionCore {section} cited={citedBy.get(section.key)} idPrefix={id} oncite={showSource} />
+		<MorningLetterSectionCore {section} />
 	{/each}
 
 	<LetterSources
@@ -124,8 +103,9 @@ function showSource(event: MouseEvent, n: number) {
 		loading={sourcesLoading}
 		error={sourcesError}
 		onretry={onRetrySources}
-		idPrefix={id}
 	/>
+
+	{@render ask?.()}
 
 	<ArticleDeck
 		{enrichments}

@@ -17,9 +17,15 @@ test.describe("Mobile Morning Letter", () => {
 			CONNECT_RPC_PATHS.morningLetterGetLatest,
 			async (route) => {
 				await route.fulfill({
-					status: 404,
+					status: 200,
 					contentType: "application/json",
-					body: JSON.stringify({ code: "not_found", message: "no letter" }),
+					body: JSON.stringify({
+						letter: {
+							id: "letter-1",
+							targetDate: "2026-04-07",
+							body: { lead: "Databases got smaller." },
+						},
+					}),
 				});
 			},
 		);
@@ -72,6 +78,9 @@ test.describe("Mobile Morning Letter", () => {
 	}) => {
 		await page.route(CONNECT_RPC_PATHS.morningLetterRegenerate, (route) =>
 			fulfillConnectError(route, "upstream"),
+		);
+		await page.route(CONNECT_RPC_PATHS.morningLetterGetLatest, (route) =>
+			fulfillConnectError(route, "no letter", "not_found", 404),
 		);
 		await mobileMorningLetterPage.goto();
 		const generate = page.getByRole("button", {

@@ -19,9 +19,15 @@ test.describe("Desktop Morning Letter Chat", () => {
 			CONNECT_RPC_PATHS.morningLetterGetLatest,
 			async (route) => {
 				await route.fulfill({
-					status: 404,
+					status: 200,
 					contentType: "application/json",
-					body: JSON.stringify({ code: "not_found", message: "no letter" }),
+					body: JSON.stringify({
+						letter: {
+							id: "letter-1",
+							targetDate: "2026-04-07",
+							body: { lead: "Databases got smaller." },
+						},
+					}),
 				});
 			},
 		);
@@ -30,7 +36,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 	test("renders the screen name and the question box", async () => {
 		await morningLetterPage.goto();
 
-		// With no letter there is no edition day, only the screen's name
+		// The screen's name and the edition's day
 		await expect(morningLetterPage.pageTitle).toContainText("Morning Letter");
 
 		await morningLetterPage.waitForChatReady();

@@ -42,7 +42,6 @@ let root: HTMLElement;
 async function focusHeading() {
 	await tick();
 	const heading = root.querySelector<HTMLElement>("h1");
-	if (heading) heading.tabIndex = -1;
 	heading?.focus();
 }
 
@@ -105,11 +104,16 @@ function handlePreviousLetterSelected(targetDate: string) {
 				enrichmentsError={ml.enrichmentsError}
 				onRetryEnrichments={ml.retryEnrichments}
 				onPreviousLetterSelected={handlePreviousLetterSelected}
-			/>
-		{/if}
-
-		{#if canAsk}
-			<MorningLetterChat {withinHours} {targetDate} secondary={!ml.letter} />
+			>
+				{#snippet ask()}
+					<!-- A thread belongs to the edition it was asked about; the draft is kept. -->
+					{#if canAsk}
+						{#key ml.letter?.id}
+							<MorningLetterChat {withinHours} {targetDate} />
+						{/key}
+					{/if}
+				{/snippet}
+			</MorningLetterDocumentCore>
 		{/if}
 	</div>
 </div>

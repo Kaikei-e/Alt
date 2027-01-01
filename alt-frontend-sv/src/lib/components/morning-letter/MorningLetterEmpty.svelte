@@ -32,7 +32,7 @@ const title = $derived(
 		{#snippet actions()}
 			{#if onRegenerate}
 				<Button busy={regenerating} busyLabel="Writing" data-role="regenerate-cta" onclick={onRegenerate}>
-					Write it now
+					{requestedDate ? "Write today's letter" : "Write it now"}
 				</Button>
 			{/if}
 		{/snippet}
@@ -41,8 +41,10 @@ const title = $derived(
 		<p class="t-meta slate" role="alert">{regenerateDisabledReason}</p>
 	{/if}
 
-	<Section title="While you wait">
-		<ArticleRow title="Today" href="/today" />
-		<ArticleRow title="3-Day Recap" href="/recap" />
-	</Section>
+	{#if !requestedDate}
+		<Section title="While you wait">
+			<ArticleRow title="Today" href="/today" />
+			<ArticleRow title="3-Day Recap" href="/recap" />
+		</Section>
+	{/if}
 </div>
