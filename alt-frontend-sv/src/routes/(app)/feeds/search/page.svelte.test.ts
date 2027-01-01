@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { searchFeedsClient } from "#lib/api/client/feeds.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 
 // Only the leaf module is mocked, so that every import path meets the same spy.
@@ -72,6 +73,8 @@ describe("/feeds/search", () => {
 		mockPageState.url = new URL("http://localhost/feeds/search?q=runes");
 		gotoMock.mockReset();
 		vi.mocked(openReaderOverlay).mockReset();
+		vi.restoreAllMocks();
+		vi.spyOn(readTodayQueue, "refresh").mockResolvedValue(undefined);
 		vi.mocked(searchFeedsClient).mockReset();
 		vi.mocked(searchFeedsClient).mockResolvedValue({
 			results: [HIT],
@@ -132,22 +135,53 @@ describe("/feeds/search", () => {
 		expect(searchFeedsClient).toHaveBeenCalledTimes(1);
 	});
 
-	it("refuses words shorter than two letters and asks nothing", async () => {
-		mockPageState.url = new URL("http://localhost/feeds/search");
+	it("searches a single letter, as the All link can send one", async () => {
+		mockPageState.url = new URL("http://localhost/feeds/search?q=a");
 		await render(Page);
 
-		await box().fill("a");
-		await search().click();
+		await expect.element(page.getByText(HIT.title)).toBeVisible();
+		expect(words()).toEqual(["a"]);
+	});
+
+	it("says why a longer query than the field takes is not searched", async () => {
+		mockPageState.url = new URL(
+			`http://localhost/feeds/search?q=${"a".repeat(101)}`,
+		);
+		await render(Page);
 
 		await expect
-			.element(page.getByText("Search query must be at least 2 characters"))
+			.element(page.getByText("Search query must be at most 100 characters"))
 			.toBeVisible();
 		expect(searchFeedsClient).not.toHaveBeenCalled();
+	});
+
+	it("takes new words while the last ones are still on their way", async () => {
+		const slow = Promise.withResolvers<Answer>();
+		vi.mocked(searchFeedsClient)
+			.mockReturnValueOnce(slow.promise)
+			.mockResolvedValueOnce(answer(["About signals"]));
+		await render(Page);
+
+		await box().fill("signals");
+		await search().click();
+
+		await expect.element(page.getByText("About signals")).toBeVisible();
+		slow.resolve(answer(["Late runes"]));
 		await expect
-			.element(
-				page.getByText("Search your articles by title, content or author."),
-			)
-			.toBeVisible();
+			.element(page.getByText("Late runes"))
+			.not.toBeInTheDocument();
+	});
+
+	it("marks a result that is already in Read today", async () => {
+		vi.spyOn(readTodayQueue, "isQueued").mockImplementation(
+			(id) => id === "art-1",
+		);
+		await render(Page);
+
+		await expect
+			.element(page.getByText(/in Read today/))
+			.toBeInTheDocument();
+		expect(readTodayQueue.refresh).toHaveBeenCalledTimes(1);
 	});
 
 	it("puts the words of a new search in the address", async () => {
@@ -238,16 +272,67 @@ describe("/feeds/search", () => {
 		).toHaveLength(3);
 	});
 
-	it("stops when a page brings nothing new", async () => {
+	it("keeps paging forward when an entire page contains only repeated article_ids", async () => {
 		vi.mocked(searchFeedsClient)
-			.mockResolvedValueOnce(answer(["First"], 20))
-			.mockResolvedValue(answer(["First"], 40));
+			.mockResolvedValueOnce(answer(["First", "Second"], 2))
+			.mockResolvedValueOnce(answer(["First", "Second"], 4))
+			.mockResolvedValueOnce(answer(["Third"]));
 		await render(Page);
 
+		await expect.element(page.getByText("3 articles")).toBeVisible();
+		expect(
+			vi.mocked(searchFeedsClient).mock.calls.map((call) => call[1]),
+		).toEqual([undefined, 2, 4]);
+	});
+
+	it("stops when the cursor does not move forward", async () => {
+		vi.mocked(searchFeedsClient)
+			.mockResolvedValueOnce(answer(["First"], 20))
+			.mockResolvedValue(answer(["First"], 20));
+		await render(Page);
+
+		await expect.element(page.getByText("No more results to load")).toBeVisible();
+		expect(searchFeedsClient).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not call the list complete when it stops at 200", async () => {
+		const titles = Array.from({ length: 200 }, (_, i) => `Hit ${i}`);
+		vi.mocked(searchFeedsClient).mockResolvedValue(answer(titles, 200));
+		await render(Page);
+
+		await expect.element(page.getByText("200 shown")).toBeVisible();
+		await expect
+			.element(page.getByText("Showing the first 200 results."))
+			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("No more results to load"))
-			.toBeVisible();
-		expect(searchFeedsClient).toHaveBeenCalledTimes(2);
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Load more" }))
+			.not.toBeInTheDocument();
+		expect(searchFeedsClient).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the focus in the list when the last page takes Load more away", async () => {
+		vi.stubGlobal(
+			"IntersectionObserver",
+			class {
+				observe() {}
+				unobserve() {}
+				disconnect() {}
+			},
+		);
+		vi.mocked(searchFeedsClient)
+			.mockResolvedValueOnce(answer(["First"], 20))
+			.mockResolvedValueOnce(answer(["Second"]));
+		await render(Page);
+
+		await page.getByRole("button", { name: "Load more" }).click();
+
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toContain("Second");
+		vi.unstubAllGlobals();
 	});
 
 	it("drops a page of the search before", async () => {

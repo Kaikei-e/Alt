@@ -115,6 +115,20 @@ describe("/articles/by-tag page", () => {
 		await expect.element(page.getByText("TechBlog")).toBeVisible();
 	});
 
+	it("rules off the list under the tag, and names where a tag comes from", async () => {
+		await render(Page);
+
+		await expect.element(page.getByTestId("article-list")).toBeVisible();
+		const list = document.querySelector('[data-testid="article-list"]');
+		expect(getComputedStyle(list as Element).borderTopStyle).toBe("solid");
+
+		pageState.url = new URL("http://localhost/articles/by-tag");
+		await render(Page);
+		await expect
+			.element(page.getByText("Pick a tag in Search to see its articles."))
+			.toBeInTheDocument();
+	});
+
 	it("never hands an unsafe address to a link or to the reader", async () => {
 		fetchArticlesByTagMock.mockResolvedValueOnce({
 			articles: [

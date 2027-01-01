@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { GlobalSearchResult } from "#lib/connect/global_search.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 
 const { pageState } = vi.hoisted(() => {
 	const value: { url: URL } = {
@@ -87,6 +88,8 @@ describe("/search/+page.svelte", () => {
 		gotoMock.mockReset();
 		searchEverythingMock.mockReset();
 		searchEverythingMock.mockResolvedValue(SEARCH_RESULT);
+		vi.restoreAllMocks();
+		vi.spyOn(readTodayQueue, "refresh").mockResolvedValue(undefined);
 	});
 
 	it("is named Search and has one primary action", async () => {
@@ -223,5 +226,66 @@ describe("/search/+page.svelte", () => {
 			reset: false,
 		});
 		await expect.element(page.getByText("Raft Consensus Paper")).toBeVisible();
+	});
+
+	it("takes new words while the last ones are still on their way", async () => {
+		pageState.url = new URL("http://localhost/search?q=slow");
+		searchEverythingMock.mockReturnValueOnce(new Promise(() => {}));
+		await render(Page);
+
+		await box().fill("raft");
+		await page.getByRole("button", { name: "Search", exact: true }).click();
+
+		await expect.element(page.getByText("Raft Consensus Paper")).toBeVisible();
+	});
+
+	it("offers Clear as soon as words are typed, and while it searches", async () => {
+		pageState.url = new URL("http://localhost/search");
+		searchEverythingMock.mockReturnValue(new Promise(() => {}));
+		await render(Page);
+		const clear = page.getByRole("button", { name: "Clear" });
+		await expect.element(clear).not.toBeInTheDocument();
+
+		await box().fill("raft");
+		await expect.element(clear).toBeVisible();
+		await page.getByRole("button", { name: "Search", exact: true }).click();
+		await box().fill("");
+		await expect.element(clear).toBeVisible();
+		await clear.click();
+
+		await expect
+			.element(page.getByText("Search your articles, recaps and tags."))
+			.toBeVisible();
+	});
+
+	it("says it is searching during a Retry that has nothing to show yet", async () => {
+		searchEverythingMock.mockRejectedValueOnce(
+			new ConnectError("Please try again.", Code.Unavailable),
+		);
+		await render(Page);
+		await expect.element(page.getByRole("alert")).toBeVisible();
+		searchEverythingMock.mockReturnValueOnce(new Promise(() => {}));
+
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.element(page.getByRole("status")).toHaveTextContent(
+			"Searching…",
+		);
+		await expect
+			.element(page.getByText("Search your articles, recaps and tags."))
+			.not.toBeInTheDocument();
+		await expect.poll(focused).toBe("search");
+	});
+
+	it("marks a hit that is already in Read today", async () => {
+		vi.spyOn(readTodayQueue, "isQueued").mockImplementation(
+			(id) => id === "art-1",
+		);
+		await render(Page);
+
+		await expect
+			.element(page.getByText(/in Read today/))
+			.toBeInTheDocument();
+		expect(readTodayQueue.refresh).toHaveBeenCalledTimes(1);
 	});
 });
