@@ -48,16 +48,19 @@ describe("Augur history page", () => {
 		deleteAugurConversation.mockReset().mockResolvedValue(undefined);
 	});
 
+	const rowDelete = (title: string) =>
+		page.getByRole("button", { name: `Delete conversation: ${title}` });
+	const confirm = () =>
+		page
+			.getByRole("group", { name: "Delete this conversation?" })
+			.getByRole("button", { name: "Delete conversation" });
+
 	for (const width of [1280, 393]) {
 		it(`deletes nothing when the delete button is tapped twice at ${width}px`, async () => {
 			await page.viewport(width, 800);
 			await render(Page);
 
-			const deleteButtons = page.getByRole("button", {
-				name: "Delete conversation",
-			});
-			await expect.element(deleteButtons.first()).toBeVisible();
-			await deleteButtons.first().dblClick();
+			await rowDelete("Conversation first").dblClick();
 			await settle();
 
 			expect(deletedIds()).toEqual([]);
@@ -68,38 +71,82 @@ describe("Augur history page", () => {
 		await page.viewport(1280, 800);
 		await render(Page);
 
-		await page
-			.getByRole("button", { name: "Delete conversation" })
-			.first()
-			.click();
-		const dialog = page.getByRole("dialog");
+		await rowDelete("Conversation first").click();
 		await expect
-			.element(dialog.getByText("Conversation first", { exact: false }))
+			.element(page.getByText("2 messages will be gone"))
 			.toBeVisible();
-		await dialog.getByRole("button", { name: "Delete" }).dblClick();
+		await confirm().dblClick();
 		await settle();
 
 		expect(deletedIds()).toEqual(["first"]);
 		expect(page.getByText("Conversation first").elements()).toHaveLength(0);
-		await expect.element(page.getByText("Conversation second")).toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: /^Conversation second/ }))
+			.toHaveFocus();
 	});
 
 	it("keeps the conversation when the confirmation is dismissed, and asks again next time", async () => {
 		await page.viewport(1280, 800);
 		await render(Page);
 
-		const deleteButton = page
-			.getByRole("button", { name: "Delete conversation" })
-			.first();
-		const dialog = page.getByRole("dialog");
+		await rowDelete("Conversation first").click();
+		const keep = page.getByRole("button", { name: "Keep it" });
+		await expect.element(keep).toHaveFocus();
+		await keep.click();
 
-		await deleteButton.click();
-		await dialog.getByRole("button", { name: "Close" }).click();
-		await expect.element(dialog).not.toBeInTheDocument();
+		await expect.element(rowDelete("Conversation first")).toHaveFocus();
 		expect(deletedIds()).toEqual([]);
 
-		await deleteButton.click();
-		await expect.element(dialog).toBeVisible();
+		await rowDelete("Conversation first").click();
+		await expect.element(confirm()).toBeVisible();
+	});
+
+	it("ignores a confirmation that slid under the finger from another row", async () => {
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await rowDelete("Conversation first").click();
+		await rowDelete("Conversation second").click();
+		await confirm().click();
+
+		expect(deletedIds()).toEqual([]);
+	});
+
+	it("brings the row back and says so when deleting fails", async () => {
+		deleteAugurConversation.mockRejectedValue(new Error("boom"));
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await rowDelete("Conversation first").click();
+		await confirm().click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent(
+				"Could not delete this conversation. It is still here.",
+			);
+		await expect.element(rowDelete("Conversation first")).toBeVisible();
+	});
+
+	it("leads back to Ask Augur and counts the conversations once all are listed", async () => {
+		await page.viewport(393, 800);
+		await render(Page);
+
+		await expect.element(page.getByText("3 conversations")).toBeVisible();
+		await expect
+			.element(page.getByRole("link", { name: "Ask Augur" }))
+			.toHaveAttribute("href", "/augur");
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "History" }))
+			.toBeVisible();
+	});
+
+	it("does not call the history empty before it has been asked for", async () => {
+		listAugurConversations.mockReset().mockReturnValue(new Promise(() => {}));
+		await render(Page);
+
+		await expect.element(page.getByText("Loading your history…")).toBeVisible();
+		expect(page.getByText("No conversations yet").elements()).toHaveLength(0);
 	});
 
 	it("says why the list is missing instead of claiming there is none, and can retry", async () => {
@@ -113,6 +160,9 @@ describe("Augur history page", () => {
 		await page.viewport(1280, 800);
 		await render(Page);
 
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Could not load your history.");
 		await expect
 			.element(page.getByRole("alert"))
 			.toHaveTextContent("Service unavailable");

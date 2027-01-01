@@ -21,14 +21,11 @@ const { pageState } = vi.hoisted(() => {
 
 vi.mock("$app/state", () => ({ page: pageState }));
 
-const { gotoMock, listReportsMock } = vi.hoisted(() => ({
-	gotoMock: vi.fn(),
+const { listReportsMock } = vi.hoisted(() => ({
 	listReportsMock: vi.fn(),
 }));
 
-vi.mock("$app/navigation", () => ({
-	goto: gotoMock,
-}));
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
 vi.mock("#lib/connect/acolyte.js", () => ({
 	listReports: listReportsMock,
@@ -36,61 +33,94 @@ vi.mock("#lib/connect/acolyte.js", () => ({
 
 import Page from "./+page.svelte";
 
-async function settle(ms = 200) {
-	await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-describe("Desktop /acolyte/+page.svelte", () => {
+describe("/acolyte", () => {
 	beforeEach(async () => {
 		await page.viewport(1280, 800);
 		pageState.url = new URL("http://localhost/acolyte");
-		gotoMock.mockReset();
 		listReportsMock.mockReset();
 		listReportsMock.mockResolvedValue({
 			reports: MOCK_REPORT_SUMMARIES,
+			hasMore: false,
 		});
 	});
 
-	it("renders .report-card list rows and does NOT render any play or run button on the list view", async () => {
-		const { container } = await render(Page);
-		await settle(250);
+	for (const width of [1280, 393]) {
+		it(`lists every report as a link, title first, with no run button, at ${width}px`, async () => {
+			await page.viewport(width, 800);
+			const { container } = await render(Page);
 
-		const cards = container.querySelectorAll(".report-card");
-		expect(cards.length).toBe(MOCK_REPORT_SUMMARIES.length);
+			await expect
+				.element(page.getByTestId("report-card-rpt-001"))
+				.toHaveAttribute("href", "/acolyte/reports/rpt-001");
+			const cards = container.querySelectorAll(".report-card");
+			expect(cards.length).toBe(MOCK_REPORT_SUMMARIES.length);
+			expect(cards[0]?.textContent).toMatch(
+				/AI Semiconductor Supply Chain Analysis.*Weekly Briefing · Edition 2 · Apr 7/s,
+			);
+			expect(cards[3]?.textContent).toContain(
+				"Custom · No edition yet · Apr 1",
+			);
+			for (const el of container.querySelectorAll("button, a")) {
+				const label = `${el.textContent} ${el.getAttribute("aria-label") ?? ""}`;
+				expect(label.toLowerCase()).not.toMatch(
+					/\b(play|run|start run|generate)\b/,
+				);
+			}
+		});
+	}
+
+	it("says something on the right only while a report is being made or has failed", async () => {
+		const { container } = await render(Page);
+		await expect.element(page.getByTestId("report-card-rpt-001")).toBeVisible();
+
+		expect(
+			[...container.querySelectorAll(".report-card")].map(
+				(card) => card.querySelector(".a-status")?.textContent?.trim() ?? "",
+			),
+		).toEqual(["", "Writing", "Failed", ""]);
+	});
+
+	it("is named like the menu entry, links to New report and counts the reports", async () => {
+		await render(Page);
 
 		await expect
-			.element(page.getByText("AI Semiconductor Supply Chain Analysis"))
-			.toBeInTheDocument();
+			.element(page.getByRole("heading", { level: 1, name: "Acolyte Reports" }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("link", { name: "New report" }))
+			.toHaveAttribute("href", "/acolyte/new");
+		await expect.element(page.getByText("4 reports")).toBeVisible();
+	});
 
-		const buttons = Array.from(container.querySelectorAll("button, a"));
-		for (const btn of buttons) {
-			const label = (
-				btn.textContent +
-				" " +
-				(btn.getAttribute("aria-label") ?? "")
-			).toLowerCase();
-			expect(label).not.toMatch(/\b(play|run|start run|generate)\b/);
-		}
+	it("does not claim to have counted them all when there are more", async () => {
+		listReportsMock.mockResolvedValue({
+			reports: MOCK_REPORT_SUMMARIES,
+			hasMore: true,
+		});
+		await render(Page);
+
+		await expect.element(page.getByText("The 4 newest reports")).toBeVisible();
+	});
+
+	it("says that it is loading", async () => {
+		listReportsMock.mockReturnValue(new Promise(() => {}));
+		await render(Page);
+
+		await expect.element(page.getByText("Loading your reports…")).toBeVisible();
 	});
 
 	it("renders ?deleted= confirmation banner and allows dismissing it", async () => {
 		pageState.url = new URL(
 			"http://localhost/acolyte?deleted=Q2+Market+Outlook",
 		);
+		await render(Page);
 
-		const { container } = await render(Page);
-		await settle(250);
-
-		const banner = container.querySelector(".deleted-banner");
-		expect(banner).not.toBeNull();
-		await expect
-			.element(page.getByRole("status").getByText("Q2 Market Outlook"))
-			.toBeInTheDocument();
+		const banner = page.getByTestId("deleted-notice");
+		await expect.element(banner).toHaveTextContent("Q2 Market Outlook");
+		await expect.element(banner).toHaveAttribute("role", "status");
 
 		await page.getByRole("button", { name: "Dismiss" }).click();
-		await settle(100);
-
-		expect(container.querySelector(".deleted-banner")).toBeNull();
+		await expect.element(banner).not.toBeInTheDocument();
 	});
 });
 
@@ -106,12 +136,13 @@ describe("/acolyte when the reports cannot be read", () => {
 			await render(Page);
 
 			await expect
-				.element(page.getByRole("alert").getByText("Bad Gateway"))
-				.toBeVisible();
+				.element(page.getByRole("alert"))
+				.toHaveTextContent("Could not load reports.");
+			await expect
+				.element(page.getByRole("alert"))
+				.toHaveTextContent("Bad Gateway");
 			expect(
-				page
-					.getByText(/No reports have been composed yet|0 reports/)
-					.elements(),
+				page.getByText(/No reports yet|0 reports/).elements(),
 			).toHaveLength(0);
 
 			await page.getByRole("button", { name: "Retry" }).click();
@@ -127,9 +158,7 @@ describe("/acolyte when the reports cannot be read", () => {
 		listReportsMock.mockReset().mockResolvedValue({ reports: [] });
 		await render(Page);
 
-		await expect
-			.element(page.getByText("No reports have been composed yet."))
-			.toBeVisible();
+		await expect.element(page.getByText("No reports yet.")).toBeVisible();
 		expect(page.getByRole("alert").elements()).toHaveLength(0);
 	});
 });
