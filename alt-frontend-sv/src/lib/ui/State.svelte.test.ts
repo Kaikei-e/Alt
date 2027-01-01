@@ -72,6 +72,22 @@ describe("StateBlock", () => {
 		expect(style.animationFillMode).toBe("both");
 	});
 
+	it("keeps Retry and the focus while it tries again", async () => {
+		const onretry = vi.fn();
+		const view = await render(StateBlock, {
+			props: { state: "error", title: "Could not load your library.", onretry },
+		});
+		const retry = page.getByRole("button", { name: "Retry" });
+		await retry.click();
+		expect(onretry).toHaveBeenCalledOnce();
+		await view.rerender({ busy: true });
+		await expect
+			.element(page.getByRole("button", { name: "Trying again…" }))
+			.toHaveFocus();
+		(page.getByRole("button").element() as HTMLElement).click();
+		expect(onretry).toHaveBeenCalledOnce();
+	});
+
 	it("says what belongs here when there is nothing", async () => {
 		await render(StateBlock, {
 			props: {
@@ -108,6 +124,29 @@ describe("StateBlock", () => {
 describe("Confirm", () => {
 	afterEach(() => {
 		document.body.replaceChildren();
+	});
+
+	it("keeps a long answer on one line beside the harmless one", async () => {
+		const { container } = await render(Confirm, {
+			props: {
+				title: "Delete this conversation?",
+				confirmLabel: "Delete conversation",
+				returnTo: () => null,
+				onconfirm: vi.fn(),
+				oncancel: vi.fn(),
+			},
+		});
+		(container as HTMLElement).style.width = "318px";
+		const button = (name: string) =>
+			page.getByRole("button", { name }).element();
+		const remove = button("Delete conversation");
+		const words = document.createRange();
+		words.selectNodeContents(remove);
+		expect(words.getClientRects()).toHaveLength(1);
+		expect(button("Keep it").getBoundingClientRect().top).toBe(
+			remove.getBoundingClientRect().top,
+		);
+		expect(container.scrollWidth).toBeLessThanOrEqual(318);
 	});
 
 	it("asks in place, starting from the harmless answer", async () => {

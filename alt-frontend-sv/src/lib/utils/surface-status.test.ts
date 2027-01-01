@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { convertProtoSurfaceStatus } from "#lib/connect/recap.js";
 import type { RecapSurfaceStatus as ProtoRecapSurfaceStatus } from "#lib/gen/alt/recap/v2/surface_status_pb.js";
+import { formatDate, formatTime } from "#lib/ui/format.js";
 import {
 	evaluateSurfaceStatus,
 	formatSurfaceTimestamp,
@@ -8,18 +9,13 @@ import {
 } from "./surface-status";
 
 function expectedLocaleTimestamp(iso: string): string {
-	return new Date(iso).toLocaleString("en-US", {
-		month: "short",
-		day: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-	});
+	return `${formatDate(iso)}, ${formatTime(iso)}`;
 }
 
 describe("formatSurfaceTimestamp", () => {
-	it("formats valid ISO timestamp to locale date/time string", () => {
-		const iso = "2026-09-22T17:00:00Z";
-		expect(formatSurfaceTimestamp(iso)).toBe(expectedLocaleTimestamp(iso));
+	it("writes the time the way every other screen does", () => {
+		const evening = new Date(new Date().getFullYear(), 8, 22, 17, 5);
+		expect(formatSurfaceTimestamp(evening.toISOString())).toBe("Sep 22, 17:05");
 	});
 
 	it("returns empty string on empty or invalid timestamp", () => {

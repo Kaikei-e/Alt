@@ -4,6 +4,7 @@ import {
 	AnnotationStance,
 	type ArticleAnnotationItem,
 } from "#lib/connect/reading.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import {
 	buildArticleAugurHref,
 	MAX_CURATION_TEXT_LENGTH,
@@ -29,6 +30,8 @@ let resolveNote = $state("");
 let isResolving = $state(false);
 let hasFailed = $state(false);
 let announcement = $state("");
+// A form that closes moves the rows below it up, under a second tap.
+const moved = createPressHold();
 
 keepDraft(
 	() => (resolvingId ? `resolve:${resolvingId}` : null),
@@ -61,13 +64,17 @@ async function focusRow(annotationId: string, selector: string) {
 }
 
 async function startResolve(annotationId: string) {
-	hasFailed = false;
-	resolveNote = "";
-	resolvingId = annotationId;
+	if (resolvingId !== annotationId) {
+		if (resolvingId) moved.start();
+		hasFailed = false;
+		resolveNote = "";
+		resolvingId = annotationId;
+	}
 	await focusRow(annotationId, "input");
 }
 
 function cancelResolve(annotationId: string) {
+	moved.start();
 	dropDraft(`resolve:${annotationId}`);
 	resolvingId = null;
 	resolveNote = "";
@@ -76,11 +83,12 @@ function cancelResolve(annotationId: string) {
 }
 
 async function submitResolve(annotationId: string) {
-	if (isResolving) return;
+	if (isResolving || moved.held()) return;
 	isResolving = true;
 	hasFailed = false;
 	if (await takeaways.resolve(annotationId, resolveNote.trim())) {
 		dropDraft(`resolve:${annotationId}`);
+		moved.start();
 		resolvingId = null;
 		resolveNote = "";
 		announcement = "Question marked as resolved";
@@ -120,7 +128,9 @@ async function submitResolve(annotationId: string) {
 							type="button"
 							aria-label="Remove takeaway"
 							aria-disabled={takeaways.removingId === ann.annotationId}
-							onclick={() => void takeaways.remove(ann.annotationId)}
+							onclick={() => {
+								if (!moved.held()) void takeaways.remove(ann.annotationId);
+							}}
 						>
 							Remove
 						</button>

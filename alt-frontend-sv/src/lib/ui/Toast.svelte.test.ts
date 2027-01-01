@@ -96,6 +96,35 @@ describe("Toast", () => {
 		expect(onDismiss).toHaveBeenCalledExactlyOnceWith("t-1");
 	});
 
+	it("keeps the second tap of its button from what was underneath", async () => {
+		const under = document.createElement("button");
+		under.style.cssText = "position:fixed;inset:0";
+		const pressed = vi.fn();
+		under.addEventListener("click", pressed);
+		document.body.prepend(under);
+		const view = await render(Toast, {
+			props: { items: [undo], onDismiss: vi.fn() },
+		});
+		const button = page.getByRole("button", { name: "Undo" }).element();
+		const { x, y, width, height } = button.getBoundingClientRect();
+		const at = { clientX: x + width / 2, clientY: y + height / 2 };
+		button.dispatchEvent(new MouseEvent("click", { bubbles: true, ...at }));
+		await view.rerender({ items: [] });
+
+		const tap = (point: { clientX: number; clientY: number }) =>
+			under.dispatchEvent(
+				new MouseEvent("click", { bubbles: true, cancelable: true, ...point }),
+			);
+		tap(at);
+		expect(pressed).not.toHaveBeenCalled();
+		tap({ clientX: 2, clientY: 2 });
+		expect(pressed).toHaveBeenCalledOnce();
+		await new Promise((done) => setTimeout(done, 600));
+		tap(at);
+		expect(pressed).toHaveBeenCalledTimes(2);
+		under.remove();
+	});
+
 	it("hands the focus back when it leaves or is replaced", async () => {
 		const before = document.createElement("button");
 		document.body.append(before);

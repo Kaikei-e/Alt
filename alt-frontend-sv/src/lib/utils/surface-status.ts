@@ -2,6 +2,7 @@ import type {
 	DegradationReason,
 	SurfaceStatus,
 } from "#lib/domain/recap/types.js";
+import { formatDate, formatTime } from "#lib/ui/format.js";
 
 export type SurfaceNoticeTone = "info" | "warning" | "error";
 
@@ -34,19 +35,7 @@ const DEGRADATION_CODE_MESSAGES: Record<string, string> = {
 };
 
 export function formatSurfaceTimestamp(iso: string): string {
-	if (!iso) return "";
-
-	const date = new Date(iso);
-	if (Number.isNaN(date.getTime())) {
-		return "";
-	}
-
-	return date.toLocaleString("en-US", {
-		month: "short",
-		day: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-	});
+	return [formatDate(iso), formatTime(iso)].filter(Boolean).join(", ");
 }
 
 export function getDegradationNoticeText(reason: DegradationReason): string {
