@@ -4,6 +4,7 @@ import {
 	RSS_FEED_LINKS_EMPTY_RESPONSE,
 	RSS_FEED_LINKS_LIST_RESPONSE,
 	RSS_FEED_REGISTER_RESPONSE,
+	RSS_SUBSCRIPTIONS_RESPONSE,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
 import { textContrast } from "../../helpers/a11y";
@@ -13,6 +14,9 @@ import { fulfillJson } from "../../utils/mockHelpers";
 test.describe("desktop settings feeds - manage feed links", () => {
 	test.beforeEach(async ({ page }) => {
 		// Mock the RSS service endpoints
+		await page.route("**/alt.feeds.v2.FeedService/ListSubscriptions", (route) =>
+			fulfillJson(route, RSS_SUBSCRIPTIONS_RESPONSE),
+		);
 		await page.route(CONNECT_RSS_PATHS.listRSSFeedLinks, (route) =>
 			fulfillJson(route, RSS_FEED_LINKS_LIST_RESPONSE),
 		);
@@ -24,15 +28,13 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		);
 	});
 
-	test("renders page with title and description", async ({ page }) => {
+	test("is named as the menu names it", async ({ page }) => {
 		await gotoDesktopRoute(page, "settings/feeds");
 
 		await expect(
-			page.getByRole("heading", { name: "Manage Feed Links" }),
+			page.getByRole("heading", { level: 1, name: "Feeds" }),
 		).toBeVisible();
-		await expect(
-			page.getByText("Add, edit, or remove RSS feed sources"),
-		).toBeVisible();
+		await expect(page).toHaveTitle("Feeds - Alt");
 	});
 
 	test("displays registered feed links after refresh", async ({ page }) => {
@@ -42,19 +44,14 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
 		// Wait for feeds to load by checking for the first feed URL
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
+		await expect(page.getByTitle("https://example.com/feed.xml")).toBeVisible({
 			timeout: 10000,
 		});
 
 		// Verify all feed URLs are displayed
-		await expect(page.getByText("https://blog.example.org/rss")).toBeVisible();
+		await expect(page.getByTitle("https://blog.example.org/rss")).toBeVisible();
 		await expect(
-			page.getByText("https://news.site.com/atom.xml"),
-		).toBeVisible();
-
-		// Verify count badge shows correct number (3 feeds)
-		await expect(
-			page.locator("h2").filter({ hasText: "Registered Feeds" }),
+			page.getByTitle("https://news.site.com/atom.xml"),
 		).toBeVisible();
 	});
 
@@ -63,37 +60,38 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.route(CONNECT_RSS_PATHS.listRSSFeedLinks, (route) =>
 			fulfillJson(route, RSS_FEED_LINKS_EMPTY_RESPONSE),
 		);
+		await page.route(
+			"**/alt.feeds.v2.FeedService/GetFeedInflowStats",
+			(route) => fulfillJson(route, { stats: [], windowDays: 30 }),
+		);
 
 		await gotoDesktopRoute(page, "settings/feeds");
 
 		// Click refresh to trigger client-side fetch
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
-		await expect(
-			page.getByText(
-				"No feeds registered yet. Add your first feed using the form.",
-			),
-		).toBeVisible();
+		await expect(page.getByText("No feeds yet.")).toBeVisible();
 	});
 
 	test("shows add feed form with input and button", async ({ page }) => {
 		await gotoDesktopRoute(page, "settings/feeds");
 
-		await expect(page.getByText("Add New Feed")).toBeVisible();
 		await expect(
-			page.getByPlaceholder("https://example.com/feed.xml"),
+			page.getByRole("textbox", { name: "Add a feed" }),
 		).toBeVisible();
-		await expect(page.getByRole("button", { name: "Add Feed" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Add feed" })).toBeVisible();
 	});
 
 	test("validates empty URL on form submission", async ({ page }) => {
 		await gotoDesktopRoute(page, "settings/feeds");
 
 		// Click Add Feed without entering URL
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
 		// Should show validation error
-		await expect(page.getByText("Please enter the RSS URL.")).toBeVisible();
+		await expect(
+			page.getByText("Enter the address of the feed."),
+		).toBeVisible();
 	});
 
 	test("validates invalid URL format", async ({ page }) => {
@@ -101,9 +99,9 @@ test.describe("desktop settings feeds - manage feed links", () => {
 
 		// Enter invalid URL
 		await page
-			.getByPlaceholder("https://example.com/feed.xml")
+			.getByRole("textbox", { name: "Add a feed" })
 			.fill("not-a-valid-url");
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
 		// Should show validation error (exact message depends on schema)
 		const errorMessage = page.locator("text=/invalid|url/i");
@@ -126,14 +124,15 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await gotoDesktopRoute(page, "settings/feeds");
 
 		await page
-			.getByPlaceholder("https://example.com/feed.xml")
+			.getByRole("textbox", { name: "Add a feed" })
 			.fill("https://example.com/some/random/page");
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
-		await expect(page.getByRole("alert")).toContainText(
-			"No RSS or Atom feed was found at this URL.",
+		const field = page.getByRole("textbox", { name: "Add a feed" });
+		await expect(field).toHaveAccessibleDescription(
+			/No RSS or Atom feed was found at this URL\./,
 		);
-		await expect(page.getByRole("alert")).not.toContainText("invalid_argument");
+		await expect(page.getByText(/invalid_argument/)).toHaveCount(0);
 	});
 
 	test("successfully registers a new feed", async ({ page }) => {
@@ -141,17 +140,17 @@ test.describe("desktop settings feeds - manage feed links", () => {
 
 		// Enter valid feed URL
 		await page
-			.getByPlaceholder("https://example.com/feed.xml")
+			.getByRole("textbox", { name: "Add a feed" })
 			.fill("https://newsite.com/feed.xml");
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
 		// Should show success message
-		await expect(page.getByText("Feed registered successfully.")).toBeVisible();
+		await expect(page.getByText("Feed added.")).toBeVisible();
 
 		// Input should be cleared
-		await expect(
-			page.getByPlaceholder("https://example.com/feed.xml"),
-		).toHaveValue("");
+		await expect(page.getByRole("textbox", { name: "Add a feed" })).toHaveValue(
+			"",
+		);
 	});
 
 	test("shows error message when registration fails", async ({ page }) => {
@@ -168,12 +167,12 @@ test.describe("desktop settings feeds - manage feed links", () => {
 
 		// Enter valid feed URL
 		await page
-			.getByPlaceholder("https://example.com/feed.xml")
+			.getByRole("textbox", { name: "Add a feed" })
 			.fill("https://duplicate.com/feed.xml");
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
 		// Should show error message
-		await expect(page.getByText(/Error/)).toBeVisible();
+		await expect(page.getByText(/Could not add the feed\./)).toBeVisible();
 	});
 
 	test("opens the unsubscribe confirmation dialog", async ({ page }) => {
@@ -183,7 +182,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
 		// Wait for feeds to load
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
+		await expect(page.getByTitle("https://example.com/feed.xml")).toBeVisible({
 			timeout: 10000,
 		});
 
@@ -193,9 +192,10 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		});
 		await deleteButtons.first().click();
 
-		// Dialog should appear
+		// It asks in the row, with the way out focused
 		await expect(page.getByText("Unsubscribe from this feed?")).toBeVisible();
-		await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Keep it" })).toBeFocused();
+		await expect(page.getByRole("button", { name: "Keep it" })).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: "Unsubscribe", exact: true }),
 		).toBeVisible();
@@ -208,7 +208,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
 		// Wait for feeds to load and click delete
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
+		await expect(page.getByTitle("https://example.com/feed.xml")).toBeVisible({
 			timeout: 10000,
 		});
 		const deleteButtons = page.getByRole("button", {
@@ -217,7 +217,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await deleteButtons.first().click();
 
 		// Cancel the dialog
-		await page.getByRole("button", { name: "Cancel" }).click();
+		await page.getByRole("button", { name: "Keep it" }).click();
 
 		// Dialog should close
 		await expect(
@@ -225,7 +225,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		).not.toBeVisible();
 
 		// Feed should still be visible
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible();
+		await expect(page.getByTitle("https://example.com/feed.xml")).toBeVisible();
 	});
 
 	test("successfully unsubscribes from a feed", async ({ page }) => {
@@ -235,7 +235,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
 		// Wait for feeds to load
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
+		await expect(page.getByTitle("https://example.com/feed.xml")).toBeVisible({
 			timeout: 10000,
 		});
 
@@ -256,41 +256,18 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		).toBeVisible();
 	});
 
-	test("displays health status badges after refresh", async ({ page }) => {
+	test("says each feed's state in words, the ones that need a look first", async ({
+		page,
+	}) => {
 		await gotoDesktopRoute(page, "settings/feeds");
-
-		// Click refresh to load feeds
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
-		// Wait for feeds to load
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
-			timeout: 10000,
-		});
-
-		// Verify health badges are present via aria-labels
-		await expect(page.getByLabel("Healthy status").first()).toBeVisible();
-		await expect(page.getByLabel("Warning status").first()).toBeVisible();
-		await expect(page.getByLabel("Error status").first()).toBeVisible();
-	});
-
-	test("displays health summary bar after refresh", async ({ page }) => {
-		await gotoDesktopRoute(page, "settings/feeds");
-
-		// Click refresh to load feeds
-		await page.getByRole("button", { name: "Refresh feed list" }).click();
-
-		// Wait for feeds to load
-		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible({
-			timeout: 10000,
-		});
-
-		// Summary bar should show feed count and health breakdown
-		const summaryBar = page.getByLabel("Feed health summary");
-		await expect(summaryBar).toBeVisible();
-		await expect(summaryBar.getByText("3 feeds")).toBeVisible();
-		await expect(summaryBar.getByText("1 healthy")).toBeVisible();
-		await expect(summaryBar.getByText("1 warning")).toBeVisible();
-		await expect(summaryBar.getByText("1 error")).toBeVisible();
+		const rows = page.getByTestId("inflow-row");
+		await expect(rows.filter({ hasText: "example.com" })).toContainText("OK");
+		await expect(rows.nth(0)).toContainText("Failing");
+		await expect(rows.nth(1)).toContainText("Failed");
+		await expect(rows.nth(1)).toContainText("5 failures in a row");
+		await expect(page.getByText("3 feeds · 2 need a look")).toBeVisible();
 	});
 
 	test("refresh button reloads feed list", async ({ page }) => {
@@ -303,7 +280,9 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await gotoDesktopRoute(page, "settings/feeds");
 
 		// Wait for page to be ready
-		await expect(page.getByText("Registered Feeds")).toBeVisible();
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Feeds" }),
+		).toBeVisible();
 
 		// Click refresh button
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
@@ -320,7 +299,7 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		page,
 	}) => {
 		await gotoDesktopRoute(page, "settings/feeds");
-		const add = page.getByRole("button", { name: "Add Feed" });
+		const add = page.getByRole("button", { name: "Add feed" });
 		await expect(add).toBeVisible();
 		expect(await textContrast(add)).toBeGreaterThanOrEqual(4.5);
 	});

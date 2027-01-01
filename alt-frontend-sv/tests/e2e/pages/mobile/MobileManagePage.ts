@@ -19,19 +19,17 @@ export class MobileManagePage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageTitle = page.getByText("Feed Management");
-		this.addFeedButton = page.getByRole("button", {
-			name: "Add a new feed",
-		});
-		this.feedUrlInput = page.getByPlaceholder("https://example.com/feed.xml");
+		this.pageTitle = page.getByRole("heading", { level: 1, name: "Feeds" });
+		this.addFeedButton = page.getByRole("button", { name: "Add feed" });
+		this.feedUrlInput = page.getByRole("textbox", { name: "Add a feed" });
 		this.submitButton = page.getByRole("button", { name: "Add feed" });
 		this.cancelButton = page.getByRole("button", { name: "Cancel" });
 		this.feedList = page.getByRole("list");
-		this.validationError = page.getByText("Please enter the RSS URL.", {
+		this.validationError = page.getByText("Enter the address of the feed.", {
 			exact: true,
 		});
 		this.refreshButton = page.getByLabel("Refresh");
-		this.emptyState = page.getByText("No feeds registered yet.");
+		this.emptyState = page.getByText("No feeds yet.");
 	}
 
 	get url(): string {

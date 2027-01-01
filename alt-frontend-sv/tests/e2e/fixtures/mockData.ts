@@ -194,6 +194,15 @@ export const RSS_FEED_LINKS_LIST_RESPONSE = {
 	],
 };
 
+// Every link above is followed, which is what offers to unsubscribe.
+export const RSS_SUBSCRIPTIONS_RESPONSE = {
+	sources: RSS_FEED_LINKS_LIST_RESPONSE.links.map(({ id, url }) => ({
+		id,
+		url,
+		isSubscribed: true,
+	})),
+};
+
 export const RSS_FEED_LINKS_EMPTY_RESPONSE = {
 	links: [],
 };
