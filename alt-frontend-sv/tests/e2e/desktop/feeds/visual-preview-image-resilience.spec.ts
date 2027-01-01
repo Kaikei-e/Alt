@@ -141,7 +141,9 @@ test.describe("Gallery — OG image resilience", () => {
 		});
 
 		// Open the first card and mark it as read.
-		await feedsPage.selectFeed("AI Trends");
+		// A Gallery tile opens the reader itself; only Library has a panel in between.
+		await feedsPage.getFeedCardByTitle("AI Trends").click();
+		await expect(feedsPage.feedDetailModal).toBeVisible();
 		await feedsPage.markAsReadButton.click();
 
 		// The surviving card's image must remain an image, never the fallback gradient.
