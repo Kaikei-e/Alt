@@ -61,7 +61,7 @@ test.describe("Augur Citation UUID Exposure", () => {
 
 		// The fallback for a UUID-only Title is the URL's domain.
 		const titleLink = page
-			.locator(".citation-rail a.item-title")
+			.locator(".citation-rail .a-src a")
 			.filter({ hasText: "news.example.test" });
 		await expect(titleLink).toHaveAttribute(
 			"href",
@@ -109,7 +109,7 @@ test.describe("Augur Citation UUID Exposure", () => {
 		await expect(citationRail).toBeVisible();
 		await expect(citationRail).not.toContainText(articleRefId);
 		await expect(
-			page.locator(".citation-rail a.item-title").filter({
+			page.locator(".citation-rail .a-src a").filter({
 				hasText: "Untitled source",
 			}),
 		).toBeVisible();

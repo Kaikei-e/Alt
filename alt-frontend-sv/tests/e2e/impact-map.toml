@@ -198,6 +198,8 @@ specs = [
   "tests/e2e/desktop/augur/citation-link.spec.ts",
   "tests/e2e/desktop/augur/citation-no-uuid-exposure.spec.ts",
   "tests/e2e/desktop/augur/citation-related-section.spec.ts",
+  "tests/e2e/desktop/augur/open-questions.spec.ts",
+  "tests/e2e/mobile/augur/streaming.spec.ts",
   "tests/e2e/desktop/augur/history.spec.ts",
   "tests/e2e/mobile/augur/history-delete.spec.ts",
 ]

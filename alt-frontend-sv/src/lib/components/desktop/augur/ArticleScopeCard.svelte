@@ -1,5 +1,6 @@
 <script lang="ts">
-import { FileText } from "@lucide/svelte";
+import FileText from "@lucide/svelte/icons/file-text";
+import { langOf } from "#lib/ui/format.js";
 import { articleThumbnailResolver } from "#lib/utils/articleThumbnail.js";
 import { createProxyImage } from "#lib/utils/proxyImage.svelte.js";
 
@@ -44,59 +45,62 @@ const thumbnail = createProxyImage({
 });
 </script>
 
-<div
-	data-testid="article-scope-card"
-	class="flex items-start gap-2.5 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-hover)] p-2.5"
->
-	<div
-		bind:this={thumbnailContainer}
-		class="relative h-12 w-16 flex-shrink-0 overflow-hidden rounded bg-[var(--surface-bg)]"
-	>
+<div data-testid="article-scope-card" class="scope">
+	<div bind:this={thumbnailContainer} class="scope__image">
 		{#if thumbnail.state === "loaded" && thumbnail.src}
-			<img
-				data-testid="article-scope-thumbnail"
-				src={thumbnail.src}
-				alt=""
-				class="h-full w-full object-cover"
-			/>
+			<img data-testid="article-scope-thumbnail" src={thumbnail.src} alt="" />
 		{:else if thumbnail.state === "loading"}
-			<div data-testid="article-scope-thumbnail-loading" class="absolute inset-0 shimmer"></div>
+			<div data-testid="article-scope-thumbnail-loading" class="scope__pending"></div>
 		{:else}
-			<div class="flex h-full w-full items-center justify-center">
-				<FileText class="h-4 w-4 text-[var(--interactive-text)]" />
-			</div>
+			<FileText size={20} strokeWidth={1.8} aria-hidden="true" />
 		{/if}
 	</div>
 
-	<div class="min-w-0 flex-1">
-		<p class="line-clamp-2 text-sm font-medium text-[var(--text-primary)]">{title}</p>
+	<div class="scope__text">
+		<p class="t-meta slate">About this article</p>
+		<p class="t-row scope__title" lang={langOf(title)}>{title}</p>
 		{#if tags.length > 0}
-			<div class="mt-1.5 flex flex-wrap gap-1">
-				{#each tags as tag}
-					<span class="rounded-full bg-[var(--surface-bg)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
-						{tag}
-					</span>
-				{/each}
-			</div>
+			<p class="t-meta slate">{tags.join(" · ")}</p>
 		{/if}
 	</div>
 </div>
 
 <style>
-	.shimmer {
-		background: linear-gradient(
-			90deg,
-			var(--surface-bg, #f5f4f1) 25%,
-			var(--surface-hover, #eceae5) 50%,
-			var(--surface-bg, #f5f4f1) 75%
-		);
-		background-size: 200% 100%;
-		animation: scope-shimmer 1.4s ease-in-out infinite;
+	.scope {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--space-3);
+		padding-bottom: var(--space-3);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
-	@keyframes scope-shimmer {
-		to { background-position: -200% 0; }
+
+	.scope__image {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: var(--space-16);
+		height: var(--space-16);
+		overflow: hidden;
+		background: var(--surface-2);
+		color: var(--alt-slate);
 	}
-	@media (prefers-reduced-motion: reduce) {
-		.shimmer { animation: none; }
+
+	.scope__image > img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.scope__text {
+		min-width: 0;
+	}
+
+	.scope__title {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
 	}
 </style>

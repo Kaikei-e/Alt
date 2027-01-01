@@ -356,3 +356,42 @@ describe("streamAugurChat terminal events", () => {
 		});
 	});
 });
+
+describe("streamAugurChat done citations", () => {
+	// The passages in `meta` are what was searched; `done` says what was cited, and stored turns keep only that.
+	it("takes an empty list from done as nothing cited", async () => {
+		emits([
+			{
+				kind: "meta",
+				payload: {
+					case: "meta",
+					value: { citations: [{ url: "", title: "Searched", kind: 2 }] },
+				},
+			},
+			{
+				kind: "done",
+				payload: {
+					case: "done",
+					value: { answer: "Hello.", citations: [], relatedCitations: [] },
+				},
+			},
+		]);
+
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			undefined,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: "Hello.",
+			citations: [],
+			relatedCitations: [],
+		});
+	});
+});

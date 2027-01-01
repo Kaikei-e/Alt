@@ -285,7 +285,7 @@ export function streamAugurChat(
 								ended = true;
 								onComplete({
 									answer: finalAnswer,
-									citations: citations.length > 0 ? citations : latestCitations,
+									citations,
 									relatedCitations: related,
 								});
 							}

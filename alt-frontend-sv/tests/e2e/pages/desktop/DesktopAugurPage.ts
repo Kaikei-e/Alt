@@ -23,19 +23,18 @@ export class DesktopAugurPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		// Empty state title (scoped to .empty-title inside .augur-empty)
-		this.pageTitle = page.locator(".augur-empty .empty-title");
+		this.pageTitle = page.getByRole("heading", { level: 1, name: "Ask Augur" });
 
 		// Thread container
 		this.threadContainer = page.locator(".augur-thread");
 
 		// States
-		this.emptyState = page.locator(".augur-empty");
+		this.emptyState = page.locator(".augur-shell.is-empty");
 		this.loadingIndicator = page.locator(".augur-loading");
 
 		// Input
-		this.chatInput = page.getByRole("textbox");
-		this.sendButton = page.getByRole("button", { name: /submit/i });
+		this.chatInput = page.locator("#augur-input");
+		this.sendButton = page.getByRole("button", { name: "Ask", exact: true });
 	}
 
 	get url(): string {

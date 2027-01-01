@@ -154,7 +154,7 @@ describe("ThreadEntry", () => {
 		await expect.element(link).toHaveAttribute("target", "_blank");
 	});
 
-	it("renders an assistant turn as prose with its byline", async () => {
+	it("sets an answer as prose, without a face or a clock", async () => {
 		await render(ThreadEntry, {
 			props: {
 				message: "**Bold** answer",
@@ -163,10 +163,91 @@ describe("ThreadEntry", () => {
 			},
 		});
 
-		await expect.element(page.getByText("Augur")).toBeInTheDocument();
-		await expect.element(page.getByText("21:57:30")).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("article", { name: "Augur's answer" }))
+			.toBeInTheDocument();
 		await expect.element(page.getByText("Bold")).toBeInTheDocument();
+		expect(document.body.textContent).not.toContain("21:57:30");
+		expect(document.querySelector("img")).toBeNull();
 	});
+
+	it("marks the languages of the question and the answer", async () => {
+		await render(ThreadEntry, {
+			props: { message: "燃料と期限の違いは", role: "user" },
+		});
+		await render(ThreadEntry, {
+			props: { message: "期限は本番向きです。", role: "assistant" },
+		});
+
+		await expect
+			.element(page.getByRole("heading", { level: 2 }))
+			.toHaveAttribute("lang", "ja");
+		expect(document.querySelector(".entry-prose")?.getAttribute("lang")).toBe(
+			"ja",
+		);
+	});
+
+	it("keeps the context of a question out of the question itself", async () => {
+		await render(ThreadEntry, {
+			props: {
+				message: "Context:\nAI chip summary\n\nQuestion:\nWhat changed?",
+				role: "user",
+			},
+		});
+
+		await expect
+			.element(page.getByRole("heading", { level: 2 }))
+			.toHaveTextContent("What changed?");
+		await expect
+			.element(page.getByRole("heading", { level: 2 }))
+			.not.toHaveTextContent("AI chip summary");
+		await expect.element(page.getByText("AI chip summary")).toBeInTheDocument();
+	});
+
+	it("goes from a number to its source without changing the address", async () => {
+		const before = location.href;
+		await render(ThreadEntry, {
+			props: {
+				message: "One [1] and two [2].",
+				role: "assistant",
+				index: 3,
+				citations: [
+					{ URL: "", Title: "Alpha", Kind: "ARTICLE" as const, RefID: "a" },
+					{ URL: "", Title: "Beta" },
+				],
+			},
+		});
+
+		await page.getByRole("link", { name: "Source 1" }).click();
+		await expect
+			.element(page.getByRole("link", { name: "Alpha" }))
+			.toHaveFocus();
+
+		await page.getByRole("link", { name: "Source 2" }).click();
+		expect(document.activeElement?.id).toBe("turn-3-2");
+		expect(location.href).toBe(before);
+	});
+
+	it.each([
+		[393, "block"],
+		[1280, "none"],
+	])(
+		"leaves the sources of the latest answer to the rail at %ipx",
+		async (width, display) => {
+			await page.viewport(width, 800);
+			await render(ThreadEntry, {
+				props: {
+					message: "answer",
+					role: "assistant",
+					sourcesInRail: true,
+					citations: [{ URL: "https://example.com/a", Title: "Source" }],
+				},
+			});
+
+			const sources = document.querySelector(".entry-sources");
+			expect(sources && getComputedStyle(sources).display).toBe(display);
+		},
+	);
 
 	// ===== Streaming render path (typewriter restoration, ADR-000985) =====
 
@@ -235,5 +316,24 @@ describe("ThreadEntry", () => {
 		expect(
 			document.querySelector(".entry-prose")?.hasAttribute("aria-busy"),
 		).toBe(false);
+	});
+
+	// Retrieval sends every passage it found before anything is cited; listed here they bury the answer.
+	it("lists no sources until the answer is finished", async () => {
+		const view = await render(ThreadEntry, {
+			props: {
+				message: "Being written [1].",
+				role: "assistant",
+				streaming: true,
+				citations: [{ URL: "https://example.com/a", Title: "Found passage" }],
+			},
+		});
+		expect(document.querySelector(".entry-sources")).toBeNull();
+
+		await view.rerender({ streaming: false });
+
+		await expect
+			.element(page.getByRole("link", { name: "Found passage" }))
+			.toBeInTheDocument();
 	});
 });

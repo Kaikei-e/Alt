@@ -52,7 +52,7 @@ test.describe("Desktop Tag Trail", () => {
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.waitForFeedLoaded();
 		await expect(desktopTagTrailPage.feedTitle).toContainText(
-			"Random Trail Feed",
+			"Incremental linking without a global lock",
 		);
 	});
 
@@ -63,10 +63,12 @@ test.describe("Desktop Tag Trail", () => {
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.waitForFeedLoaded();
 		const description = page.locator(".feed-desc");
-		await expect(description).toHaveText("A random feed & its Vec<T>\u2026");
+		await expect(description).toContainText("A random feed & its Vec<T>\u2026");
 
 		await desktopTagTrailPage.refreshButton.click();
-		await expect(description).toHaveText("Drawn by hand & about Vec<T>\u2026");
+		await expect(description).toContainText(
+			"Drawn by hand & about Vec<T>\u2026",
+		);
 	});
 
 	test("shows tag buttons after tags stream", async ({
@@ -109,11 +111,11 @@ test.describe("Desktop Tag Trail", () => {
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.clickTag("AI");
 
-		const retry = page.getByRole("button", { name: "Try again" });
+		const retry = page.getByRole("button", { name: "Retry" });
 		await expect(retry).toBeVisible();
 		expect.soft((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 		await expect(
-			page.getByRole("alert").filter({ hasText: "Failed to load articles." }),
+			page.getByRole("alert").filter({ hasText: "Could not load articles." }),
 		).toBeVisible();
 	});
 
@@ -128,18 +130,18 @@ test.describe("Desktop Tag Trail", () => {
 		await desktopTagTrailPage.goto();
 		await desktopTagTrailPage.clickTag("AI");
 
-		const retry = page.getByRole("button", { name: "Try again" }).first();
+		const retry = page.getByRole("button", { name: "Retry" }).first();
 		await expect(retry).toBeVisible();
 		expect.soft((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 		await expect(
 			page
 				.getByRole("alert")
-				.filter({ hasText: "Failed to load tags." })
+				.filter({ hasText: "Could not load tags." })
 				.first(),
 		).toBeVisible();
 	});
 
-	test("New Random Feed button reloads", async ({
+	test("Another article button reloads", async ({
 		page,
 		desktopTagTrailPage,
 	}) => {
@@ -175,9 +177,7 @@ test.describe("Desktop Tag Trail", () => {
 		await desktopTagTrailPage.refreshButton.click();
 
 		await expect(
-			desktopTagTrailPage.errorMessage
-				.or(page.getByText(/failed|error/i))
-				.first(),
+			desktopTagTrailPage.errorMessage.or(page.getByText(/could not/i)).first(),
 		).toBeVisible({ timeout: 10000 });
 	});
 });
