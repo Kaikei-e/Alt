@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import {
 	getDetailedFeedStatsClient,
@@ -501,5 +501,34 @@ describe("Stats page", () => {
 		expect(
 			page.getByTestId("stat-total-feeds").element().contains(note.element()),
 		).toBe(false);
+	});
+
+	it("leaves the focus and the scroll alone on the first load", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await expect
+			.element(page.getByTestId("stat-unread-count"))
+			.toMatchTextContent("7");
+		await settle();
+
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it("is one stop per chart, moved within by the arrow keys", async () => {
+		vi.mocked(getTrendStats).mockResolvedValue(trend("daily", 4));
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+		await expect.poll(() => axisLabels()).toHaveLength(4);
+		const stops = () =>
+			document.querySelectorAll('[data-testid="trend-chart"] [tabindex="0"]');
+		expect(stops()).toHaveLength(3);
+
+		(stops()[0] as HTMLElement).focus();
+		await userEvent.keyboard("{ArrowLeft}");
+		expect(document.activeElement?.getAttribute("aria-label")).toMatch(/: 3$/);
+		await expect.element(page.getByText("on Apr 3, 2026")).toBeVisible();
+		await userEvent.keyboard("{Home}");
+		expect(document.activeElement?.getAttribute("aria-label")).toMatch(/: 1$/);
+		expect(stops()).toHaveLength(3);
 	});
 });

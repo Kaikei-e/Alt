@@ -154,7 +154,12 @@ describe("Job Status page", () => {
 		vi.mocked(getJobProgress).mockResolvedValue({
 			...idle,
 			recent_jobs: [
-				job({ status: "pending", last_stage: null, status_history: [] }),
+				job({
+					status: "pending",
+					trigger_source: "user",
+					last_stage: null,
+					status_history: [],
+				}),
 			],
 		} as JobProgressEvent);
 		await render(Page);
@@ -201,5 +206,83 @@ describe("Job Status page", () => {
 		await expect
 			.element(page.getByText("A recap job is already running."))
 			.toBeVisible();
+	});
+
+	const unborn = (status: string) =>
+		job({
+			job_id: "new",
+			status,
+			kicked_at: "2026-01-01T00:00:00Z",
+			last_stage: null,
+			status_history: [],
+		});
+
+	it.each([
+		["pending", "A job is starting. The last recap failed after Dedup."],
+		[
+			"failed",
+			"A job failed before its first stage. The last recap failed after Dedup.",
+		],
+	])("does not call a %s job without a stage a recap", async (status, said) => {
+		vi.mocked(getJobProgress).mockResolvedValue({
+			...idle,
+			recent_jobs: [unborn(status), idle.recent_jobs[1]],
+		} as JobProgressEvent);
+		await render(Page);
+
+		await headline(said);
+	});
+
+	it("speaks of the past for an idle screen too once updates are off", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue(idle);
+		await render(Page);
+		await headline(/No recap is running/);
+
+		await page.getByRole("button", { name: "Stop live updates" }).click();
+
+		await headline(
+			/^No recap was running at \d\d:\d\d\. The last one finished\.$/,
+		);
+	});
+
+	it("names a stage beside Failed only for a recap of the last 24 hours", async () => {
+		const failedAt = (kicked_at: string) =>
+			({
+				...idle,
+				recent_jobs: [{ ...idle.recent_jobs[1], kicked_at }],
+			}) as JobProgressEvent;
+		vi.mocked(getJobProgress)
+			.mockResolvedValueOnce(failedAt("2025-01-01T00:00:00Z"))
+			.mockResolvedValue(failedAt(new Date().toISOString()));
+		await render(Page);
+		await headline(/The last one failed/);
+		await expect
+			.element(page.getByText("Stopped after Dedup", { exact: true }))
+			.not.toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Refresh" }).click();
+		await expect
+			.element(page.getByText("Stopped after Dedup", { exact: true }))
+			.toBeInTheDocument();
+	});
+
+	it("keeps the running recap on screen when a morning update starts", async () => {
+		vi.mocked(getJobProgress).mockResolvedValue({
+			...running,
+			active_job: {
+				...running.active_job,
+				job_id: "m",
+				current_stage: "morning_fetch",
+				stages_completed: [],
+				sub_stage_progress: null,
+				genre_progress: {},
+			},
+		} as JobProgressEvent);
+		await render(Page);
+
+		await headline("A recap is running, 6 of 8 stages done");
+		await expect
+			.element(page.getByTestId("pipeline-progress"))
+			.toBeInTheDocument();
 	});
 });

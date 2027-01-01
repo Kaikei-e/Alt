@@ -77,4 +77,14 @@ describe("job status wording", () => {
 			["Persist", "Waiting", "–"],
 		]);
 	});
+
+	it("does not guess the kind of a job that has no stage yet", () => {
+		expect(kindOf({ status: "pending", trigger_source: "system" })).toBe(
+			"unknown",
+		);
+		expect(kindOf({ status: "failed", trigger_source: "user" })).toBe("recap");
+		expect(kindOf({ status: "completed", trigger_source: "system" })).toBe(
+			"recap",
+		);
+	});
 });

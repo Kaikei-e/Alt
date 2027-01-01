@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { StatusTransition } from "#lib/schema/dashboard.js";
 import {
-	calculateBarWidth,
 	calculateDurationSecs,
 	calculateJobMetrics,
 	calculateStageDurations,
-	formatDurationWithUnits,
 	getPerformanceLabel,
 } from "./stageMetrics";
 
@@ -124,28 +122,6 @@ describe("stageMetrics", () => {
 		});
 	});
 
-	describe("formatDurationWithUnits", () => {
-		it("formats seconds only", () => {
-			expect(formatDurationWithUnits(45)).toBe("45s");
-		});
-
-		it("formats minutes and seconds", () => {
-			expect(formatDurationWithUnits(125)).toBe("2m 5s");
-		});
-
-		it("formats minutes only when no remainder", () => {
-			expect(formatDurationWithUnits(120)).toBe("2m");
-		});
-
-		it("formats hours and minutes", () => {
-			expect(formatDurationWithUnits(3725)).toBe("1h 2m");
-		});
-
-		it("returns dash for zero", () => {
-			expect(formatDurationWithUnits(0)).toBe("-");
-		});
-	});
-
 	describe("getPerformanceLabel", () => {
 		it("returns green for fast performance", () => {
 			expect(getPerformanceLabel(0.5)).toEqual({
@@ -180,22 +156,6 @@ describe("stageMetrics", () => {
 
 		it("returns gray for null ratio", () => {
 			expect(getPerformanceLabel(null)).toEqual({ label: "-", color: "gray" });
-		});
-	});
-
-	describe("calculateBarWidth", () => {
-		it("calculates percentage correctly", () => {
-			expect(calculateBarWidth(50, 100)).toBe(50);
-			expect(calculateBarWidth(75, 100)).toBe(75);
-		});
-
-		it("returns 0 for zero values", () => {
-			expect(calculateBarWidth(0, 100)).toBe(0);
-			expect(calculateBarWidth(50, 0)).toBe(0);
-		});
-
-		it("returns 100 for max value", () => {
-			expect(calculateBarWidth(100, 100)).toBe(100);
 		});
 	});
 });

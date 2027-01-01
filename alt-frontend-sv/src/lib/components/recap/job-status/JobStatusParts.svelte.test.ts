@@ -65,6 +65,24 @@ describe("JobHistory", () => {
 		await expect.element(page.getByText("of 8")).not.toBeInTheDocument();
 	});
 
+	it("gives a job of unknown kind no count of recap stages", async () => {
+		await page.viewport(390, 844);
+		await render(JobHistory, {
+			jobs: [
+				{
+					...jobs[0],
+					status: "failed",
+					last_stage: null,
+					status_history: [],
+				} as RecentJobSummary,
+			],
+			stats,
+		});
+
+		await expect.element(page.getByText("no stage finished")).toBeVisible();
+		await expect.element(page.getByText("of 8")).not.toBeInTheDocument();
+	});
+
 	it("opens a job in a sheet on a phone, closed by its close button", async () => {
 		await page.viewport(390, 844);
 		await render(JobHistory, { jobs, stats });
