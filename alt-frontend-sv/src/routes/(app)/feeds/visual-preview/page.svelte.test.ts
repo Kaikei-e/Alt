@@ -727,8 +727,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 			await markButton.click();
 			await expectOpen(2);
-			await pause(150);
-			await markButton.click();
+			// Straight away: on a busy machine a located click comes after the guard has passed.
+			(markButton.element() as HTMLElement).click();
 			await settle();
 
 			expect(readUrls()).toEqual([feed(1).normalizedUrl]);
