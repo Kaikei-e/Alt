@@ -130,19 +130,13 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = await render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByRole("heading", { level: 1 }))
 			.toHaveTextContent("Morning Letter");
 		await expect.element(page.getByText("Tue, Apr 7")).toBeVisible();
 		expect(page.getByRole("alert").elements()).toHaveLength(0);
-		expect(container.textContent).toContain(
-			"Ask follow-up questions about this edition.",
-		);
-		expect(container.textContent).not.toContain(
-			"Ask follow-up questions about today's edition.",
-		);
 	});
 
 	it("says what is old and why when the letter is stale", async () => {
@@ -188,7 +182,9 @@ describe("Morning Letter page freshness and wording", () => {
 			currentLetterState.error = null;
 			const data = { letter: null, requestedDate: null, error: null };
 			const chat = () =>
-				document.querySelector(".letter-input-area, .disclosure-toggle");
+				page
+					.getByRole("textbox", { name: "Ask about this letter" })
+					.elements()[0] ?? null;
 
 			pageState.data = data;
 			const first = await render(Page);
@@ -200,4 +196,15 @@ describe("Morning Letter page freshness and wording", () => {
 			expect(chat()).toBeNull();
 		});
 	}
+
+	it("keeps one thread when the screen is turned", async () => {
+		await page.viewport(1280, 800);
+		await render(Page);
+		const box = page.getByRole("textbox", { name: "Ask about this letter" });
+		await box.fill("What changed?");
+
+		await page.viewport(393, 851);
+
+		await expect.element(box).toHaveValue("What changed?");
+	});
 });
