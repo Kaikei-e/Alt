@@ -48,15 +48,18 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		this.snapshotListPanel = page.getByTestId("snapshot-list-panel");
 		this.retentionStatusPanel = page.getByTestId("retention-status-panel");
 		this.createSnapshotButton = page.getByRole("button", {
-			name: "Create Snapshot",
+			name: "Create snapshot",
+			exact: true,
 		});
 		this.runRetentionButton = page.getByRole("button", {
 			name: "Run Retention (Dry Run)",
 		});
-		this.confirmDialog = page.getByTestId("confirm-action-dialog");
-		this.confirmDialogConfirmButton = page.getByTestId(
-			"confirm-action-confirm",
-		);
+		this.confirmDialog = page.getByRole("group", {
+			name: "Create a projection snapshot?",
+		});
+		this.confirmDialogConfirmButton = page.getByRole("button", {
+			name: "Create the snapshot",
+		});
 
 		// Audit tab
 		this.auditActionsPanel = page.getByTestId("audit-actions-panel");

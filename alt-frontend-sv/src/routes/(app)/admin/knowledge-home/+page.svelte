@@ -345,6 +345,21 @@ async function retry() {
 				<DiffSummaryPanel diff={admin.reprojectDiff} />
 			</div>
 		{:else if activeTab === "storage"}
+			{#if sovereign.error}
+				<Notice tone="bad" data-role="storage-error">
+					{sovereign.loaded
+						? "Could not complete the last storage request. What is shown may be out of date."
+						: "Could not load storage data."}
+					<details class="details">
+						<summary>Details</summary>
+						{sovereign.error.message}
+					</details>
+					{#snippet action()}
+						<Button variant="quiet" onclick={() => sovereign.fetchData()}>Retry</Button>
+					{/snippet}
+				</Notice>
+			{/if}
+			{#if sovereign.loaded}
 			<div class="ops-section">
 				<StorageStatsPanel stats={sovereign.storageStats} />
 			</div>
@@ -367,6 +382,9 @@ async function retry() {
 			<div class="ops-section">
 				<RetentionRunResultPanel result={sovereign.retentionResult} />
 			</div>
+			{:else if !sovereign.error}
+				<StateBlock state="loading" label="Loading storage data" />
+			{/if}
 		{:else if activeTab === "audit"}
 			<div class="ops-section">
 				<AuditActions

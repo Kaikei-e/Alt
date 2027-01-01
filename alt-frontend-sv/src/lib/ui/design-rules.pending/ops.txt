@@ -6,12 +6,7 @@ lib/components/dashboard/OverviewTab.svelte
 lib/components/dashboard/RecapJobsTab.svelte
 lib/components/dashboard/SummarizationTab.svelte
 lib/components/dashboard/SystemMonitorTab.svelte
-lib/components/knowledge-home-admin/AdminMetricCard.svelte
-lib/components/knowledge-home-admin/RetentionRunResultPanel.svelte
-lib/components/knowledge-home-admin/RetentionStatusPanel.svelte
 lib/components/knowledge-home-admin/SLISparkline.svelte
-lib/components/knowledge-home-admin/SnapshotListPanel.svelte
-lib/components/knowledge-home-admin/StorageStatsPanel.svelte
 lib/components/knowledge-home-admin/observability/DegradedBanner.svelte
 lib/components/knowledge-home-admin/observability/MetricRow.svelte
 lib/components/knowledge-home-admin/observability/MetricSeriesDigest.svelte

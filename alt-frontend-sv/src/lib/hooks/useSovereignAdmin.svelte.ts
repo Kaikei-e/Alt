@@ -24,6 +24,8 @@ export function useSovereignAdmin(
 	let error = $state<Error | null>(null);
 	let refreshing = $state(false);
 	let acting = $state(false);
+	// Empty lists mean "none" only once a snapshot has arrived.
+	let loaded = $state(false);
 
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 	let inFlight: Promise<void> | null = null;
@@ -40,6 +42,7 @@ export function useSovereignAdmin(
 				latestSnapshot = snapshot.latestSnapshot;
 				retentionLogs = snapshot.retentionLogs;
 				eligiblePartitions = snapshot.eligiblePartitions;
+				loaded = true;
 				error = null;
 			} catch (err) {
 				error = err instanceof Error ? err : new Error("Unknown error");
@@ -108,7 +111,7 @@ export function useSovereignAdmin(
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to run retention.");
+				throw new Error(body?.error ?? "Could not run retention.");
 			}
 			const result = await response.json();
 			retentionResult = result.result ?? null;
@@ -145,6 +148,9 @@ export function useSovereignAdmin(
 		},
 		get refreshing() {
 			return refreshing;
+		},
+		get loaded() {
+			return loaded;
 		},
 		get acting() {
 			return acting;

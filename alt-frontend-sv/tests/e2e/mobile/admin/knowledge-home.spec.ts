@@ -348,13 +348,9 @@ async function assertNoHorizontalOverflow(page: Page, context: string) {
 			'[data-role="headline"]',
 			'[data-role="admin-tab-nav"]',
 			".ops-section",
-			'[data-role="metric-card"]',
-			".table-container",
-			".panel",
-			".percentile-row",
-			".audit-meta",
-			".diff-grid",
-			".diff-dist",
+			"li",
+			"table",
+			".a-figs",
 			".observability",
 		];
 
@@ -489,15 +485,17 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		await expect(page.locator('[data-role="retention-result"]')).toBeVisible();
 		await assertNoHorizontalOverflow(page, "Storage tab");
 
-		await page.getByRole("button", { name: "Create Snapshot" }).click();
-		const dialog = page.getByTestId("confirm-action-dialog");
+		await page.getByRole("button", { name: "Create snapshot" }).click();
+		const dialog = page.getByRole("group", {
+			name: "Create a projection snapshot?",
+		});
 		await expect(dialog).toBeVisible();
 		const dialogBox = await dialog.boundingBox();
 		expect(dialogBox).not.toBeNull();
 		if (!dialogBox) throw new Error("expected dialog bounding box");
 		expect(dialogBox.x).toBeGreaterThanOrEqual(0);
 		expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(376);
-		await page.getByRole("button", { name: "Cancel" }).click();
+		await page.getByRole("button", { name: "Keep it" }).click();
 		await expect(dialog).not.toBeVisible();
 
 		// Audit tab (including audit results)

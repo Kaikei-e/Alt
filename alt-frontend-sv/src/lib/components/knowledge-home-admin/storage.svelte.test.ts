@@ -2,6 +2,7 @@ import "../../../routes/layout.css";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import type { TableStorageInfo } from "#lib/types/sovereign-admin.js";
 import { SOVEREIGN_ADMIN_SNAPSHOT as data } from "../../../../tests/e2e/fixtures/factories/sovereignAdminFactory";
 import RetentionRunResultPanel from "./RetentionRunResultPanel.svelte";
 import RetentionStatusPanel from "./RetentionStatusPanel.svelte";
@@ -74,7 +75,7 @@ describe("storage", () => {
 			props: {
 				stats: [
 					{
-						...data.storageStats[0],
+						...(data.storageStats[0] as TableStorageInfo),
 						total_bytes: 1_100_000_000,
 						total_size: "1.1 GB",
 					},

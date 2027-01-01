@@ -125,7 +125,7 @@ test.describe("Knowledge Home Admin - Storage Tab", () => {
 			.poll(() => retentionRequestBody, { timeout: 10000 })
 			.toEqual({ action: "run_retention", dry_run: true });
 		await expect(
-			adminPage.retentionStatusPanel.getByText("dry_run"),
+			adminPage.retentionStatusPanel.getByText("Dry run", { exact: true }),
 		).toBeVisible({ timeout: 10000 });
 	});
 });
