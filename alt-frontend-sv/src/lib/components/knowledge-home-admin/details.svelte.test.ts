@@ -2,6 +2,7 @@ import "../../../routes/layout.css";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import BackfillActions from "./BackfillActions.svelte";
 import BackfillJobsTable from "./BackfillJobsTable.svelte";
 import DiffSummaryPanel from "./DiffSummaryPanel.svelte";
 import GlanceFigures from "./GlanceFigures.svelte";
@@ -65,6 +66,24 @@ describe("what a confirmation tells", () => {
 		await expect
 			.element(page.getByText(/2026-03-01T00:00:00Z to 2026-03-18T00:00:00Z/))
 			.toBeVisible();
+	});
+
+	it("states the real reach of fixing empty links", async () => {
+		await render(BackfillActions, {
+			props: { version: 2, onBackfill: vi.fn(), onFixLinks: vi.fn() },
+		});
+		await button("Fix empty links").click();
+		await expect
+			.element(
+				page.getByText(
+					"It adds one correcting event to every article that has a web address. Articles already corrected are skipped. Events cannot be removed.",
+				),
+			)
+			.toBeVisible();
+		await expect
+			.element(page.getByText(/has no address/))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByText(/reproject/)).not.toBeInTheDocument();
 	});
 
 	it("heads the difference columns with the versions compared", async () => {

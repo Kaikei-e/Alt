@@ -13,10 +13,20 @@ let {
 	/** What the SLO measured, beside the projector's own counter. */
 	lag?: Lag;
 } = $props();
+
+// Nothing writes these counters yet, so all zeros say nothing.
+const reported = $derived(
+	projector && Object.values(projector).some((value) => value !== 0),
+);
 </script>
 
 <Section title="Projector" data-role="projector-pipeline">
-	{#if projector}
+	{#if projector && !reported}
+		<p class="t-body slate">
+			<span>Not reported.</span>
+			{#if lag && lag !== "unmeasured"}<span>SLO lag {formatLag(lag.seconds)}</span>{/if}
+		</p>
+	{:else if projector}
 		<div class="a-figs figs">
 			<Figure label="Events processed" value={formatCount(projector.eventsProcessed)} />
 			<Figure

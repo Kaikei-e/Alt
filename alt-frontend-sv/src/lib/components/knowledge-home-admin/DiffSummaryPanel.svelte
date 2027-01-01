@@ -3,7 +3,13 @@ import type { ReprojectDiffSummaryData } from "#lib/connect/knowledge_home_admin
 import { formatCount } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 
-let { diff }: { diff: ReprojectDiffSummaryData | null } = $props();
+let {
+	diff,
+}: {
+	diff:
+		| (ReprojectDiffSummaryData & { fromVersion?: string; toVersion?: string })
+		| null;
+} = $props();
 
 const parse = $derived((json: string): Record<string, number> | undefined => {
 	try {
@@ -63,8 +69,8 @@ const raw = $derived(
 			<thead>
 				<tr>
 					<th scope="col">Measure</th>
-					<th scope="col" class="r">Now</th>
-					<th scope="col" class="r">After swap</th>
+					<th scope="col" class="r">{diff.fromVersion ?? "From"}</th>
+					<th scope="col" class="r">{diff.toVersion ?? "To"}</th>
 				</tr>
 			</thead>
 			<tbody>

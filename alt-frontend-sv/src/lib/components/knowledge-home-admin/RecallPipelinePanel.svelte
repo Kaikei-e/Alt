@@ -5,10 +5,17 @@ import { formatCount } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 
 let { recall }: { recall: RecallMetricsData | null } = $props();
+
+// Nothing writes these counters yet, so all zeros say nothing.
+const reported = $derived(
+	recall && Object.values(recall).some((value) => value !== 0),
+);
 </script>
 
 <Section title="Recall pipeline" data-role="recall-pipeline">
-	{#if recall}
+	{#if recall && !reported}
+		<p class="t-body slate">Not reported.</p>
+	{:else if recall}
 		<div class="a-figs figs">
 			<Figure label="Signals" value={formatCount(recall.signalsAppended)} />
 			<Figure

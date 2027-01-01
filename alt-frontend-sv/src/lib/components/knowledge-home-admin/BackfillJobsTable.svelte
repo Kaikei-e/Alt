@@ -93,6 +93,10 @@ const press = $derived((job: BackfillJobData) => {
 	.act {
 		grid-column: 2;
 	}
+	/* The button is as wide as its longer label; the shown one starts with the text. */
+	.act :global(.a-btn__labels) {
+		justify-items: start;
+	}
 	@media (width >= 64rem) {
 		li {
 			grid-template-columns: 6rem minmax(0, 1fr) auto;

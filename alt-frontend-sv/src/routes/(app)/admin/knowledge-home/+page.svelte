@@ -227,7 +227,7 @@ async function retry(source: { fetchData: () => Promise<void> } = admin) {
 
 <div class="a-page" data-role="operations-page">
 	{#if isDesktop()}
-		<ScreenHeader plain title="Knowledge Home" action={menu} />
+		<ScreenHeader title="Knowledge Home" action={menu} />
 	{:else}
 		<BackHeader label="Menu" href="/menu" aside={updated} />
 	{/if}
@@ -368,6 +368,7 @@ async function retry(source: { fetchData: () => Promise<void> } = admin) {
 			<div class="ops-section">
 				<ReprojectRunsTable
 					runs={admin.reprojectRuns}
+					liveVersion={admin.health?.activeVersion}
 					disableActions={admin.acting}
 					failure={failureOf(admin, "compare", "swap", "rollback")}
 					ondismiss={dismiss}

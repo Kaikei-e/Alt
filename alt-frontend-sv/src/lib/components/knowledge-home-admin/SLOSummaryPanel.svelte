@@ -21,7 +21,14 @@ const STATE = {
 const rows = $derived(
 	(sloStatus?.slis ?? [])
 		.map((sli) => {
-			const known = STATE[sli.status as keyof typeof STATE];
+			// Only freshness is measured; the server fills the others with 100% and no budget used.
+			const filled =
+				sli.name !== "freshness" &&
+				sli.currentValue === 100 &&
+				sli.errorBudgetConsumedPct === 0;
+			const known = filled
+				? ({ tone: "none", label: "Not reported", order: 2 } as const)
+				: STATE[sli.status as keyof typeof STATE];
 			const [now, target] = [sli.currentValue, sli.targetValue].map((v) => {
 				if (v < 0) return "Not measured";
 				if (sli.unit === "seconds") return formatLag(v);
@@ -35,8 +42,8 @@ const rows = $derived(
 					sli.name.charAt(0).toUpperCase() +
 					sli.name.slice(1).replaceAll("_", " "),
 				state: known ?? { tone: "none" as const, label: sli.status, order: 2 },
-				values: `${now} · target ${target}`,
-				used: used.toFixed(1).replace(/\.0$/, ""),
+				values: filled ? `Target ${target}` : `${now} · target ${target}`,
+				used: filled ? "" : used.toFixed(1).replace(/\.0$/, ""),
 				spent: used >= 80 ? "is-bad" : used >= 50 ? "is-warn" : "slate",
 			};
 		})
@@ -55,7 +62,7 @@ const health = $derived(
 		<p class="overall t-meta slate num">
 			<Status tone={health.tone} label={health.label} />
 			<span>
-				{sloStatus.errorBudgetWindowDays}-day window · computed
+				Computed
 				{formatDate(sloStatus.computedAt)}, {formatTime(sloStatus.computedAt)}
 			</span>
 		</p>
@@ -68,7 +75,9 @@ const health = $derived(
 							<span class="t-ui">{row.name}</span>
 							<span class="t-meta slate num">{row.values}</span>
 						</p>
-						<p class={["t-meta num", row.spent]}>{row.used}% of budget used</p>
+						{#if row.used}
+							<p class={["t-meta num", row.spent]}>{row.used}% of target used</p>
+						{/if}
 					</li>
 				{/each}
 			</ul>

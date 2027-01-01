@@ -105,7 +105,7 @@ const handleSubmit = () => {
 		{#if pending}
 			<ArmedConfirm
 				title={`Start a ${modeName} reprojection?`}
-				text={`${pending[1]} to ${pending[2]}. It writes the new version; the live one stays until you swap.`}
+				text={`${pending[1]} to ${pending[2]}.${pending[3] ? ` Events ${pending[3]} to ${pending[4]}.` : ""} It writes the new version; the live one stays until you swap.`}
 				confirmLabel={`Start ${modeName} reprojection`}
 				returnTo={() => startButton}
 				disabled={inFlight}

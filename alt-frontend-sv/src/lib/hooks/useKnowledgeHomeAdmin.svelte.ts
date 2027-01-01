@@ -71,7 +71,10 @@ export function useKnowledgeHomeAdmin(
 	let flags = $state<FeatureFlagsConfigData | null>(null);
 	let sloStatus = $state<SLOStatusData | null>(null);
 	let reprojectRuns = $state<ReprojectRunData[] | null>([]);
-	let reprojectDiff = $state<ReprojectDiffSummaryData | null>(null);
+	let reprojectDiff = $state<
+		| (ReprojectDiffSummaryData & { fromVersion?: string; toVersion?: string })
+		| null
+	>(null);
 	let auditResult = $state<ProjectionAuditData | null>(null);
 	let urlBackfillResult = $state<ArticleUrlBackfillResultData | null>(null);
 	let systemMetrics = $state<SystemMetricsData | null>(null);
@@ -249,7 +252,13 @@ export function useKnowledgeHomeAdmin(
 					action: "compare_reproject",
 					reprojectRunId,
 				});
-				reprojectDiff = result.diff ?? null;
+				reprojectDiff = result.diff
+					? {
+							...result.diff,
+							fromVersion: run?.fromVersion,
+							toVersion: run?.toVersion,
+						}
+					: null;
 			},
 		);
 	};

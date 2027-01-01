@@ -18,6 +18,7 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	readonly createSnapshotButton: Locator;
 	readonly runRetentionButton: Locator;
 	readonly confirmDialog: Locator;
+	readonly liveRetentionConfirm: Locator;
 	readonly confirmDialogConfirmButton: Locator;
 
 	// Audit tab elements
@@ -56,6 +57,9 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		});
 		this.confirmDialog = page.getByRole("group", {
 			name: "Create a projection snapshot?",
+		});
+		this.liveRetentionConfirm = page.getByRole("group", {
+			name: "Run live retention?",
 		});
 		this.confirmDialogConfirmButton = page.getByRole("button", {
 			name: "Create the snapshot",

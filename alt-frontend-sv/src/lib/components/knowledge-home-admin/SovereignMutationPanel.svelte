@@ -5,10 +5,17 @@ import { formatCount } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 
 let { sovereign }: { sovereign: SovereignMetricsData | null } = $props();
+
+// Nothing writes these counters yet, so all zeros say nothing.
+const reported = $derived(
+	sovereign && Object.values(sovereign).some((value) => value !== 0),
+);
 </script>
 
 <Section title="Sovereign mutations" data-role="sovereign-mutations">
-	{#if sovereign}
+	{#if sovereign && !reported}
+		<p class="t-body slate">Not reported.</p>
+	{:else if sovereign}
 		<div class="a-figs figs">
 			<Figure label="Applied" value={formatCount(sovereign.mutationsApplied)} />
 			<Figure

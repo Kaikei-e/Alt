@@ -11,6 +11,7 @@ import ArmedConfirm from "./ArmedConfirm.svelte";
 
 let {
 	runs,
+	liveVersion,
 	disableActions = false,
 	running = null,
 	failure = null,
@@ -20,6 +21,8 @@ let {
 	onRollback,
 }: {
 	runs: ReprojectRunData[] | null;
+	/** The version readers see now. */
+	liveVersion?: number;
 	disableActions?: boolean;
 	running?: string | null;
 	failure?: Failure | null;
@@ -58,6 +61,12 @@ const stamp = $derived((iso: string) =>
 	iso ? `${formatDate(iso)}, ${formatTime(iso)}` : "—",
 );
 
+const range = $derived((run: ReprojectRunData) =>
+	run.rangeStart && run.rangeEnd
+		? `Events ${stamp(run.rangeStart)} to ${stamp(run.rangeEnd)}`
+		: "",
+);
+
 async function answer(run: ReprojectRunData) {
 	const action = asked?.action;
 	asked = undefined;
@@ -81,6 +90,9 @@ async function answer(run: ReprojectRunData) {
 					<div class="what">
 						<p class="t-ui">{run.fromVersion} to {run.toVersion} · {MODE[run.mode] ?? run.mode}</p>
 						<p class="t-meta slate num">Created {stamp(run.createdAt)} · Finished {stamp(run.finishedAt)}</p>
+						{#if range(run)}
+							<p class="t-meta slate num">{range(run)}</p>
+						{/if}
 						{#if run.mode === "dry_run" && run.status === "swappable"}
 							<p class="t-meta slate">Preview only; it cannot be swapped.</p>
 						{/if}
@@ -91,7 +103,15 @@ async function answer(run: ReprojectRunData) {
 								title={asked.action === "swap"
 									? `Swap the live version to ${run.toVersion}?`
 									: `Roll back to ${run.fromVersion}?`}
-								text={`Readers see ${asked.action === "swap" ? run.toVersion : run.fromVersion} as soon as it is done. Run created ${stamp(run.createdAt)}.`}
+								text={[
+									liveVersion ? `Version ${liveVersion} is live now.` : "",
+									`Readers see ${asked.action === "swap" ? run.toVersion : run.fromVersion} as soon as it is done.`,
+									asked.action === "rollback" ? "A rolled back run cannot be swapped again." : "",
+									range(run) ? `${range(run)}.` : "",
+									`Run created ${stamp(run.createdAt)}.`,
+								]
+									.filter(Boolean)
+									.join(" ")}
 								disabled={disableActions}
 								confirmLabel={asked.action === "swap" ? `Swap to ${run.toVersion}` : `Roll back to ${run.fromVersion}`}
 								returnTo={() => root?.querySelector<HTMLElement>(`[data-ask="${run.reprojectRunId}"]`)}

@@ -120,13 +120,19 @@ test.describe("Knowledge Home Admin - Storage Tab", () => {
 		await expect(adminPage.runRetentionButton).toBeVisible();
 		await adminPage.runRetentionButton.click();
 
-		await expect(adminPage.confirmDialog).not.toBeVisible();
+		await expect(adminPage.liveRetentionConfirm).toHaveCount(0);
 		await expect
 			.poll(() => retentionRequestBody, { timeout: 10000 })
 			.toEqual({ action: "run_retention", dry_run: true });
 		await expect(
 			adminPage.retentionStatusPanel.getByText("Dry run", { exact: true }),
 		).toBeVisible({ timeout: 10000 });
+
+		// The same locator does find the question a live run asks.
+		await page
+			.getByRole("button", { name: "Run retention", exact: true })
+			.click();
+		await expect(adminPage.liveRetentionConfirm).toBeVisible();
 	});
 });
 

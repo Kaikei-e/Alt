@@ -3,8 +3,10 @@ import type {
 	ServiceHealthStatusData,
 	SLOStatusData,
 } from "#lib/connect/knowledge_home_admin.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import Figure from "#lib/ui/Figure.svelte";
 import { formatCount } from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
 import { formatLag, LAG_WARNING_SECONDS, lagOf } from "./overview.js";
 
 let {
@@ -45,12 +47,13 @@ const down = $derived(serviceHealth.length - answering);
 const alerts = $derived(sloStatus?.activeAlerts.length);
 </script>
 
+{#snippet figures()}
 <div class="glance" data-role="system-glance">
 	<Figure
-		label="Error budget left"
+		label="Headroom to target"
 		value={left === undefined ? "—" : `${left}%`}
 		compare={sloStatus && left !== undefined
-			? `${health?.label ?? sloStatus.overallHealth} · ${sloStatus.errorBudgetWindowDays}-day window`
+			? `${health?.label ?? sloStatus.overallHealth} · measured now`
 			: "Not read"}
 		tone={health?.tone}
 	/>
@@ -93,12 +96,20 @@ const alerts = $derived(sloStatus?.activeAlerts.length);
 		tone={alerts ? (alerts > 2 ? "bad" : "warn") : undefined}
 	/>
 </div>
+{/snippet}
+
+{#if isDesktop()}
+	{@render figures()}
+{:else}
+	<Section title="At a glance">{@render figures()}</Section>
+{/if}
 
 <style>
 	.glance {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--space-5);
+		padding-top: var(--space-2);
 		overflow-wrap: anywhere;
 	}
 	.glance :global(.a-mark) {

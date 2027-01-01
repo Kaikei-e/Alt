@@ -16,7 +16,10 @@ const rate = $derived(
 		<div class="a-figs figs">
 			<Figure label="Connections" value={formatCount(stream.connectionsTotal)} />
 			<Figure label="Disconnects" value={formatCount(stream.disconnectsTotal)} />
-			<Figure label="Reconnects" value={formatCount(stream.reconnectsTotal)} />
+			<Figure
+				label="Reconnects"
+				value={stream.reconnectsTotal ? formatCount(stream.reconnectsTotal) : "Not reported"}
+			/>
 			<Figure label="Deliveries" value={formatCount(stream.deliveriesTotal)} />
 			<Figure
 				label="Disconnect rate"

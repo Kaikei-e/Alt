@@ -49,7 +49,7 @@ async function answer() {
 		disabled={acting}
 		title={asked === "links" ? "Fix empty links?" : `Start a backfill of version ${asked.version}?`}
 		text={asked === "links"
-			? "It adds a correcting event to each article that has no address. Events cannot be removed."
+			? "It adds one correcting event to every article that has a web address. Articles already corrected are skipped. Events cannot be removed."
 			: "It adds events for existing articles to the log. Events cannot be removed."}
 		confirmLabel={asked === "links" ? "Add correcting events" : "Start the backfill"}
 		returnTo={() => (lastAsked === "links" ? linksButton : startButton)}
@@ -98,8 +98,7 @@ async function answer() {
 	</p>
 {/if}
 <p class="t-meta slate">
-	Fix empty links adds a correcting event to each article that has no address. Run a full
-	reproject and swap afterwards to land the addresses.
+	Fix empty links adds one correcting event to every article that has a web address.
 </p>
 
 <style>
