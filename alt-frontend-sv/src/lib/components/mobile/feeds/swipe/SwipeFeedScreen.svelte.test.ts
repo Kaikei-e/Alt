@@ -128,9 +128,13 @@ import {
 } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
-import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
+import {
+	getReaderOverlaySession,
+	resetReaderOverlaySessions,
+} from "#lib/reader/reader-overlay.svelte.js";
 import { flushReadingEvents } from "#lib/reading/instrumentation.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
+import { ReadingSurface } from "#lib/reading/reading-events.js";
 import SwipeFeedScreen from "./SwipeFeedScreen.svelte";
 
 function makeFeed(overrides: Partial<RenderFeed> = {}): RenderFeed {
@@ -521,6 +525,129 @@ describe("SwipeFeedScreen", () => {
 		await expect
 			.element(page.getByTestId("swipe-filter-trigger"))
 			.toHaveFocus();
+		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
+	});
+
+	const liveText = () =>
+		document.querySelector('[aria-live="polite"].sr-only')?.textContent?.trim();
+
+	function hideTab() {
+		const spy = vi
+			.spyOn(document, "visibilityState", "get")
+			.mockReturnValue("hidden");
+		document.dispatchEvent(new Event("visibilitychange"));
+		spy.mockRestore();
+	}
+
+	it("does not say the pile is empty while a retry is on its way", async () => {
+		getFeedsWithCursorClientMock.mockRejectedValueOnce(new Error("offline"));
+		await render(SwipeFeedScreen, { props: { initialFeeds: [] } });
+		getFeedsWithCursorClientMock.mockReturnValue(new Promise(() => {}));
+
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.element(page.getByText("Loading feeds…")).toBeVisible();
+		await expect
+			.element(page.getByText("No more feeds."))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("swipe-filter-trigger"))
+			.toHaveFocus();
+	});
+
+	it("does not say the pile is empty while the next page is on its way", async () => {
+		getFeedsWithCursorClientMock.mockReturnValue(new Promise(() => {}));
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(2), initialNextCursor: "c1" },
+		});
+		await settle(200);
+
+		await press("pass");
+		await press("pass");
+
+		await expect.element(page.getByText("Loading feeds…")).toBeVisible();
+		await expect
+			.element(page.getByText("No more feeds."))
+			.not.toBeInTheDocument();
+	});
+
+	it("keeps the controls clear of the home indicator when the phone is sideways", () => {
+		const low = Array.from(document.styleSheets)
+			.flatMap((sheet) => Array.from(sheet.cssRules))
+			.filter((rule) => rule instanceof CSSMediaRule)
+			.filter((rule) => rule.conditionText.includes("height < 500px"))
+			.flatMap((rule) => Array.from(rule.cssRules))
+			.filter((rule) => rule.cssText.startsWith(".swipe-foot"));
+
+		expect(low.map((rule) => rule.cssText).join()).toContain(
+			"safe-area-inset-bottom",
+		);
+	});
+
+	it("does not add a pending article again once the reader has added it", async () => {
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(3), initialNextCursor: null },
+		});
+		await settle(200);
+		await press("queue");
+
+		await readTodayQueue.queue({
+			articleId: "art-1",
+			surface: ReadingSurface.SWIPE,
+		});
+		hideTab();
+		await settle(200);
+
+		expect(queueArticle).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not mark a pending article read again once the reader has", async () => {
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(3), initialNextCursor: null },
+		});
+		await render(ArticleReaderOverlay);
+		await settle(200);
+		await press("pass");
+		await page.getByText("Consensus and replication notes").click();
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+
+		getReaderOverlaySession(
+			currentPageState.reader?.sessionId,
+		)?.onArticlesRead?.(["art-1"]);
+		hideTab();
+		await settle(200);
+
+		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
+	});
+
+	it("says only that the action was cancelled when the card cannot come back", async () => {
+		listSubscriptionsClientMock.mockResolvedValue([
+			{ id: "link-1", url: "https://alpha.example/feed", title: "Alpha" },
+		]);
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(6), initialNextCursor: null },
+		});
+		await settle(200);
+		await press("pass");
+		getFeedsWithCursorClientMock.mockResolvedValue({
+			data: [
+				makeFeed({
+					id: "other",
+					title: "Other",
+					link: "https://example.com/other",
+					normalizedUrl: "https://example.com/other",
+				}),
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+		await page.getByTestId("swipe-filter-trigger").click();
+		await page.getByTestId("exclude-source-item").click();
+		await expect.element(page.getByText("Other")).toBeInTheDocument();
+
+		await page.getByTestId("dispatch-undo").click();
+
+		await expect.poll(liveText).toBe("Marking it as read was cancelled.");
 		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 	});
 
@@ -1133,7 +1260,7 @@ describe("SwipeFeedScreen", () => {
 					? Math.round(performance.now() - firstFailureAt)
 					: 0;
 			const warnCount = warnSpy.mock.calls.filter((args) =>
-				String(args[0] ?? "").includes("Error loading feeds:"),
+				String(args[0] ?? "").includes("Failed to load feeds:"),
 			).length;
 
 			await unmount();
