@@ -12,13 +12,17 @@ type Props = Omit<HTMLAnchorAttributes, "children" | "title" | "onclick"> & {
 	onclick?: (event: MouseEvent) => void;
 };
 
-const { title, snippet, query, meta, href, ...rest }: Props = $props();
+const { title, snippet, query, meta, href, onclick, ...rest }: Props = $props();
+
+// A result with nowhere to go is text, not a control that does nothing.
+const tag = $derived(href ? "a" : onclick ? "button" : "div");
 </script>
 
 <svelte:element
-	this={href ? "a" : "button"}
-	type={href ? undefined : "button"}
+	this={tag}
+	type={tag === "button" ? "button" : undefined}
 	{href}
+	{onclick}
 	class="a-row"
 	{...rest}
 >

@@ -29,8 +29,8 @@ test.describe("mobile feeds routes - search", () => {
 		await mobileSearchPage.searchButton.click();
 
 		await expect(mobileSearchPage.resultItems).toHaveCount(1);
-		await expect(page.getByRole("link", { name: "AI Weekly" })).toBeVisible();
-		await expect(page.getByText("Search Results (1)")).toBeVisible();
+		await expect(page.getByRole("button", { name: /AI Weekly/ })).toBeVisible();
+		await expect(page.getByText("1 article", { exact: true })).toBeVisible();
 	});
 
 	test("search page shows an HTML hit as text", async ({

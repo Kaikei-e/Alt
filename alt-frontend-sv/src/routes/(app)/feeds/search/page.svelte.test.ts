@@ -102,7 +102,9 @@ describe("/feeds/search", () => {
 			.toBeVisible();
 		const row = document.querySelector("[data-testid='search-result-item']");
 		expect(row?.querySelector("b")?.textContent).toBe("runes");
-		expect(row?.textContent).toContain("Casey · Aug 1, 2020 · svelte, runes, ui");
+		expect(row?.textContent).toContain(
+			"Casey · Aug 1, 2020 · svelte, runes, ui",
+		);
 		expect(row?.textContent).not.toContain("dropped");
 		expect(row?.textContent).not.toContain("<p>");
 	});
@@ -143,7 +145,9 @@ describe("/feeds/search", () => {
 			.toBeVisible();
 		expect(searchFeedsClient).not.toHaveBeenCalled();
 		await expect
-			.element(page.getByText("Search your articles by title, content or author."))
+			.element(
+				page.getByText("Search your articles by title, content or author."),
+			)
 			.toBeVisible();
 	});
 
@@ -158,10 +162,7 @@ describe("/feeds/search", () => {
 		await expect
 			.poll(() => gotoMock.mock.calls)
 			.toEqual([
-				[
-					"/feeds/search?q=signals%3F%20runes",
-					{ replace: true, reset: false },
-				],
+				["/feeds/search?q=signals%3F%20runes", { replace: true, reset: false }],
 			]);
 	});
 
@@ -242,7 +243,9 @@ describe("/feeds/search", () => {
 			.mockResolvedValue(answer(["First"], 40));
 		await render(Page);
 
-		await expect.element(page.getByText("No more results to load")).toBeVisible();
+		await expect
+			.element(page.getByText("No more results to load"))
+			.toBeVisible();
 		expect(searchFeedsClient).toHaveBeenCalledTimes(2);
 	});
 
@@ -261,8 +264,6 @@ describe("/feeds/search", () => {
 		late.resolve(answer(["Late runes"]));
 		await new Promise((resolve) => setTimeout(resolve, 200));
 
-		await expect
-			.element(page.getByText("Late runes"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByText("Late runes")).not.toBeInTheDocument();
 	});
 });
