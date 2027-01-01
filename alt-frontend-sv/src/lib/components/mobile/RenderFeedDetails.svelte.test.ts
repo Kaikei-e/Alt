@@ -14,12 +14,7 @@ const WIDE_TABLE = `<table><thead>${row("th", ["Model", "Architecture", "Encodin
 async function show(content: string) {
 	const { container } = await render(RenderFeedDetails, {
 		props: {
-			feedDetails: {
-				content,
-				article_id: "a-1",
-				og_image_url: "",
-				og_image_proxy_url: "",
-			},
+			content,
 			articleUrl: "https://example.com/posts/1",
 		},
 	});
@@ -135,5 +130,21 @@ describe("RenderFeedDetails article body", () => {
 				"visible",
 			);
 		}
+	});
+
+	it("marks Japanese text and sets quotations upright behind a hairline", async () => {
+		const body = await show("<p>本文です。</p><blockquote>引用</blockquote>");
+		expect(find(body, ".article-content").getAttribute("lang")).toBe("ja");
+		const quote = getComputedStyle(find(body, "blockquote"));
+		expect(quote.fontStyle).toBe("normal");
+		expect(quote.borderLeftWidth).toBe("1px");
+	});
+
+	it("keeps the body to the reading measure", async () => {
+		await page.viewport(1280, 800);
+		const body = await show(`<p>${"word ".repeat(200)}</p>`);
+		expect(
+			find(body, ".article-content").getBoundingClientRect().width,
+		).toBeLessThanOrEqual(576);
 	});
 });

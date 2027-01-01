@@ -75,6 +75,8 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let contentError = $state<string | null>(null);
 	let articleBodyEl = $state<HTMLDivElement | null>(null);
 	let endSentinelEl = $state<HTMLDivElement | null>(null);
+	let actionRowEl = $state<HTMLDivElement | null>(null);
+	let finishedUrl = $state<string | null>(null);
 	let activeReadingCleanup: (() => void) | undefined;
 
 	let previousLoadKey: string | null = null;
@@ -89,6 +91,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let isDestroyed = false;
 	let summaryBlockEl = $state<HTMLElement | null>(null);
 	let isAwaitingSummary = $state(false);
+	let isSummaryHidden = $state(false);
 	let isSummaryOffScreen = $state(false);
 	const readingPosition = { original: 0, translation: 0 };
 
@@ -158,9 +161,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 	});
 
-	const mastheadKicker = $derived(
-		sourceHost ? sourceHost.toUpperCase() : "ARTICLE",
-	);
 	const mastheadTitle = $derived(articleTitle ?? "Article");
 
 	const readingTimeMinutes = $derived.by<number | null>(() => {
@@ -191,50 +191,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			case "unavailable":
 				return "Speech unavailable";
 			case "error":
-				return "Couldn't play the summary. Try again.";
+				return "Could not play the summary. It is still here.";
 			default:
 				return "";
-		}
-	});
-
-	const fetchAriaLabel = $derived.by(() => {
-		switch (fetchButtonState) {
-			case "loading":
-				return "Fetching article";
-			case "error":
-				return "Retry fetch";
-			case "success":
-				return "Re-fetch article";
-			default:
-				return "Fetch article";
-		}
-	});
-
-	const summarizeAriaLabel = $derived.by(() => {
-		switch (summarizer.buttonState) {
-			case "loading":
-				return "Summarizing";
-			case "error":
-				return "Retry summarize";
-			case "success":
-				return "Re-summarize";
-			default:
-				return "Summarize with AI";
-		}
-	});
-
-	const translateAriaLabel = $derived.by(() => {
-		switch (translator.buttonState) {
-			case "loading":
-				return "Translating";
-			case "error":
-				return "Retry translate";
-			case "success":
-				return translator.showTranslation
-					? "Show original"
-					: "Show translation";
-			default:
-				return "Translate";
 		}
 	});
 
@@ -264,6 +223,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		foregroundRetrySpent = false;
 		openedEmittedFor = null;
 		isAwaitingSummary = false;
+		isSummaryHidden = false;
 		readingPosition.original = 0;
 		readingPosition.translation = 0;
 	}
@@ -515,6 +475,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		if (!articleUrl || summaryUnavailable) return;
 		speech.stop();
 		isAwaitingSummary = true;
+		isSummaryHidden = false;
 		summarizer.summarize(
 			articleUrl,
 			fetchedArticleId ?? suppliedArticleId ?? undefined,
@@ -647,7 +608,13 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		};
 	});
 
+	function toggleSummary() {
+		isSummaryHidden = !isSummaryHidden;
+		if (isSummaryHidden) speech.stop();
+	}
+
 	function showSummary() {
+		isSummaryHidden = false;
 		summaryBlockEl?.scrollIntoView({ block: "start" });
 	}
 
@@ -667,8 +634,14 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			return;
 		}
 
+		const onReachedEnd = () => {
+			// An end reached without scrolling was on the screen from the start.
+			const scrolled = scrollContainer?.scrollTop ?? window.scrollY;
+			if (scrolled > 0) finishedUrl = articleUrl;
+		};
 		const cleanup = usesContainer
 			? attachElementReadingSession({
+					onReachedEnd,
 					articleId: readingEventArticleId,
 					surface: options.getSurface(),
 					bodyElement: articleBodyEl,
@@ -677,6 +650,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 					onReadArticleIds: options.getOnArticlesRead?.(),
 				})
 			: attachWindowReadingSession({
+					onReachedEnd,
 					articleId: readingEventArticleId,
 					surface: options.getSurface(),
 					bodyElement: articleBodyEl,
@@ -725,20 +699,8 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		get fetchButtonState() {
 			return fetchButtonState;
 		},
-		get fetchAriaLabel() {
-			return fetchAriaLabel;
-		},
-		get summarizeAriaLabel() {
-			return summarizeAriaLabel;
-		},
-		get translateAriaLabel() {
-			return translateAriaLabel;
-		},
 		get sourceHost() {
 			return sourceHost;
-		},
-		get mastheadKicker() {
-			return mastheadKicker;
 		},
 		get mastheadTitle() {
 			return mastheadTitle;
@@ -773,6 +735,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		get queueError() {
 			return queueError;
 		},
+		get isSummaryHidden() {
+			return isSummaryHidden;
+		},
 		get isSummaryOffScreen() {
 			return isSummaryOffScreen;
 		},
@@ -791,6 +756,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		set articleBodyEl(el: HTMLDivElement | null) {
 			articleBodyEl = el;
 		},
+		get isFinished() {
+			return finishedUrl !== null && finishedUrl === articleUrl;
+		},
+		get actionRowEl() {
+			return actionRowEl;
+		},
+		set actionRowEl(el: HTMLDivElement | null) {
+			actionRowEl = el;
+		},
 		get endSentinelEl() {
 			return endSentinelEl;
 		},
@@ -803,6 +777,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		toggleTranslationView,
 		handleSummarize,
 		showSummary,
+		toggleSummary,
 		toggleSpeech,
 		toggleReadToday,
 		endActiveSession,

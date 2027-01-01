@@ -26,34 +26,15 @@ test.describe("Desktop Article Detail — toolbar layout", () => {
 		await expect(page.getByText("body")).toBeVisible({ timeout: 10000 });
 	});
 
-	test("action labels are revealed on desktop viewport", async ({ page }) => {
-		const summarizeBtn = page.getByTestId("summarize-button");
-		await expect(summarizeBtn).toBeVisible();
-
-		// toBeVisible() guards against display:none / visibility:hidden /
-		// zero-size — which is the real invariant we care about. Computed
-		// `display` cannot be asserted directly because flex-item children are
-		// "blockified" by the spec, so a span inside inline-flex reports "block"
-		// even when CSS sets `display: inline`.
-		await expect(summarizeBtn.locator(".reader-action-label")).toBeVisible();
+	test("every action is a word, on one line", async ({ page }) => {
+		const actions = page.getByRole("group", { name: "Article actions" });
+		await expect(actions.getByRole("button")).toHaveText([
+			"Summarize",
+			"Translate",
+		]);
 		await expect(
-			page.getByTestId("fetch-button").locator(".reader-action-label"),
+			actions.getByRole("link", { name: "Open original" }),
 		).toBeVisible();
-	});
-
-	test("summarize button expands beyond icon-only width on desktop", async ({
-		page,
-	}) => {
-		const summarizeBtn = page.getByTestId("summarize-button");
-		await expect(summarizeBtn).toBeVisible();
-
-		const box = await summarizeBtn.boundingBox();
-		expect(box).not.toBeNull();
-		if (!box) throw new Error("summarize button bounding box was null");
-		// size="icon" yields a 36px square. On desktop the button must grow to
-		// fit "Summarize" + icon; anything ≤ 40px means the label is clipping
-		// the icon (the regression we're guarding against).
-		expect(box.width).toBeGreaterThan(60);
 	});
 
 	test("open-original link and summarize button share the same height", async ({

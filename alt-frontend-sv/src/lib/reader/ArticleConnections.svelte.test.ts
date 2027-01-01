@@ -135,7 +135,7 @@ describe("ArticleConnections", () => {
 		);
 	});
 
-	it("renders title, read date and only the past takeaway note, without a stance block", async () => {
+	it("renders title, read date, the past note as yours and a quote as a passage", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([
 			connection(TARGET_1, {
 				takeaways: [
@@ -175,7 +175,7 @@ describe("ArticleConnections", () => {
 		);
 		await expect.element(page.getByText("Earlier read 12")).toBeInTheDocument();
 		await expect
-			.element(page.getByText("Read Nov 3").first())
+			.element(page.getByText("read Nov 3").first())
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Arenas beat per-object frees"))
@@ -190,6 +190,9 @@ describe("ArticleConnections", () => {
 		expect(
 			container.querySelector('[data-testid="takeaway-entry"]'),
 		).toBeNull();
+		await expect
+			.element(page.getByTestId("article-connection-row").first())
+			.toMatchTextContent(/example\.com · read /);
 	});
 
 	it("uses a generated heading id so two instances never collide", async () => {
@@ -230,7 +233,7 @@ describe("ArticleConnections", () => {
 		expect(judgeArticleConnection).toHaveBeenCalledTimes(1);
 		release();
 		await settle();
-		expect(el.getAttribute("aria-disabled")).toBe("false");
+		expect(el.getAttribute("aria-disabled")).toBeNull();
 	});
 
 	it("opens the target article in the reader overlay", async () => {
@@ -361,5 +364,27 @@ describe("ArticleConnections", () => {
 				expect.objectContaining({ originArticleId: NEXT_ORIGIN }),
 			);
 		});
+	});
+
+	it("calls a past question a question", async () => {
+		vi.mocked(listArticleConnections).mockResolvedValue([
+			connection(TARGET_1, {
+				takeaways: [
+					{
+						annotationId: "ann-q",
+						articleId: TARGET_1,
+						stance: AnnotationStance.QUESTION,
+						excerpt: "",
+						note: "Does it hold?",
+						createdAt: new Date(2026, 10, 3),
+					},
+				],
+			}),
+		]);
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
+
+		await expect
+			.element(page.getByTestId("article-connection-note"))
+			.toMatchTextContent("Your question");
 	});
 });

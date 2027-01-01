@@ -15,6 +15,7 @@ const PATHS = [
 	"today",
 	"menu",
 	"dashboard",
+	"articles/01938e82-7c00-7a7b-9b10-000000000001?url=https%3A%2F%2Fexample.com%2Fa&title=A",
 ];
 
 for (const viewport of SIZES) {

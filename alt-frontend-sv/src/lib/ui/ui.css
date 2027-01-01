@@ -449,9 +449,10 @@
 	touch-action: manipulation;
 	transition: background-color 120ms;
 }
-.a-row:last-child,
+:where(:not(li)) > .a-row:last-child,
 li:last-child > .a-row,
-.a-take:last-child {
+:where(:not(li)) > .a-take:last-child,
+li:last-child > .a-take {
 	border-bottom: 0;
 }
 :is(a, button).a-row:active,

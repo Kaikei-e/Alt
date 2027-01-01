@@ -18,6 +18,17 @@ describe("TextField", () => {
 		expect(field.element().getBoundingClientRect().height).toBeGreaterThan(47);
 	});
 
+	it("keeps its name when the screen's heading already shows it", async () => {
+		await render(TextField, {
+			props: { label: "Words to search for", hideLabel: true },
+		});
+		await expect
+			.element(page.getByRole("textbox", { name: "Words to search for" }))
+			.toBeVisible();
+		const label = page.getByText("Words to search for").element();
+		expect(label.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+	});
+
 	it("explains above the field, and says what fixes it below", async () => {
 		const view = await render(TextField, {
 			props: { label: "Title", hint: "Up to 200 characters." },

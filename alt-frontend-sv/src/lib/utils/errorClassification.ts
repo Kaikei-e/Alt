@@ -16,8 +16,8 @@ const TRANSIENT_CODES: ReadonlySet<Code> = new Set([
  */
 export function articleContentErrorMessage(err: unknown): string {
 	return TRANSIENT_CODES.has(ConnectError.from(err).code)
-		? "Source content is temporarily unavailable. Please try again shortly."
-		: "Source content unavailable.";
+		? "Could not load the full text. The source is temporarily unavailable."
+		: "Could not load the full text.";
 }
 
 /** Header naming why the server refused a request outright. */
@@ -44,7 +44,7 @@ export function summaryErrorMessage(err: unknown): string {
 		return "This article has no text to summarize.";
 	}
 	return TRANSIENT_CODES.has(code)
-		? "The summary is temporarily unavailable. Please try again shortly."
+		? "Could not summarize this article. Retry in a moment."
 		: "Could not summarize this article.";
 }
 
