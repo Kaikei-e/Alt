@@ -20,7 +20,7 @@ export class MobileTagTrailPage extends BasePage {
 
 		this.feedTitle = page.getByRole("heading").first();
 		this.refreshButton = page.getByRole("button", {
-			name: /another random feed/i,
+			name: "Another feed",
 		});
 		this.tagButtons = page.getByRole("button").filter({
 			hasNotText: /new random feed|back|open floating/i,
@@ -29,7 +29,7 @@ export class MobileTagTrailPage extends BasePage {
 		this.backButton = page.getByRole("button", { name: /back/i });
 		this.welcomeState = page.getByText(/start your tag trail/i);
 		this.generatingTags = page.getByText(/generating tags/i);
-		this.errorMessage = page.getByText(/error|failed/i).first();
+		this.errorMessage = page.getByText(/could not/i).first();
 	}
 
 	get url(): string {

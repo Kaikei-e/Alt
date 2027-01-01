@@ -1,6 +1,8 @@
 <script lang="ts">
-import { ChevronRight } from "@lucide/svelte";
+import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import type { TagTrailHop } from "#lib/schema/tagTrail.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
 
 interface Props {
 	hops: TagTrailHop[];
@@ -10,75 +12,44 @@ interface Props {
 const { hops, onHopClick }: Props = $props();
 </script>
 
-<nav
-	class="flex items-center gap-1 overflow-x-auto py-2 px-4 scrollbar-hide"
-	style="-webkit-overflow-scrolling: touch;"
-	data-testid="tag-trail-breadcrumb"
-	data-role="trail-breadcrumb"
-	aria-label="Trail breadcrumb"
->
-	<button
-		type="button"
-		class="trail-hop"
-		onclick={() => onHopClick(-1)}
-		aria-label="Go to start"
-	>
-		Start
-	</button>
-
-	{#each hops as hop, index (index)}
-		<ChevronRight size={14} class="flex-shrink-0" style="color: var(--surface-border, #c8c8c8);" />
-		<button
-			type="button"
-			class="trail-hop"
-			class:trail-hop--current={index === hops.length - 1}
-			onclick={() => onHopClick(index)}
-			aria-label="Go to {hop.name}"
-		>
-			{hop.name}
-		</button>
-	{/each}
+<nav class="crumbs" data-testid="trail-breadcrumb" aria-label="Trail">
+	<ol>
+		<li><Button variant="quiet" onclick={() => onHopClick(-1)}>Start</Button></li>
+		{#each hops as hop, index (index)}
+			<li>
+				<ChevronRight size={20} strokeWidth={1.8} aria-hidden="true" />
+				{#if index === hops.length - 1}
+					<span class="t-ui current" aria-current="page" lang={langOf(hop.name)}>{hop.name}</span>
+				{:else}
+					<Button variant="quiet" onclick={() => onHopClick(index)}>{hop.name}</Button>
+				{/if}
+			</li>
+		{/each}
+	</ol>
 </nav>
 
 <style>
-	.scrollbar-hide {
-		-ms-overflow-style: none;
-		scrollbar-width: none;
-	}
-	.scrollbar-hide::-webkit-scrollbar {
-		display: none;
+	.crumbs {
+		border-bottom: var(--rule-control) solid var(--alt-charcoal);
 	}
 
-	.trail-hop {
-		display: inline-flex;
+	ol {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		min-height: 44px;
-		padding: 0 0.5rem;
-		flex-shrink: 0;
-		max-width: 120px;
-
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.65rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-
-		color: var(--alt-ash, #999);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		transition: color 0.15s;
+		gap: 0 var(--space-2);
 	}
 
-	.trail-hop:hover {
-		color: var(--alt-charcoal, #1a1a1a);
+	li {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+		min-height: var(--target-min);
 	}
 
-	.trail-hop--current {
-		color: var(--alt-charcoal, #1a1a1a);
+	.current {
 		font-weight: 700;
+		overflow-wrap: anywhere;
 	}
 </style>

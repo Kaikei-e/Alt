@@ -3,8 +3,12 @@ import { tagTrailArticleToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
 import type { TagTrailArticle, TagTrailTag } from "#lib/schema/tagTrail.js";
+import ArticleRow from "#lib/ui/ArticleRow.svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatDate, langOf, pluralize } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
-import TagChipList from "./TagChipList.svelte";
 
 interface Props {
 	articles: TagTrailArticle[];
@@ -12,21 +16,24 @@ interface Props {
 	hasMore: boolean;
 	error?: string | null;
 	selectedTagName: string;
+	/** Takes the focus when the reader moves along the trail. */
+	heading?: HTMLElement | null;
 	onTagClick: (tag: TagTrailTag) => void;
-	onLoadMore: () => void;
-	onRetry?: () => void;
+	onLoadMore: () => Promise<void> | void;
+	onRetry: () => void;
 	getArticleTags: (articleId: string) => TagTrailTag[];
 	loadingArticleTags: Set<string>;
 	failedArticleTags: Set<string>;
 	onRetryArticleTags: (articleId: string) => void;
 }
 
-const {
+let {
 	articles,
 	isLoading,
 	hasMore,
 	error = null,
 	selectedTagName,
+	heading = $bindable(null),
 	onTagClick,
 	onLoadMore,
 	onRetry,
@@ -36,337 +43,146 @@ const {
 	onRetryArticleTags,
 }: Props = $props();
 
-const formatDate = (dateStr: string) => {
-	const date = new Date(dateStr);
-	return date.toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-	});
-};
+let listEl = $state<HTMLElement | null>(null);
 
-function handleOpenArticle(index: number) {
+// The server gives no total, so one is claimed only when every page is here.
+const title = $derived(
+	!hasMore && !isLoading && !error && articles.length > 0
+		? `${pluralize(articles.length, "article")} tagged ${selectedTagName}`
+		: `Articles tagged ${selectedTagName}`,
+);
+
+// A plain click opens the reader; a modified one keeps the link's own way.
+function openArticle(event: MouseEvent, index: number) {
+	if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+	event.preventDefault();
 	openReaderOverlay({
 		surface: ReadingSurface.OTHER,
 		items: articles.map(tagTrailArticleToReaderItem),
 		currentIndex: index,
 	});
 }
+
+// The last page takes Load more away, and the focus with it.
+let pressedFrom = $state<number | null>(null);
+$effect(() => {
+	if (pressedFrom === null || isLoading) return;
+	const from = pressedFrom;
+	pressedFrom = null;
+	if (hasMore || document.activeElement !== document.body) return;
+	const rows = listEl?.querySelectorAll<HTMLElement>(".a-row");
+	(rows?.[Math.min(from, rows.length - 1)] ?? heading)?.focus();
+});
+
+function retry() {
+	heading?.focus();
+	onRetry();
+}
 </script>
 
-<div class="flex-1 overflow-y-auto px-4 pb-4" data-testid="tag-article-list">
-	<div class="article-header">
-		<span class="section-label">Cross-Referenced Stories</span>
-		<h2 class="tag-heading">{selectedTagName}</h2>
-	</div>
+<section class="wide" data-testid="tag-article-list" bind:this={listEl}>
+	<h2 class="t-section" tabindex="-1" bind:this={heading}>{title}</h2>
 
-	<div class="flex flex-col">
+	<ul>
 		{#each articles as article, i (article.id)}
-			<div
-				class="article-row"
-				style="--stagger: {i};"
-				data-testid="tag-article-{article.id}"
-			>
-				<div class="flex items-start justify-between gap-2">
-					<div class="flex-1 min-w-0">
-						<a
-							href={sanitizeHrefUrl(article.link) ?? "#"}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="article-title"
-						>
-							{article.title}
-						</a>
-						<div class="article-meta">
-							{#if article.feedTitle}
-								<span>{article.feedTitle}</span>
-								<span class="meta-dot">&middot;</span>
-							{/if}
-							<span>{formatDate(article.publishedAt)}</span>
-						</div>
+			{@const href = sanitizeHrefUrl(article.link) || undefined}
+			<li data-testid="tag-article-{article.id}">
+				{#if href}
+					<ArticleRow
+						{href}
+						target="_blank"
+						rel="noopener noreferrer"
+						title={article.title}
+						source={article.feedTitle}
+						side={formatDate(article.publishedAt)}
+						onclick={(event) => openArticle(event, i)}
+					/>
+				{:else}
+					<div class="unlinked">
+						<p class="t-row" lang={langOf(article.title)}>{article.title}</p>
+						<p class="t-meta slate">
+							{[article.feedTitle, formatDate(article.publishedAt)].filter(Boolean).join(" · ")}
+						</p>
 					</div>
-					{#if sanitizeHrefUrl(article.link)}
-						<button
-							type="button"
-							onclick={() => handleOpenArticle(i)}
-							class="details-btn shrink-0"
-							aria-label="Show details for {article.title}"
-						>
-							Details
-						</button>
-					{/if}
-				</div>
-				<!-- Article tags for hopping -->
+				{/if}
+
 				{#if loadingArticleTags.has(article.id)}
-					<div class="flex gap-2 mt-1.5">
-						{#each [1, 2] as _i}
-							<div class="skeleton-tag"></div>
+					<p class="t-meta slate">Loading tags…</p>
+				{:else if failedArticleTags.has(article.id)}
+					<Notice tone="bad">
+						Could not load tags.
+						{#snippet action()}
+							<Button variant="quiet" onclick={() => onRetryArticleTags(article.id)}>Retry</Button>
+						{/snippet}
+					</Notice>
+				{:else if getArticleTags(article.id).length > 0}
+					<div class="a-acts" data-testid="tag-chip-list">
+						{#each getArticleTags(article.id) as tag (tag.id)}
+							<Button variant="quiet" data-testid="tag-chip-{tag.id}" onclick={() => onTagClick(tag)}>
+								{tag.name}
+							</Button>
 						{/each}
 					</div>
-				{:else if failedArticleTags.has(article.id)}
-					<p class="tags-error" role="alert">
-						Failed to load tags.
-						<button
-							type="button"
-							class="tags-retry"
-							onclick={() => onRetryArticleTags(article.id)}
-						>
-							Try again
-						</button>
-					</p>
-				{:else if getArticleTags(article.id).length > 0}
-					<div class="mt-1.5 -mx-3">
-						<TagChipList
-							tags={getArticleTags(article.id)}
-							onTagClick={onTagClick}
-						/>
-					</div>
+				{:else}
+					<p class="t-meta slate">No tags</p>
 				{/if}
-			</div>
+			</li>
 		{/each}
+	</ul>
 
-		{#if isLoading}
-			<div class="flex items-center justify-center gap-3 py-8">
-				<div class="loading-pulse"></div>
-				<span class="loading-text">Loading articles&hellip;</span>
-			</div>
-		{/if}
+	{#if isLoading}
+		<StateBlock state="loading" label="Loading articles" />
+	{:else if error}
+		<Notice tone="bad">
+			{error}
+			{#if articles.length > 0}What is shown is still here.{/if}
+			{#snippet action()}
+				<Button variant="quiet" onclick={retry}>Retry</Button>
+			{/snippet}
+		</Notice>
+	{:else if articles.length === 0}
+		<StateBlock state="empty" title="No articles have this tag." />
+	{/if}
 
-		{#if !isLoading && error}
-			<div class="error-stripe mt-3" role="alert">
-				<p class="error-text">{error}</p>
-				{#if onRetry}
-					<button
-						type="button"
-						onclick={onRetry}
-						class="error-link"
-					>
-						Try again
-					</button>
-				{/if}
-			</div>
-		{/if}
-
-		{#if !isLoading && !error && hasMore}
-			<button
-				type="button"
-				class="load-more-btn"
-				onclick={onLoadMore}
+	{#if hasMore && !error && articles.length > 0}
+		<div class="more">
+			<Button
+				variant="secondary"
+				busy={isLoading}
+				busyLabel="Loading…"
+				onclick={() => {
+					pressedFrom = articles.length;
+					void onLoadMore();
+				}}
 			>
-				Load More
-			</button>
-		{/if}
-
-		{#if !isLoading && !error && articles.length === 0}
-			<div class="empty-state">
-				<p class="empty-text">No articles found with this tag</p>
-			</div>
-		{/if}
-	</div>
-</div>
+				Load more
+			</Button>
+		</div>
+	{/if}
+</section>
 
 <style>
-	.article-header {
-		margin-bottom: 0.75rem;
-		padding-bottom: 0.5rem;
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
+	section {
+		padding-top: var(--space-3);
 	}
 
-	.section-label {
-		display: block;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.65rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		color: var(--alt-ash, #999);
-		margin-bottom: 0.2rem;
+	li {
+		padding-bottom: var(--space-2);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
-	.tag-heading {
-		font-family: var(--font-display, "Playfair Display", serif);
-		font-size: 1.15rem;
-		font-weight: 700;
-		line-height: 1.3;
-		color: var(--alt-charcoal, #1a1a1a);
-		margin: 0;
+	li > :global(.a-row) {
+		border-bottom: 0;
 	}
 
-	.article-row {
-		padding: 0.75rem 0;
-		border-bottom: 1px solid var(--surface-border, #c8c8c8);
-
-		opacity: 0;
-		animation: row-in 0.3s ease forwards;
-		animation-delay: calc(var(--stagger) * 40ms);
-	}
-	@keyframes row-in {
-		to { opacity: 1; }
+	.unlinked {
+		padding: var(--space-3) 0;
+		overflow-wrap: anywhere;
 	}
 
-	.article-title {
-		display: block;
-		font-family: var(--font-display, "Playfair Display", serif);
-		font-size: 1rem;
-		font-weight: 700;
-		line-height: 1.35;
-		color: var(--alt-charcoal, #1a1a1a);
-		text-decoration: none;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-	.article-title:hover {
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.article-meta {
+	.more {
 		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		margin-top: 0.25rem;
-		font-family: var(--font-mono, "IBM Plex Mono", monospace);
-		font-size: 0.65rem;
-		color: var(--alt-ash, #999);
-	}
-
-	.meta-dot {
-		color: var(--surface-border, #c8c8c8);
-	}
-
-	.details-btn {
-		display: inline-flex;
-		align-items: center;
-		min-height: 36px;
-		padding: 0.25rem 0.6rem;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.7rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--alt-charcoal, #1a1a1a);
-		background: transparent;
-		border: 1px solid var(--alt-charcoal, #1a1a1a);
-		cursor: pointer;
-	}
-
-	.skeleton-tag {
-		height: 28px;
-		width: 60px;
-		background: var(--muted);
-		animation: shimmer 1.5s ease-in-out infinite;
-	}
-	@keyframes shimmer {
-		0%, 100% { opacity: 0.5; }
-		50% { opacity: 1; }
-	}
-
-	.tags-error {
-		margin: 0.25rem 0 0;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.75rem;
-		color: var(--alt-terracotta, #b85450);
-	}
-
-	.tags-retry {
-		min-height: 44px;
-		padding: 0 0.5rem;
-		color: var(--alt-primary, #2f4f4f);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.load-more-btn {
-		display: flex;
-		align-items: center;
 		justify-content: center;
-		width: 100%;
-		min-height: 44px;
-		margin-top: 0.75rem;
-		padding: 0.5rem 1rem;
-
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.8rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-
-		color: var(--alt-charcoal, #1a1a1a);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal, #1a1a1a);
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-	.load-more-btn:hover {
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash, #999);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-	@keyframes pulse {
-		0%, 100% { opacity: 0.3; }
-		50% { opacity: 1; }
-	}
-	.loading-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash, #999);
-	}
-
-	.error-stripe {
-		padding: 0.5rem 0.75rem;
-		border-left: 3px solid var(--alt-terracotta, #b85450);
-		background: #fef2f2;
-	}
-
-	.error-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.8rem;
-		color: var(--alt-terracotta, #b85450);
-		margin: 0;
-	}
-
-	.error-link {
-		min-height: 44px;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.7rem;
-		color: var(--alt-primary, #2f4f4f);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		text-decoration: underline;
-		text-underline-offset: 2px;
-		padding: 0;
-		margin-top: 0.25rem;
-	}
-
-	.empty-state {
-		text-align: center;
-		padding: 2rem 0;
-	}
-	.empty-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash, #999);
-		margin: 0;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.article-row { animation: none; opacity: 1; }
-		.skeleton-tag { animation: none; opacity: 0.5; }
-		.loading-pulse { animation: none; opacity: 0.6; }
+		margin-top: var(--space-5);
 	}
 </style>

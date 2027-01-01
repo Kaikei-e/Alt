@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { TagTrailArticle, TagTrailTag } from "#lib/connect/index.js";
+import "../../../../routes/layout.css";
 
 const {
 	fetchArticlesByTagMock,

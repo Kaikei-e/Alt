@@ -1,6 +1,5 @@
 <script lang="ts">
-import { ArrowLeft } from "@lucide/svelte";
-import { onDestroy, untrack } from "svelte";
+import { onDestroy, tick, untrack } from "svelte";
 import {
 	createClientTransport,
 	fetchArticlesByTag,
@@ -10,8 +9,12 @@ import {
 	type TagTrailTag,
 } from "#lib/connect/index.js";
 import type { TagTrailHop } from "#lib/schema/tagTrail.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf, pluralize } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
-import RandomFeedCard from "./RandomFeedCard.svelte";
 import TagArticleList from "./TagArticleList.svelte";
 import TagTrailBreadcrumb from "./TagTrailBreadcrumb.svelte";
 
@@ -29,41 +32,28 @@ interface FeedData {
 
 interface Props {
 	initialFeed?: FeedData | null;
-	currentFeed?: FeedData | null;
-	feedTags?: TagTrailTag[];
-	isLoadingFeedTags?: boolean;
-	isLoadingFeed?: boolean;
-	refreshError?: string | null;
-	feedTagsError?: string | null;
-	selectedTag?: TagTrailTag | null;
-	articles?: TagTrailArticle[];
-	isLoadingArticles?: boolean;
-	hasMoreArticles?: boolean;
-	nextCursor?: string | undefined;
-	hops?: TagTrailHop[];
-	articleTagsCache?: Map<string, TagTrailTag[]>;
-	loadingArticleTags?: Set<string>;
-	lastProcessedFeedId?: string | null;
 }
 
-let {
-	initialFeed = null,
-	currentFeed = $bindable<FeedData | null>(untrack(() => initialFeed ?? null)),
-	feedTags = $bindable<TagTrailTag[]>(untrack(() => initialFeed?.tags ?? [])),
-	isLoadingFeedTags = $bindable(false),
-	isLoadingFeed = $bindable(false),
-	refreshError = $bindable<string | null>(null),
-	feedTagsError = $bindable<string | null>(null),
-	selectedTag = $bindable<TagTrailTag | null>(null),
-	articles = $bindable<TagTrailArticle[]>([]),
-	isLoadingArticles = $bindable(false),
-	hasMoreArticles = $bindable(false),
-	nextCursor = $bindable<string | undefined>(undefined),
-	hops = $bindable<TagTrailHop[]>([]),
-	articleTagsCache = $bindable<Map<string, TagTrailTag[]>>(new Map()),
-	loadingArticleTags = $bindable<Set<string>>(new Set()),
-	lastProcessedFeedId = $bindable<string | null>(null),
-}: Props = $props();
+const { initialFeed = null }: Props = $props();
+
+// One component serves both widths, so the trail survives a rotation.
+let currentFeed = $state<FeedData | null>(untrack(() => initialFeed));
+let feedTags = $state<TagTrailTag[]>(untrack(() => initialFeed?.tags ?? []));
+let isLoadingFeedTags = $state(false);
+let isLoadingFeed = $state(false);
+let refreshError = $state<string | null>(null);
+let feedTagsError = $state<string | null>(null);
+let selectedTag = $state<TagTrailTag | null>(null);
+let articles = $state<TagTrailArticle[]>([]);
+let isLoadingArticles = $state(false);
+let hasMoreArticles = $state(false);
+let nextCursor = $state<string | undefined>(undefined);
+let hops = $state<TagTrailHop[]>([]);
+let articleTagsCache = $state<Map<string, TagTrailTag[]>>(new Map());
+let loadingArticleTags = $state<Set<string>>(new Set());
+let lastProcessedFeedId = $state<string | null>(null);
+let articlesHeading = $state<HTMLElement | null>(null);
+let originHeading = $state<HTMLElement | null>(null);
 
 const initialFeedValue = $derived(initialFeed);
 
@@ -142,7 +132,7 @@ function streamFeedTags(articleId: string) {
 
 	feedTagsTimeoutId = setTimeout(() => {
 		if (isLoadingFeedTags) {
-			feedTagsError = "Tag generation timed out. Please refresh.";
+			feedTagsError = "Could not load tags: generation timed out.";
 			isLoadingFeedTags = false;
 			const ctrl = activeStreamControllers.get(articleId);
 			if (ctrl) {
@@ -166,7 +156,9 @@ function streamFeedTags(articleId: string) {
 					feedTagsTimeoutId = null;
 				}
 			} else if (event.eventType === "error") {
-				feedTagsError = event.message || "Failed to generate tags.";
+				feedTagsError = event.message
+					? `Could not load tags: ${event.message}`
+					: "Could not load tags.";
 				isLoadingFeedTags = false;
 				if (feedTagsTimeoutId) {
 					clearTimeout(feedTagsTimeoutId);
@@ -176,7 +168,7 @@ function streamFeedTags(articleId: string) {
 		},
 		(error) => {
 			console.error("Failed to stream feed tags:", error);
-			feedTagsError = "Failed to load tags. Please refresh.";
+			feedTagsError = "Could not load tags.";
 			isLoadingFeedTags = false;
 			if (feedTagsTimeoutId) {
 				clearTimeout(feedTagsTimeoutId);
@@ -310,7 +302,7 @@ async function handleRefresh() {
 		failedArticleTags = new Set();
 	} catch (error) {
 		console.error("Failed to get random feed:", error);
-		refreshError = "Failed to load feed. Please try again.";
+		refreshError = "Could not load another feed.";
 	} finally {
 		isLoadingFeed = false;
 	}
@@ -333,8 +325,14 @@ async function handleTagClick(tag: TagTrailTag) {
 		hops = [...hops, { type: "tag", id: tag.id, name: tag.name }];
 	}
 
+	void focusHeading();
 	// Use tag name for cross-feed article discovery
 	await loadArticles(tag.name);
+}
+
+async function focusHeading() {
+	await tick();
+	(selectedTag ? articlesHeading : originHeading)?.focus();
 }
 
 async function loadArticles(tagName: string) {
@@ -360,7 +358,7 @@ async function loadArticles(tagName: string) {
 			return;
 		}
 		console.error("Failed to load articles:", error);
-		articlesError = "Failed to load articles. Please try again.";
+		articlesError = "Could not load articles.";
 	} finally {
 		if (requestId === articlesRequestId) {
 			isLoadingArticles = false;
@@ -421,264 +419,218 @@ function handleHopClick(index: number) {
 	}
 }
 
-function handleBack() {
-	if (hops.length > 1) {
-		handleHopClick(hops.length - 2);
-	} else {
-		handleHopClick(-1);
-	}
+function handleCrumb(index: number) {
+	handleHopClick(index);
+	void focusHeading();
 }
 </script>
 
-<div class="flex flex-col h-full" data-role="tag-trail-screen">
-	<!-- Masthead -->
-	<header class="trail-masthead">
-		<div class="masthead-rule"></div>
-		<div class="masthead-content">
-			{#if isShowingArticles}
-				<button
-					type="button"
-					class="back-btn"
-					onclick={handleBack}
-					aria-label="Go back"
-				>
-					<ArrowLeft size={18} />
-				</button>
-			{/if}
-			<div class="flex-1 text-center">
-				<h1 class="masthead-title">Tag Trail</h1>
-				<p class="masthead-sub">Topic Cross-Reference &amp; Discovery</p>
-			</div>
-			{#if isShowingArticles}
-				<div class="min-w-[44px]"></div>
-			{/if}
-		</div>
-		<div class="masthead-rule"></div>
-	</header>
+<div class="a-page" data-role="tag-trail-screen">
+	<ScreenHeader title="Tag Trail">
+		{#snippet action()}
+			<Button variant="quiet" busy={isLoadingFeed} busyLabel="Finding…" onclick={handleRefresh}>
+				Another feed
+			</Button>
+		{/snippet}
+	</ScreenHeader>
 
-	<!-- Breadcrumb -->
-	{#if hops.length > 0}
-		<TagTrailBreadcrumb {hops} onHopClick={handleHopClick} />
+	{#if refreshError}
+		<Notice tone="bad">
+			{refreshError} What is shown is still here.
+			{#snippet action()}
+				<Button variant="quiet" onclick={handleRefresh}>Retry</Button>
+			{/snippet}
+		</Notice>
 	{/if}
 
-	<!-- Content -->
-	<div class="flex-1 min-h-0 flex flex-col overflow-hidden">
-		{#if isLoadingFeed}
-			<div class="flex-1 flex items-center justify-center gap-3">
-				<div class="loading-pulse"></div>
-				<span class="loading-text">Discovering a feed&hellip;</span>
-			</div>
-		{:else if !isShowingArticles}
-			<!-- Random feed view -->
-			<div class="flex-1 overflow-y-auto py-4">
-				{#if refreshError}
-					<div class="error-stripe mx-4 mb-3" role="alert">
-						<p class="error-text">{refreshError}</p>
-						<button
-							type="button"
-							onclick={handleRefresh}
-							class="error-link"
-						>
-							Try again
-						</button>
-					</div>
-				{/if}
-				{#if currentFeed}
-					<RandomFeedCard
-						feed={{
-							...currentFeed,
-							title: currentFeed.title || currentFeed.url,
-							url: sanitizeHrefUrl(currentFeed.url) as string,
-						}}
-						tags={feedTags}
-						isLoadingTags={isLoadingFeedTags}
-						tagsFailed={feedTagsError !== null}
-						onTagClick={handleTagClick}
-						onRefresh={handleRefresh}
-					/>
-					{#if feedTagsError}
-						<div class="error-stripe mx-4 mt-3">
-							<p class="error-text">{feedTagsError}</p>
-							<button
-								type="button"
-								onclick={handleRefresh}
-								class="error-link"
-							>
-								Refresh
-							</button>
-						</div>
-					{/if}
-				{:else if !refreshError}
-					<div class="flex flex-col items-center justify-center h-full px-4">
-						<div class="empty-ornament">&#9670;</div>
-						<p class="empty-text">
-							No subscriptions found. Add some feeds to start exploring.
-						</p>
-						<a href="/settings/feeds" class="editorial-btn">
-							Manage Feeds
-						</a>
-					</div>
-				{/if}
-			</div>
-		{:else if selectedTag}
-			<!-- Articles by tag view -->
-			<TagArticleList
-				articles={sanitizedArticles}
-				isLoading={isLoadingArticles}
-				hasMore={hasMoreArticles}
-				error={articlesError}
-				selectedTagName={selectedTag.name}
-				onTagClick={handleTagClick}
-				onLoadMore={handleLoadMore}
-				onRetry={handleRetryArticles}
-				{getArticleTags}
-				{loadingArticleTags}
-				{failedArticleTags}
-				onRetryArticleTags={retryArticleTags}
-			/>
+	{#if !currentFeed}
+		{#if !refreshError}
+			<StateBlock
+				state="empty"
+				title="No subscriptions yet."
+				text="Add a feed and the trail starts from it."
+			>
+				{#snippet actions()}
+					<Button href="/settings/feeds">Manage feeds</Button>
+				{/snippet}
+			</StateBlock>
 		{/if}
-	</div>
+	{:else}
+		{@const feedTitle = currentFeed.title || currentFeed.url}
+		{@const feedHref = sanitizeHrefUrl(currentFeed.url)}
+		<div class="layout" class:is-following={selectedTag !== null}>
+			<div class="trail">
+				{#if hops.length > 0}
+					<TagTrailBreadcrumb {hops} onHopClick={handleCrumb} />
+				{/if}
+				{#if selectedTag}
+					<TagArticleList
+						bind:heading={articlesHeading}
+						articles={sanitizedArticles}
+						isLoading={isLoadingArticles}
+						hasMore={hasMoreArticles}
+						error={articlesError}
+						selectedTagName={selectedTag.name}
+						onTagClick={handleTagClick}
+						onLoadMore={handleLoadMore}
+						onRetry={handleRetryArticles}
+						{getArticleTags}
+						{loadingArticleTags}
+						{failedArticleTags}
+						onRetryArticleTags={retryArticleTags}
+					/>
+				{:else}
+					<p class="t-body slate hint">Pick a tag to see its articles from all your feeds.</p>
+				{/if}
+			</div>
+
+			<aside class="origin" data-testid="random-feed-card">
+				<h2 class="t-section" tabindex="-1" bind:this={originHeading}>You started from</h2>
+				<p class="t-row feed-title" lang={langOf(feedTitle)}>{feedTitle}</p>
+				{#if currentFeed.description}
+					<p class="t-body feed-desc" lang={langOf(currentFeed.description)}>
+						{currentFeed.description}
+					</p>
+				{/if}
+				<div class="a-acts">
+					{#if feedHref}
+						<Button variant="quiet" href={feedHref} target="_blank" rel="noopener noreferrer">
+							Open feed
+						</Button>
+					{/if}
+					{#if selectedTag}
+						<span class="all">
+							<Button variant="quiet" onclick={() => handleCrumb(-1)}>All its tags</Button>
+						</span>
+					{/if}
+				</div>
+
+				<div class="tags">
+					<h3 class="t-section">Its tags</h3>
+					{#if feedTagsError}
+						<Notice tone="bad">
+							{feedTagsError}
+							{#snippet action()}
+								<Button variant="quiet" onclick={handleRefresh}>Try another</Button>
+							{/snippet}
+						</Notice>
+					{:else if isLoadingFeedTags}
+						<StateBlock state="loading" label="Generating tags" />
+					{:else if feedTags.length === 0}
+						<p class="t-body slate">No tags available</p>
+					{:else}
+						<ul>
+							{#each feedTags as tag (tag.id)}
+								<li>
+									<button
+										type="button"
+										class="t-ui tag"
+										aria-current={selectedTag?.id === tag.id || undefined}
+										onclick={() => handleTagClick(tag)}
+									>
+										{tag.name}
+									</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			</aside>
+		</div>
+	{/if}
 </div>
 
 <style>
-	/* ===== Masthead ===== */
-	.trail-masthead {
-		padding: 0 1rem;
-		background: var(--surface-bg, #faf9f7);
+	.layout {
+		display: grid;
+		gap: var(--space-5);
+		margin-top: var(--space-3);
 	}
 
-	.masthead-rule {
-		height: 2px;
-		background: var(--alt-charcoal, #1a1a1a);
+	.trail,
+	.origin {
+		min-width: 0;
 	}
 
-	.masthead-content {
-		display: flex;
-		align-items: center;
-		padding: 0.5rem 0;
+	.hint {
+		display: none;
 	}
 
-	.masthead-title {
-		font-family: var(--font-display, "Playfair Display", serif);
-		font-size: 1.3rem;
-		font-weight: 800;
-		letter-spacing: -0.01em;
-		line-height: 1.1;
-		color: var(--alt-charcoal, #1a1a1a);
-		margin: 0;
+	/* A phone reads the trail first and keeps where it began underneath. */
+	.origin {
+		order: -1;
 	}
 
-	.masthead-sub {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.7rem;
-		font-style: italic;
-		color: var(--alt-slate, #666);
-		margin: 0.1rem 0 0;
+	.is-following .origin {
+		order: 1;
+		padding-top: var(--space-4);
+		border-top: var(--rule-control) solid var(--alt-charcoal);
 	}
 
-	/* ===== Back button ===== */
-	.back-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 44px;
-		min-width: 44px;
+	.is-following .tags {
+		display: none;
+	}
 
-		color: var(--alt-charcoal, #1a1a1a);
-		background: transparent;
-		border: 1px solid var(--surface-border, #c8c8c8);
+	.origin > * + * {
+		margin-top: var(--space-2);
+	}
+
+	.feed-title,
+	.feed-desc {
+		overflow-wrap: anywhere;
+	}
+
+	.tags {
+		padding-top: var(--space-3);
+	}
+
+	li {
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+
+	.tag {
+		width: 100%;
+		min-height: var(--target-min);
+		text-align: left;
+		font-weight: 700;
+		overflow-wrap: anywhere;
 		cursor: pointer;
-		transition: background 0.15s, color 0.15s, border-color 0.15s;
-	}
-	.back-btn:hover {
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-		border-color: var(--alt-charcoal, #1a1a1a);
 	}
 
-	/* ===== Loading ===== */
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash, #999);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-	@keyframes pulse {
-		0%, 100% { opacity: 0.3; }
-		50% { opacity: 1; }
-	}
-	.loading-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash, #999);
+	.tag:active,
+	.tag[aria-current] {
+		background: var(--surface-2);
 	}
 
-	/* ===== Empty state ===== */
-	.empty-ornament {
-		font-size: 1.5rem;
-		color: var(--surface-border, #c8c8c8);
-		margin-bottom: 0.75rem;
-	}
-	.empty-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.85rem;
-		color: var(--alt-ash, #999);
-		text-align: center;
-		margin: 0 0 1rem;
-	}
-	.editorial-btn {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		padding: 0.5rem 1.25rem;
-
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.8rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		text-decoration: none;
-
-		color: var(--alt-charcoal, #1a1a1a);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal, #1a1a1a);
-		transition: background 0.15s, color 0.15s;
-	}
-	.editorial-btn:hover {
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
+	@media (hover: hover) {
+		.tag:hover {
+			background: var(--surface-2);
+		}
 	}
 
-	.error-stripe {
-		padding: 0.5rem 0.75rem;
-		border-left: 3px solid var(--alt-terracotta, #b85450);
-		background: #fef2f2;
-	}
+	@media (width >= 64rem) {
+		.layout {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+			gap: var(--space-7);
+		}
 
-	.error-text {
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.8rem;
-		color: var(--alt-terracotta, #b85450);
-		margin: 0;
-	}
+		.origin,
+		.is-following .origin {
+			order: -1;
+			padding-top: 0;
+			border-top: 0;
+		}
 
-	.error-link {
-		min-height: 44px;
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.7rem;
-		color: var(--alt-primary, #2f4f4f);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		text-decoration: underline;
-		text-underline-offset: 2px;
-		padding: 0;
-		margin-top: 0.25rem;
-	}
+		.is-following .tags {
+			display: block;
+		}
 
-	@media (prefers-reduced-motion: reduce) {
-		.loading-pulse { animation: none; opacity: 0.6; }
+		.hint {
+			display: block;
+		}
+
+		.all {
+			display: none;
+		}
 	}
 </style>
