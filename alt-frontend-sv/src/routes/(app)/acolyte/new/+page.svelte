@@ -87,7 +87,7 @@ async function handleSubmit() {
 
 <div class="a-page new">
 	<BackHeader label="Acolyte Reports" href="/acolyte" />
-	<ScreenHeader title="New report" plain />
+	<ScreenHeader title="New report" />
 
 	<form
 		novalidate

@@ -1,4 +1,6 @@
 <script lang="ts">
+import { ConnectError } from "@connectrpc/connect";
+import { tick } from "svelte";
 import type {
 	ConnectFeedSource,
 	FeedInflowStatItem,
@@ -36,7 +38,8 @@ interface Props {
 	onUnsubscribe?: (feedLinkId: string) => void;
 	/** The row that is asking to be confirmed. */
 	confirmingId?: string | null;
-	unsubscribing?: boolean;
+	/** What could not be done to one row, said on that row. */
+	failure?: { id: string; text: string } | null;
 	busyIds?: ReadonlySet<string>;
 	onConfirm?: () => void;
 	onCancel?: () => void;
@@ -53,7 +56,7 @@ interface Props {
 const {
 	stats,
 	feedLinks,
-	subscriptions = [],
+	subscriptions = null,
 	isLoading,
 	error,
 	onRetry,
@@ -64,7 +67,7 @@ const {
 	onSubscribe,
 	onUnsubscribe,
 	confirmingId = null,
-	unsubscribing = false,
+	failure = null,
 	busyIds = new Set(),
 	onConfirm,
 	onCancel,
@@ -140,6 +143,9 @@ const everyFeed = $derived([
 ]);
 
 function needsLook(stat: FeedInflowStatItem): number {
+	// A feed the reader has left is nothing to act on.
+	if (subscriptions && !subscriptionsById.get(stat.feedLinkId)?.isSubscribed)
+		return 0;
 	const status = feedLinksById.get(stat.feedLinkId)?.healthStatus;
 	return status === "warning" || status === "error" || status === "inactive"
 		? 1
@@ -157,6 +163,21 @@ const sortedStats = $derived(
 	),
 );
 
+// The button and the field take each other's place, so the focus moves with them.
+async function focusCap(feedLinkId: string, testId: string) {
+	await tick();
+	listEl
+		?.querySelector<HTMLElement>(
+			`[data-feed-link-id="${feedLinkId}"] [data-testid="${testId}"]`,
+		)
+		?.focus();
+}
+
+// A failure may land below the screen, or behind the tab bar of a phone.
+function reveal(node: HTMLElement) {
+	node.scrollIntoView({ block: "nearest" });
+}
+
 function startEdit(stat: FeedInflowStatItem) {
 	const current = getEffectiveCap(stat);
 	editingFeedId = stat.feedLinkId;
@@ -164,6 +185,7 @@ function startEdit(stat: FeedInflowStatItem) {
 	const nextErrors = { ...rowErrors };
 	delete nextErrors[stat.feedLinkId];
 	rowErrors = nextErrors;
+	void focusCap(stat.feedLinkId, "inflow-cap-input");
 }
 
 function cancelEdit() {
@@ -171,6 +193,7 @@ function cancelEdit() {
 		const nextErrors = { ...rowErrors };
 		delete nextErrors[editingFeedId];
 		rowErrors = nextErrors;
+		void focusCap(editingFeedId, "inflow-cap-edit");
 	}
 	editingFeedId = null;
 	draftCap = "";
@@ -189,16 +212,16 @@ async function applyCapChange(feedLinkId: string, nextCap?: number) {
 	editingFeedId = null;
 	draftCap = "";
 	savingIds = new Set([...savingIds, feedLinkId]);
+	void focusCap(feedLinkId, "inflow-cap-edit");
 
 	try {
 		const savedCap = await onSaveCap(feedLinkId, nextCap);
 		confirmedCaps = { ...confirmedCaps, [feedLinkId]: savedCap ?? null };
 		onCapCommitted?.(feedLinkId, savedCap);
 	} catch (err) {
-		const message =
-			err instanceof Error && err.message
-				? err.message
-				: "Could not update the daily cap.";
+		const reason =
+			err instanceof Error ? ConnectError.from(err).rawMessage : "";
+		const message = `Could not update the daily cap. ${reason}`.trim();
 		rowErrors = { ...rowErrors, [feedLinkId]: message };
 	} finally {
 		const cleanedPending = { ...pendingCaps };
@@ -275,7 +298,7 @@ async function handleClear(feedLinkId: string) {
 		<div class="head t-micro slate" aria-hidden="true">
 			<span>State</span>
 			<span>Feed</span>
-			<span>Last result</span>
+			<span class="wide-only">Last result</span>
 			<span class="r">In, 30 d</span>
 			<span class="r">Read</span>
 			<span class="r">Read rate</span>
@@ -301,7 +324,7 @@ async function handleClear(feedLinkId: string) {
 					<p class="name" title={displayName}>
 						<span class="t-ui">{urlParts.host}</span>
 						{#if urlParts.pathAndQuery}
-							<span class="t-meta slate">{urlParts.pathAndQuery}</span>
+							<span class="path t-meta slate">{urlParts.pathAndQuery}</span>
 						{/if}
 					</p>
 					<div class="result t-meta slate">
@@ -379,11 +402,11 @@ async function handleClear(feedLinkId: string) {
 									startEdit(stat);
 								}}
 							>
-								<span data-testid="inflow-cap-value">{formatDailyCap(effectiveCap)}</span>
+								<span><span class="narrow-only">{"Daily cap: "}</span><span data-testid="inflow-cap-value">{formatDailyCap(effectiveCap)}</span></span>
 							</Button>
 						{/if}
 						{#if rowError}
-							<p class="row-error t-meta" role="alert">{rowError}</p>
+							<p class="row-error t-meta" role="alert" {@attach reveal}>{rowError}</p>
 						{/if}
 					</div>
 
@@ -410,13 +433,17 @@ async function handleClear(feedLinkId: string) {
 						{/if}
 					</div>
 
+					{#if failure?.id === id}
+						<p class="row-error t-meta" role="alert" {@attach reveal}>{failure.text}</p>
+					{/if}
+
 					{#if confirmingId === id}
 						<div class="ask">
 							<Confirm
 								title="Unsubscribe from this feed?"
 								text="Its articles will no longer appear in your feeds. The source stays in this list, and you can subscribe again at any time."
 								confirmLabel="Unsubscribe"
-								busy={unsubscribing}
+								busy={busyIds.has(id)}
 								returnTo={() => listEl?.querySelector<HTMLElement>(`[data-feed-link-id="${id}"] [data-feed-action]`)}
 								onconfirm={() => onConfirm?.()}
 								oncancel={() => onCancel?.()}
@@ -471,8 +498,19 @@ async function handleClear(feedLinkId: string) {
 	.name > span {
 		display: block;
 	}
+	.name > .path {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.feeds {
+		container-type: inline-size;
+	}
 	.state {
 		grid-area: 1 / 2;
+		justify-self: end;
 	}
 	.result,
 	.figures,
@@ -531,7 +569,10 @@ async function handleClear(feedLinkId: string) {
 	}
 	.row-error {
 		flex-basis: 100%;
+		grid-column: 1 / -1;
 		color: var(--alt-error);
+		scroll-margin-bottom: var(--bottom-nav);
+		overflow-wrap: anywhere;
 	}
 
 	@media (width < 64rem) {
@@ -551,10 +592,13 @@ async function handleClear(feedLinkId: string) {
 		.sort {
 			flex: 0 0 15rem;
 		}
+		.narrow-only {
+			display: none;
+		}
 		.head,
 		.row {
 			display: grid;
-			grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr) repeat(3, 4.5rem) 7rem 7rem;
+			grid-template-columns: 5rem minmax(0, 1fr) repeat(3, 3.5rem) 6rem 6.5rem;
 			column-gap: var(--space-3);
 		}
 		.head {
@@ -564,19 +608,23 @@ async function handleClear(feedLinkId: string) {
 		.head .r {
 			text-align: right;
 		}
+		.head .wide-only {
+			display: none;
+		}
 		.state {
 			grid-area: 1 / 1;
+			justify-self: start;
 		}
 		.name {
 			grid-area: 1 / 2;
 		}
 		.result {
-			grid-area: 1 / 3;
+			grid-area: 2 / 2;
 		}
 		.figures {
 			display: grid;
-			grid-area: 1 / 4 / 2 / 7;
-			grid-template-columns: repeat(3, 4.5rem);
+			grid-area: 1 / 3 / 2 / 6;
+			grid-template-columns: repeat(3, 3.5rem);
 			column-gap: var(--space-3);
 			text-align: right;
 		}
@@ -594,16 +642,40 @@ async function handleClear(feedLinkId: string) {
 			grid-column: 1 / -1;
 		}
 		.cap {
-			grid-area: 1 / 7;
+			grid-area: 1 / 6;
 		}
 		.cap.is-editing {
-			grid-area: 2 / 1 / 3 / -1;
+			grid-area: 3 / 1 / 4 / -1;
+		}
+		.acts {
+			grid-area: 1 / 7;
+		}
+		.ask {
+			grid-row: 4;
+		}
+	}
+
+	/* The last result takes a column of its own only where names keep their room. */
+	@container (width >= 56rem) {
+		.head,
+		.row {
+			grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr) repeat(3, 4.5rem) 7rem 7rem;
+		}
+		.head .wide-only {
+			display: block;
+		}
+		.result {
+			grid-area: 1 / 3;
+		}
+		.figures {
+			grid-area: 1 / 4 / 2 / 7;
+			grid-template-columns: repeat(3, 4.5rem);
+		}
+		.cap {
+			grid-area: 1 / 7;
 		}
 		.acts {
 			grid-area: 1 / 8;
-		}
-		.ask {
-			grid-row: 3;
 		}
 	}
 </style>

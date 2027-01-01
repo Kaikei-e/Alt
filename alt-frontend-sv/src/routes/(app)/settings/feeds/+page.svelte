@@ -44,9 +44,8 @@ let loadingError = $state<string | null>(untrack(() => data.error ?? null));
 let feedUrl = $state("");
 let validationError = $state<string | null>(null);
 let isSubmitting = $state(false);
-let actionError = $state<string | null>(null);
+let failure = $state<{ id: string; text: string } | null>(null);
 let confirmingId = $state<string | null>(null);
-let isDeleting = $state(false);
 let inflowOpen = $state(false);
 let urlEl = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
 const toasts = useToastStore();
@@ -83,12 +82,24 @@ onMount(() => {
 });
 
 const needLook = $derived(
-	feedLinks.filter((l) =>
-		["warning", "error", "inactive"].includes(l.healthStatus),
+	feedLinks.filter(
+		(l) =>
+			["warning", "error", "inactive"].includes(l.healthStatus) &&
+			// A feed the reader has left is nothing to act on.
+			(!subscriptions ||
+				subscriptions.some((s) => s.id === l.id && s.isSubscribed)),
 	).length,
 );
-const feedCount = $derived(
-	`${formatCount(feedLinks.length)} ${feedLinks.length === 1 ? "feed" : "feeds"}`,
+// Nothing is counted of a list that never arrived.
+const counts = $derived(
+	loadingError && feedLinks.length === 0
+		? ""
+		: [
+				`${formatCount(feedLinks.length)} ${feedLinks.length === 1 ? "feed" : "feeds"}`,
+				needLook > 0 && `${formatCount(needLook)} need a look`,
+			]
+				.filter(Boolean)
+				.join(" · "),
 );
 
 function validateUrl(url: string): string | null {
@@ -193,7 +204,7 @@ async function handleSubscribe(linkId: string) {
 	if (togglingIds.has(linkId)) return;
 
 	togglingIds = new Set([...togglingIds, linkId]);
-	actionError = null;
+	failure = null;
 	try {
 		await subscribeClient(linkId);
 		setSubscriptionStatus(linkId, true);
@@ -201,7 +212,7 @@ async function handleSubscribe(linkId: string) {
 		if (isLoadingSubscriptions) void loadSubscriptions();
 		void loadInflowStats();
 	} catch (err) {
-		actionError = `Could not subscribe. ${reasonOf(err)}`;
+		failure = { id: linkId, text: `Could not subscribe. ${reasonOf(err)}` };
 		await loadSubscriptions();
 	} finally {
 		const next = new Set(togglingIds);
@@ -224,7 +235,7 @@ async function handleSubmit(event: Event) {
 	}
 
 	isSubmitting = true;
-	actionError = null;
+	failure = null;
 
 	try {
 		await registerRssFeedClient(feedUrl.trim());
@@ -245,10 +256,10 @@ async function handleSubmit(event: Event) {
 
 async function handleDeleteConfirmed() {
 	const id = confirmingId;
-	if (!id) return;
+	if (!id || togglingIds.has(id)) return;
 
-	isDeleting = true;
-	actionError = null;
+	togglingIds = new Set([...togglingIds, id]);
+	failure = null;
 	try {
 		await deleteFeedLinkClient(id);
 		toasts.push(
@@ -261,16 +272,21 @@ async function handleDeleteConfirmed() {
 			loadInflowStats(),
 		]);
 	} catch (err) {
-		actionError = `Could not unsubscribe. ${reasonOf(err)}`;
+		failure = { id, text: `Could not unsubscribe. ${reasonOf(err)}` };
 	} finally {
-		isDeleting = false;
-		confirmingId = null;
+		const next = new Set(togglingIds);
+		next.delete(id);
+		togglingIds = next;
+		// Another row may have asked in the meantime; that question stays.
+		if (confirmingId === id) confirmingId = null;
 		await tick();
-		document
-			.querySelector<HTMLElement>(
-				`[data-feed-link-id="${id}"] [data-feed-action]`,
-			)
-			?.focus();
+		if (document.activeElement === document.body) {
+			document
+				.querySelector<HTMLElement>(
+					`[data-feed-link-id="${id}"] [data-feed-action]`,
+				)
+				?.focus();
+		}
 	}
 }
 </script>
@@ -284,43 +300,51 @@ async function handleDeleteConfirmed() {
 		<BackHeader label="Feeds" onback={() => (inflowOpen = false)}>
 			{#snippet aside()}<span class="t-meta slate">Last 30 days</span>{/snippet}
 		</BackHeader>
-		<ScreenHeader title="Inflow and daily cap" plain />
+		<ScreenHeader title="Inflow and daily cap" />
 	{:else}
 		{#if !isDesktop()}
 			<BackHeader label="Menu" href="/menu">
-				{#snippet aside()}<span class="t-meta slate">{feedCount}</span>{/snippet}
+				{#snippet aside()}<span class="t-meta slate">{counts}</span>{/snippet}
 			</BackHeader>
 		{/if}
-		<ScreenHeader
-			title="Feeds"
-			plain
-			summary={isDesktop()
-				? [feedCount, needLook > 0 && `${formatCount(needLook)} need a look`]
-						.filter(Boolean)
-						.join(" · ")
-				: undefined}
-		/>
-		<form class={["add", validationError && "is-wrong"]} novalidate onsubmit={handleSubmit}>
-			<TextField
-				label="Add a feed"
-				hint="RSS or Atom. Paste the address of the feed itself."
-				type="url"
-				placeholder="https://example.com/feed.xml"
-				bind:value={feedUrl}
-				bind:element={urlEl}
-				error={validationError ?? undefined}
-				oninput={() => {
-					validationError = null;
-					actionError = null;
-				}}
-			/>
-			<Button type="submit" busy={isSubmitting} busyLabel="Adding…">Add feed</Button>
-		</form>
+		<ScreenHeader title="Feeds" summary={isDesktop() ? counts : undefined} />
 	{/if}
 
-	{#if actionError}
-		<Notice tone="bad">{actionError}</Notice>
+	{#if !inflowOpen || isDesktop()}
+		<div class="top">
+			<form class={["add", validationError && "is-wrong"]} novalidate onsubmit={handleSubmit}>
+				<TextField
+					label="Add a feed"
+					hint="RSS or Atom. Paste the address of the feed itself."
+					type="url"
+					placeholder="https://example.com/feed.xml"
+					bind:value={feedUrl}
+					bind:element={urlEl}
+					error={validationError ?? undefined}
+					oninput={() => {
+						validationError = null;
+					}}
+				/>
+				<Button type="submit" busy={isSubmitting} busyLabel="Adding…">Add feed</Button>
+			</form>
+			<!-- Above the list, which may be hundreds of rows long. -->
+			<div class="side">
+				<OpmlSection
+					feedCount={feedLinks.length}
+					onImportComplete={() => loadFeedLinks()}
+				/>
+				<Button
+					variant="quiet"
+					aria-label="Refresh feed list"
+					busy={isLoadingLinks}
+					onclick={() => void loadFeedLinks()}
+				>
+					Refresh
+				</Button>
+			</div>
+		</div>
 	{/if}
+
 	{#if subscriptionsFailed}
 		<Notice tone="bad">
 			Could not load subscriptions.
@@ -351,7 +375,7 @@ async function handleDeleteConfirmed() {
 				confirmingId = id;
 			}}
 			{confirmingId}
-			unsubscribing={isDeleting}
+			{failure}
 			busyIds={togglingIds}
 			onConfirm={() => void handleDeleteConfirmed()}
 			onCancel={() => {
@@ -360,22 +384,6 @@ async function handleDeleteConfirmed() {
 		/>
 	{/if}
 
-	{#if !inflowOpen || isDesktop()}
-		<div class="after">
-			<Button
-				variant="quiet"
-				aria-label="Refresh feed list"
-				busy={isLoadingLinks}
-				onclick={() => void loadFeedLinks()}
-			>
-				Refresh
-			</Button>
-		</div>
-		<OpmlSection
-			feedCount={feedLinks.length}
-			onImportComplete={() => loadFeedLinks()}
-		/>
-	{/if}
 </div>
 
 <Toast items={toasts.items} onDismiss={toasts.remove} />
@@ -387,15 +395,31 @@ async function handleDeleteConfirmed() {
 		padding: var(--space-4) 0;
 	}
 
+	.side {
+		display: grid;
+	}
+	.side > :global(.a-btn) {
+		justify-self: start;
+	}
+
 	/* One rule between the way back and the screen's name is enough. */
 	.a-page > :global(.a-back + .a-screen) {
 		border-bottom: 0;
 	}
 
 	@media (width >= 64rem) {
+		.top {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 16rem;
+			gap: var(--space-7);
+			align-items: start;
+		}
 		.add {
 			grid-template-columns: minmax(0, 36rem) max-content;
 			align-items: end;
+		}
+		.side :global(.opml) {
+			border-top: 0;
 		}
 		/* Out of the flow, so that the button stays level with the field. */
 		.add :global(.a-field) {

@@ -303,4 +303,39 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await expect(add).toBeVisible();
 		expect(await textContrast(add)).toBeGreaterThanOrEqual(4.5);
 	});
+
+	test("keeps names readable beside the sidebar at 1024px", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1024, height: 768 });
+		await gotoDesktopRoute(page, "settings/feeds");
+		await page.getByRole("button", { name: "Refresh feed list" }).click();
+		const name = page.getByTitle("https://blog.example.org/rss");
+
+		await expect(name).toBeVisible();
+		expect((await name.boundingBox())?.width).toBeGreaterThanOrEqual(160);
+		const width = await page.evaluate(
+			() => document.documentElement.scrollWidth,
+		);
+		expect(width).toBeLessThanOrEqual(1024);
+	});
+
+	test("puts the file actions beside adding a feed, or under it", async ({
+		page,
+	}) => {
+		await gotoDesktopRoute(page, "settings/feeds");
+		const add = page.getByRole("button", { name: "Add feed" });
+		const importer = page.getByRole("button", { name: "Import OPML" });
+		const list = page.getByTestId("inflow-list");
+
+		const beside = await importer.boundingBox();
+		const button = await add.boundingBox();
+		expect(beside?.x).toBeGreaterThan(button?.x ?? 0);
+		expect(beside?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
+
+		await page.setViewportSize({ width: 390, height: 844 });
+		const under = await importer.boundingBox();
+		expect(under?.y).toBeGreaterThan((await add.boundingBox())?.y ?? 0);
+		expect(under?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
+	});
 });

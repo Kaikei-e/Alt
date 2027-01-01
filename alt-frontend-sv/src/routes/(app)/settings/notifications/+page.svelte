@@ -166,7 +166,7 @@ async function retry() {
 	{#if !isDesktop()}
 		<BackHeader label="Menu" href="/menu" />
 	{/if}
-	<ScreenHeader title="Notifications" plain />
+	<ScreenHeader title="Notifications" />
 	<p class="t-body lede">
 		A notification never shows the article itself. Opening it brings you here to read.
 	</p>

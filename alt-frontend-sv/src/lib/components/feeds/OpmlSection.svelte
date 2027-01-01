@@ -73,7 +73,10 @@ async function handleImportFile(file: File) {
 		isResultDialogOpen = true;
 		onImportComplete();
 	} catch {
-		errorMessage = "Could not import the file. Your feeds are unchanged.";
+		// The server may have added some before it failed, so the list is read again.
+		errorMessage =
+			"Could not confirm the import. Your feed list shows what was added.";
+		onImportComplete();
 	} finally {
 		isImporting = false;
 	}
