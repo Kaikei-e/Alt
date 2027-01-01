@@ -1,10 +1,9 @@
 <script lang="ts">
 import Button from "#lib/ui/Button.svelte";
-import { pluralize } from "#lib/ui/format.js";
+import { tagCountLabel } from "./tagIndex.js";
 
 interface Props {
 	tagCount: number;
-	totalArticles: number;
 	autoRotate: boolean;
 	reducedMotion: boolean;
 	onToggleRotate: () => void;
@@ -13,7 +12,6 @@ interface Props {
 
 let {
 	tagCount,
-	totalArticles,
 	autoRotate,
 	reducedMotion,
 	onToggleRotate,
@@ -24,9 +22,9 @@ let {
 <header class="a-screen">
 	<h1 class="t-screen" tabindex="-1">Tag Verse</h1>
 	<div class="tools">
-		<p class="t-meta slate">
-			{pluralize(tagCount, "tag")} · {pluralize(totalArticles, "article")}
-		</p>
+		{#if tagCount > 0}
+			<p class="t-meta slate">{tagCountLabel(tagCount)}</p>
+		{/if}
 		<span class="rotate">
 			<Button
 				variant="quiet"

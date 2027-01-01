@@ -1,24 +1,29 @@
 <script lang="ts">
 import type { TagCloudItem } from "#lib/connect/index.js";
 import Button from "#lib/ui/Button.svelte";
-import { langOf } from "#lib/ui/format.js";
+import { formatCount, langOf, pluralize } from "#lib/ui/format.js";
 import TextField from "#lib/ui/TextField.svelte";
 import { clusterBaseInk } from "./scene/palette.js";
-import { filterTagsForIndex, formatCountLabel } from "./tagIndex.js";
+import { filterTagsForIndex } from "./tagIndex.js";
 
 interface Props {
 	tags: TagCloudItem[];
 	selectedTag: string | null;
 	onSelectTag: (tagName: string) => void;
+	isOpen?: boolean;
+	searchQuery?: string;
 }
 
-let { tags, selectedTag, onSelectTag }: Props = $props();
+let {
+	tags,
+	selectedTag,
+	onSelectTag,
+	isOpen = $bindable(false),
+	searchQuery = $bindable(""),
+}: Props = $props();
 
 const uid = $props.id();
 const panelId = `${uid}-index-panel`;
-
-let isOpen = $state(false);
-let searchQuery = $state("");
 
 const filteredTags = $derived(filterTagsForIndex(tags, searchQuery));
 const hasNonEmptyQuery = $derived(searchQuery.trim().length > 0);
@@ -52,13 +57,13 @@ const hasNonEmptyQuery = $derived(searchQuery.trim().length > 0);
 						<button
 							type="button"
 							class="t-ui row"
-							aria-label="{item.tagName}, {formatCountLabel(item.articleCount, 'article')}"
+							aria-label="{item.tagName}, {pluralize(item.articleCount, 'article')}"
 							aria-current={selectedTag === item.tagName ? "true" : undefined}
 							onclick={() => onSelectTag(item.tagName)}
 						>
 							<span class="swatch" aria-hidden="true" style:background-color={clusterBaseInk(item.clusterId)}></span>
 							<span class="name" lang={langOf(item.tagName)}>{item.tagName}</span>
-							<span class="t-meta slate" aria-hidden="true">{item.articleCount}</span>
+							<span class="t-meta slate" aria-hidden="true">{formatCount(item.articleCount)}</span>
 						</button>
 					</li>
 				{/each}
@@ -81,7 +86,7 @@ const hasNonEmptyQuery = $derived(searchQuery.trim().length > 0);
 		display: flex;
 		flex-direction: column;
 		flex: none;
-		width: calc(var(--space-16) * 4);
+		width: min(calc(var(--space-16) * 4), 30%);
 		min-height: 0;
 		padding-right: var(--space-4);
 		border-right: var(--rule-row) solid var(--surface-border);

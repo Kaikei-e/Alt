@@ -1,60 +1,39 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import {
-	createClientTransport,
-	fetchTagCloud,
-	type TagCloudItem,
-} from "#lib/connect/index.js";
-import { langOf, pluralize } from "#lib/ui/format.js";
+import { TagCloud } from "#lib/tag-verse/tag-cloud.svelte.js";
+import { formatCount, langOf, pluralize } from "#lib/ui/format.js";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import Section from "#lib/ui/Section.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import TextField from "#lib/ui/TextField.svelte";
-import { filterTagsForIndex, groupTagsByTopic } from "./tagIndex.js";
+import {
+	filterTagsForIndex,
+	groupTagsByTopic,
+	tagCountLabel,
+} from "./tagIndex.js";
 
-// The request is capped, so a full answer may not be all of them.
-const LIMIT = 300;
+const { cloud = new TagCloud() }: { cloud?: TagCloud } = $props();
 
-let tags = $state<TagCloudItem[]>([]);
-let isLoading = $state(true);
-let failed = $state(false);
-let query = $state("");
-
+const tags = $derived(cloud.tags);
 const topics = $derived(
-	groupTagsByTopic(tags, filterTagsForIndex(tags, query)),
+	groupTagsByTopic(tags, filterTagsForIndex(tags, cloud.query)),
 );
 
-async function load() {
-	isLoading = true;
-	failed = false;
-	try {
-		tags = (await fetchTagCloud(createClientTransport(), LIMIT)).tags;
-	} catch {
-		failed = true;
-	} finally {
-		isLoading = false;
-	}
-}
-
 onMount(() => {
-	void load();
+	cloud.start();
 });
 </script>
 
 <div class="a-page">
 	<ScreenHeader
 		title="Tag Verse"
-		summary={tags.length === 0
-			? undefined
-			: tags.length >= LIMIT
-				? `The ${LIMIT} most used tags`
-				: pluralize(tags.length, "tag")}
+		summary={tags.length === 0 ? undefined : tagCountLabel(tags.length)}
 	/>
 
-	{#if isLoading}
+	{#if cloud.isLoading}
 		<StateBlock state="loading" label="Loading tags" />
-	{:else if failed}
-		<StateBlock state="error" title="Could not load tags." onretry={() => void load()} />
+	{:else if cloud.error}
+		<StateBlock state="error" title="Could not load tags." onretry={() => void cloud.load()} />
 	{:else if tags.length === 0}
 		<StateBlock
 			state="empty"
@@ -67,7 +46,7 @@ onMount(() => {
 			label="Find a tag"
 			type="search"
 			placeholder="Filter by tag name"
-			bind:value={query}
+			bind:value={cloud.query}
 		/>
 
 		{#each topics as topic (topic.clusterId)}
@@ -81,7 +60,7 @@ onMount(() => {
 								aria-label="{tag.tagName}, {pluralize(tag.articleCount, 'article')}"
 							>
 								<span class="name" lang={langOf(tag.tagName)}>{tag.tagName}</span>
-								<span class="t-meta slate">{tag.articleCount}</span>
+								<span class="t-meta slate">{formatCount(tag.articleCount)}</span>
 							</a>
 						</li>
 					{/each}

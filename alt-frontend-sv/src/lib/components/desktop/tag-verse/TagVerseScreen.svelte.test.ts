@@ -102,6 +102,8 @@ describe("TagVerseScreen", () => {
 		await view.unmount();
 
 		mockIsWebGL2Available.mockReturnValue(false);
+		// The tags are still asked for: without the 3D view they are read as a list.
+		mockFetchTagCloud.mockResolvedValueOnce({ tags: [], edges: [] });
 		await render(TagVerseScreen);
 		await expect
 			.element(

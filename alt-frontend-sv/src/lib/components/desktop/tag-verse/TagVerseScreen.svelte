@@ -1,12 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
-import type { TagCloudEdge } from "#lib/connect/articles.js";
-import {
-	createClientTransport,
-	fetchTagCloud,
-	type TagCloudItem,
-} from "#lib/connect/index.js";
+import { TagCloud } from "#lib/tag-verse/tag-cloud.svelte.js";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import { isWebGL2Available } from "#lib/utils/gpuCapability.js";
 import {
@@ -17,21 +12,32 @@ import TagIndexPanel from "./TagIndexPanel.svelte";
 import TagVerseHUD from "./TagVerseHUD.svelte";
 import TagVerseToolbar from "./TagVerseToolbar.svelte";
 import TopicsKey from "./TopicsKey.svelte";
-import { DETAIL_PANEL_WIDTH_PX, sumTagArticleCounts } from "./tagIndex.js";
+import { DETAIL_PANEL_WIDTH_PX } from "./tagIndex.js";
 
 type TagVerseSceneComponent = typeof import("./TagVerseScene.svelte").default;
 
-let tags = $state<TagCloudItem[]>([]);
-let edges = $state<TagCloudEdge[]>([]);
+const { cloud = new TagCloud() }: { cloud?: TagCloud } = $props();
+
+const tags = $derived(cloud.tags);
+const edges = $derived(cloud.edges);
+const selectedTag = $derived(cloud.selectedTag);
+
 let SceneComponent = $state<TagVerseSceneComponent | null>(null);
-let isLoading = $state(true);
-let error = $state<string | null>(null);
-let gpuUnsupported = $state(false);
-let selectedTag = $state<string | null>(null);
-let selectionSource = $state<SelectionSource>("canvas");
+let sceneFailed = $state(false);
+const gpuUnsupported = !isWebGL2Available();
+// A tag picked before this screen was drawn is flown to like one picked from the list.
+let selectionSource = $state<SelectionSource>("index");
 let focusedClusterId = $state<number | null>(null);
 let autoRotate = $state(true);
 let resetViewNonce = $state(0);
+let bodyWidth = $state(0);
+
+// The detail panel takes no more than this share, so the view is left some room.
+const detailWidth = $derived(
+	bodyWidth
+		? Math.min(DETAIL_PANEL_WIDTH_PX, Math.round(bodyWidth * 0.4))
+		: DETAIL_PANEL_WIDTH_PX,
+);
 
 const reducedMotionQuery = new MediaQuery(
 	"prefers-reduced-motion: reduce",
@@ -43,64 +49,27 @@ const effectiveAutoRotate = $derived(reducedMotion ? false : autoRotate);
 const selectedTagData = $derived(
 	selectedTag ? tags.find((t) => t.tagName === selectedTag) : null,
 );
-const totalArticles = $derived(sumTagArticleCounts(tags));
 const topicClusters = $derived(buildTopicClusters(tags));
 
-let cancelCurrentLoad: (() => void) | null = null;
-
-function loadTagVerse() {
-	cancelCurrentLoad?.();
-	if (!isWebGL2Available()) {
-		gpuUnsupported = true;
-		isLoading = false;
-		return;
+async function loadScene() {
+	try {
+		SceneComponent = (await import("./TagVerseScene.svelte")).default;
+	} catch {
+		sceneFailed = true;
 	}
-
-	gpuUnsupported = false;
-	isLoading = true;
-	error = null;
-
-	let cancelled = false;
-	cancelCurrentLoad = () => {
-		cancelled = true;
-	};
-
-	void (async () => {
-		try {
-			const transport = createClientTransport();
-			const [fetchedCloud, sceneModule] = await Promise.all([
-				fetchTagCloud(transport, 300),
-				import("./TagVerseScene.svelte"),
-			]);
-			if (!cancelled) {
-				tags = fetchedCloud.tags;
-				edges = fetchedCloud.edges;
-				SceneComponent = sceneModule.default;
-			}
-		} catch (e) {
-			if (!cancelled) {
-				error = e instanceof Error ? e.message : "The server did not answer.";
-			}
-		} finally {
-			if (!cancelled) {
-				isLoading = false;
-			}
-		}
-	})();
 }
 
 onMount(() => {
-	loadTagVerse();
-	return () => {
-		cancelCurrentLoad?.();
-	};
+	cloud.start();
+	// Without the 3D view the list is the only way to the tags.
+	if (gpuUnsupported) cloud.isListOpen = true;
+	else void loadScene();
 });
 </script>
 
 <div class="a-page screen">
 	<TagVerseToolbar
 		tagCount={tags.length}
-		{totalArticles}
 		autoRotate={effectiveAutoRotate}
 		{reducedMotion}
 		onToggleRotate={() => {
@@ -113,34 +82,43 @@ onMount(() => {
 		}}
 	/>
 
-	<div class="body">
+	<div class="body" bind:clientWidth={bodyWidth}>
 		<TagIndexPanel
+			bind:isOpen={cloud.isListOpen}
+			bind:searchQuery={cloud.query}
 			{tags}
 			{selectedTag}
 			onSelectTag={(name) => {
 				selectionSource = "index";
 				focusedClusterId = null;
-				selectedTag = name;
+				cloud.selectedTag = name;
 			}}
 		/>
 
 		<div class="canvas" data-testid="tag-verse-canvas-region">
-			{#if isLoading}
+			{#if cloud.isLoading}
 				<StateBlock state="loading" label="Loading tags" />
+			{:else if cloud.error}
+				<StateBlock state="error" title="Could not load tags." onretry={() => void cloud.load()}>
+					{#snippet actions()}
+						<details>
+							<summary>Details</summary>
+							<p class="t-meta slate">{cloud.error}</p>
+						</details>
+					{/snippet}
+				</StateBlock>
 			{:else if gpuUnsupported}
 				<StateBlock
 					state="empty"
 					title="Tag Verse needs WebGL 2, which this browser does not provide."
 				/>
-			{:else if error}
-				<StateBlock state="error" title="Could not load tags." onretry={loadTagVerse}>
-					{#snippet actions()}
-						<details>
-							<summary>Details</summary>
-							<p class="t-meta slate">{error}</p>
-						</details>
-					{/snippet}
-				</StateBlock>
+			{:else if sceneFailed}
+				<StateBlock
+					state="error"
+					title="Could not load the 3D view."
+					text="Alt may have been updated. Retry reloads the page."
+					onretry={() => location.reload()}
+				/>
 			{:else if tags.length === 0}
 				<StateBlock
 					state="empty"
@@ -155,12 +133,12 @@ onMount(() => {
 						onTagSelect={(name) => {
 							selectionSource = "canvas";
 							focusedClusterId = null;
-							selectedTag = name;
+							cloud.selectedTag = name;
 						}}
 						{selectedTag}
 						{selectionSource}
 						{focusedClusterId}
-						occludedRightPx={selectedTag !== null ? DETAIL_PANEL_WIDTH_PX : 0}
+						occludedRightPx={selectedTag !== null ? detailWidth : 0}
 						autoRotate={effectiveAutoRotate}
 						{reducedMotion}
 						{resetViewNonce}
@@ -185,9 +163,9 @@ onMount(() => {
 			<TagVerseHUD
 				tagName={selectedTag}
 				articleCount={selectedTagData.articleCount}
-				{reducedMotion}
+				width={detailWidth}
 				onClose={() => {
-					selectedTag = null;
+					cloud.selectedTag = null;
 				}}
 			/>
 		{/if}

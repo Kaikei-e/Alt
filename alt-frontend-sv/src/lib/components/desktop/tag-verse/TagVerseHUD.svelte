@@ -1,22 +1,22 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import Button from "#lib/ui/Button.svelte";
-import { langOf } from "#lib/ui/format.js";
+import { langOf, pluralize } from "#lib/ui/format.js";
 import HUDArticlesTab from "./HUDArticlesTab.svelte";
 import HUDRecapsTab from "./HUDRecapsTab.svelte";
-import { DETAIL_PANEL_WIDTH_PX, formatCountLabel } from "./tagIndex.js";
+import { DETAIL_PANEL_WIDTH_PX } from "./tagIndex.js";
 
 interface Props {
 	tagName: string;
 	articleCount?: number;
-	reducedMotion?: boolean;
+	width?: number;
 	onClose: () => void;
 }
 
 let {
 	tagName,
 	articleCount = 0,
-	reducedMotion = false,
+	width = DETAIL_PANEL_WIDTH_PX,
 	onClose,
 }: Props = $props();
 
@@ -151,13 +151,13 @@ function handleWindowKeydown(e: KeyboardEvent) {
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<aside bind:this={panelEl} aria-labelledby={headingId} style:width="{DETAIL_PANEL_WIDTH_PX}px">
+<aside bind:this={panelEl} aria-labelledby={headingId} style:width="{width}px">
 	<div class="head">
 		<div class="name">
 			<h2 class="t-row" id={headingId} bind:this={headingEl} tabindex="-1" lang={langOf(tagName)}>
 				{tagName}
 			</h2>
-			<p class="t-meta slate">{formatCountLabel(articleCount, "article")}</p>
+			<p class="t-meta slate">{pluralize(articleCount, "article")}</p>
 		</div>
 		<Button variant="quiet" aria-label="Close tag details" onclick={closePanel}>Close</Button>
 	</div>

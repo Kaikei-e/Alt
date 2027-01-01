@@ -1,4 +1,6 @@
 import type { TagCloudItem } from "#lib/connect/index.js";
+import { TAG_LIMIT } from "#lib/tag-verse/tag-cloud.svelte.js";
+import { pluralize } from "#lib/ui/format.js";
 
 export const DETAIL_PANEL_WIDTH_PX = 400;
 
@@ -25,20 +27,10 @@ export function filterTagsForIndex(
 	return sorted.filter((tag) => tag.tagName.toLowerCase().includes(normalized));
 }
 
-export function sumTagArticleCounts(tags: readonly TagCloudItem[]): number {
-	let sum = 0;
-	for (const tag of tags) {
-		sum += tag.articleCount;
-	}
-	return sum;
-}
-
-export function formatCountLabel(
-	count: number,
-	singular: string,
-	plural = `${singular}s`,
-): string {
-	return `${count} ${count === 1 ? singular : plural}`;
+export function tagCountLabel(count: number): string {
+	return count >= TAG_LIMIT
+		? `The ${TAG_LIMIT} most used tags`
+		: pluralize(count, "tag");
 }
 
 export interface TagTopic {

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { tick } from "svelte";
 import {
 	createClientTransport,
 	fetchArticlesByTag,
@@ -23,6 +24,7 @@ let isLoading = $state(true);
 let nextCursor = $state<string | null>(null);
 let hasMore = $state(false);
 let error = $state<string | null>(null);
+let listEl = $state<HTMLElement | null>(null);
 
 let lastTag: string | null = null;
 let requestSeq = 0;
@@ -89,6 +91,16 @@ async function loadFirstPage() {
 	}
 }
 
+// The button that asked goes with the last page, so the focus moves to what it brought.
+async function askAgain(ask: () => Promise<void>) {
+	const before = articles.length;
+	await ask();
+	await tick();
+	if (document.activeElement !== document.body) return;
+	const links = listEl?.querySelectorAll<HTMLElement>("a");
+	links?.[Math.min(before, links.length - 1)]?.focus();
+}
+
 // An entry's feed row is the entry itself, so its "source" can be its own title again.
 function sourceOf(article: TagTrailArticle): string | undefined {
 	const name = article.feedTitle?.trim();
@@ -97,7 +109,7 @@ function sourceOf(article: TagTrailArticle): string | undefined {
 }
 </script>
 
-<ul>
+<ul bind:this={listEl}>
 	{#each articles as article (article.id)}
 		<li>
 			<a href={sanitizeHrefUrl(article.link) ?? "#"} target="_blank" rel="noopener noreferrer">
@@ -110,13 +122,13 @@ function sourceOf(article: TagTrailArticle): string | undefined {
 	{/each}
 </ul>
 
-{#if isLoading}
+{#if isLoading && articles.length === 0}
 	<StateBlock state="loading" label="Loading articles" />
 {:else if error}
 	<Notice tone="bad">
 		{error}
 		{#snippet action()}
-			<Button variant="quiet" onclick={() => void (nextCursor ? loadMoreArticles() : loadFirstPage())}>
+			<Button variant="quiet" onclick={() => void askAgain(nextCursor ? loadMoreArticles : loadFirstPage)}>
 				Retry
 			</Button>
 		{/snippet}
@@ -126,8 +138,15 @@ function sourceOf(article: TagTrailArticle): string | undefined {
 {/if}
 
 <div class="a-acts">
-	{#if hasMore && !isLoading && !error && nextCursor}
-		<Button variant="quiet" onclick={loadMoreArticles}>Load more</Button>
+	{#if hasMore && !error && nextCursor}
+		<Button
+			variant="quiet"
+			busy={isLoading}
+			busyLabel="Loading…"
+			onclick={() => void askAgain(loadMoreArticles)}
+		>
+			Load more
+		</Button>
 	{/if}
 	{#if total > articles.length && articles.length > 0}
 		<Button variant="quiet" href="/articles/by-tag?tag={encodeURIComponent(tagName)}">
