@@ -300,3 +300,34 @@ describe("the tag's articles and recaps on the shared design", () => {
 			.toMatchTextContent("7-day window");
 	});
 });
+
+describe("HUDArticlesTab Load more", () => {
+	const article = (n: number) => ({
+		id: `a-${n}`,
+		title: `Article number ${n}`,
+		link: `https://example.com/${n}`,
+		publishedAt: "2026-08-01T00:00:00Z",
+	});
+
+	it("keeps the focus in the list when the last page takes Load more away", async () => {
+		mockFetchArticlesByTag
+			.mockReset()
+			.mockResolvedValueOnce({
+				articles: [article(1)],
+				nextCursor: "c",
+				hasMore: true,
+			})
+			.mockResolvedValueOnce({
+				articles: [article(2)],
+				nextCursor: null,
+				hasMore: false,
+			});
+		await render(HUDArticlesTab, { props: { tagName: "rust" } });
+
+		await page.getByRole("button", { name: "Load more" }).click();
+
+		await expect
+			.element(page.getByRole("link", { name: /Article number 2/ }))
+			.toHaveFocus();
+	});
+});

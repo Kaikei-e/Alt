@@ -70,7 +70,7 @@ describe("TagVerseScreen", () => {
 		await retryButton.click();
 
 		await expect
-			.element(page.getByText("1 tag · 1 article"), { timeout: 1000 })
+			.element(page.getByText("1 tag"), { timeout: 1000 })
 			.toBeInTheDocument();
 		expect(mockFetchTagCloud).toHaveBeenCalledTimes(2);
 	});
@@ -285,5 +285,65 @@ describe("TagVerseScreen", () => {
 		});
 		await rustIndexBtn.click();
 		await expect.element(topicsRegion).not.toBeInTheDocument();
+	});
+});
+
+describe("TagVerseScreen counts, a browser without WebGL 2, and a narrow wide screen", () => {
+	const item = (n: number) => ({
+		tagName: `tag ${n}`,
+		articleCount: 12345,
+		positionX: n,
+		positionY: 0,
+		positionZ: 0,
+		clusterId: 1,
+	});
+
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+		vi.clearAllMocks();
+		mockIsWebGL2Available.mockReturnValue(true);
+		mockFetchTagCloud.mockResolvedValue({
+			tags: Array.from({ length: 300 }, (_, n) => item(n)),
+			edges: [],
+		});
+	});
+
+	it("counts the tags as the phone does, and does not add up their articles", async () => {
+		await render(TagVerseScreen);
+
+		await expect
+			.element(page.getByText("The 300 most used tags"))
+			.toBeVisible();
+		expect(page.getByText(/articles/).elements()).toHaveLength(0);
+	});
+
+	it("opens the list when the 3D view cannot be drawn", async () => {
+		mockIsWebGL2Available.mockReturnValue(false);
+		await render(TagVerseScreen);
+
+		await expect
+			.element(page.getByRole("button", { name: "tag 0, 12,345 articles" }))
+			.toBeVisible();
+	});
+
+	it("leaves the view room when the list and a tag are both open", async () => {
+		await page.viewport(764, 800);
+		const { container } = await render(TagVerseScreen);
+
+		await page.getByRole("button", { name: "Show as a list" }).click();
+		await page.getByRole("button", { name: "tag 0, 12,345 articles" }).click();
+		const heading = page.getByRole("heading", { level: 2, name: "tag 0" });
+		await expect.element(heading).toBeVisible();
+
+		const view = container.querySelector(
+			'[data-testid="tag-verse-canvas-region"]',
+		) as HTMLElement;
+		const panel = heading.element().closest("aside") as HTMLElement;
+		expect(
+			panel.getBoundingClientRect().left - view.getBoundingClientRect().left,
+		).toBeGreaterThanOrEqual(200);
+		await expect
+			.element(page.getByText("12,345 articles", { exact: true }))
+			.toBeVisible();
 	});
 });
