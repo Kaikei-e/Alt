@@ -20,8 +20,6 @@ lib/components/desktop/recap/job-status/PipelineProgress.svelte
 lib/components/desktop/recap/job-status/StageDurationBar.svelte
 lib/components/desktop/recap/job-status/StatusBadge.svelte
 lib/components/desktop/recap/job-status/StatusTransitionTimeline.svelte
-lib/components/desktop/stats/TimeWindowSelector.svelte
-lib/components/desktop/stats/TrendChart.svelte
 lib/components/mobile/recap/job-status/MobileActiveJobPanel.svelte
 lib/components/mobile/recap/job-status/MobileControlBar.svelte
 lib/components/mobile/recap/job-status/MobileGenreProgressGrid.svelte
@@ -36,4 +34,3 @@ lib/components/recap/job-status/PageKicker.svelte
 lib/components/recap/job-status/StatusGlyph.svelte
 routes/(app)/admin/monitor/+page.svelte
 routes/(app)/recap/job-status/+page.svelte
-routes/(app)/stats/+page.svelte

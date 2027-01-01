@@ -1,4 +1,3 @@
-import { Chart } from "chart.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -11,6 +10,7 @@ import {
 	type StreamingFeedStats,
 	streamFeedStats,
 } from "#lib/connect/feeds.js";
+import { listRSSFeedLinks } from "#lib/connect/rss.js";
 import { useFeedStats } from "#lib/hooks/useFeedStats.svelte.js";
 
 // Spy-mode automocks keep every export bound and let each test override only
@@ -19,12 +19,34 @@ vi.mock("#lib/api/client/feeds.js", { spy: true });
 vi.mock("#lib/api/client/stats.js", { spy: true });
 vi.mock("#lib/connect/feeds.js", { spy: true });
 vi.mock("#lib/hooks/useFeedStats.svelte.js", { spy: true });
+vi.mock("#lib/connect/rss.js", { spy: true });
 
 import type { TrendDataResponse } from "#lib/schema/stats.js";
 import Page from "./+page.svelte";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
+
+function feed(healthStatus: string) {
+	return {
+		id: healthStatus,
+		url: `https://example.com/${healthStatus}.xml`,
+		healthStatus,
+		consecutiveFailures: 0,
+		lastFailureReason: "",
+		isActive: true,
+	};
+}
+
+const live = {
+	feedAmount: 214,
+	unsummarizedArticlesAmount: 127,
+	totalArticlesAmount: 48302,
+	isConnected: true,
+	hasReceivedStats: true,
+	retryCount: 0,
+	reconnect: () => {},
+};
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -47,6 +69,8 @@ describe("Stats page", () => {
 		});
 		vi.mocked(getUnreadCountClient).mockReset();
 		vi.mocked(getUnreadCountClient).mockResolvedValue({ count: 7 });
+		vi.mocked(listRSSFeedLinks).mockReset();
+		vi.mocked(listRSSFeedLinks).mockResolvedValue({ links: [] });
 		vi.mocked(useFeedStats).mockReturnValue({
 			feedAmount: 0,
 			unsummarizedArticlesAmount: 0,
@@ -58,60 +82,86 @@ describe("Stats page", () => {
 		});
 	});
 
-	it("fetches only the figures the opening viewport actually shows", async () => {
+	it("shows the same four figures on both widths and asks once", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
-		await settle();
-
-		expect(getTrendStats).toHaveBeenCalledTimes(1);
-		expect(getDetailedFeedStatsClient).not.toHaveBeenCalled();
-	});
-
-	it("fills in the phone ledger when the tablet is rotated upright", async () => {
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await render(Page);
-		await settle();
-
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		await settle();
-
-		// The two viewports show different figures from different endpoints, and
-		// `onMount` fetched exactly one set — so rotating used to land on a
-		// ledger that stayed on "Loading…" for good.
 		await expect
 			.element(page.getByTestId("stat-total-articles"))
 			.toMatchTextContent("345");
 		await expect
 			.element(page.getByTestId("stat-unread-count"))
 			.toMatchTextContent("7");
-	});
-
-	it("fills in the trend charts when a phone ledger is turned into landscape", async () => {
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		await render(Page);
-		await settle();
-		expect(getTrendStats).not.toHaveBeenCalled();
-
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await settle();
-
-		expect(getTrendStats).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not re-fetch a side it has already loaded", async () => {
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await render(Page);
-		await settle();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await settle();
+		await expect
+			.element(page.getByTestId("stat-total-feeds"))
+			.toMatchTextContent("12");
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await settle();
 
-		// Rotation is cheap and repeatable; a reader flipping the phone must not
-		// spend a request each way.
 		expect(getTrendStats).toHaveBeenCalledTimes(1);
 		expect(getDetailedFeedStatsClient).toHaveBeenCalledTimes(1);
+		expect(getUnreadCountClient).toHaveBeenCalledTimes(1);
+	});
+
+	it("names the screen after its menu entry", async () => {
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Statistics" }))
+			.toBeInTheDocument();
+		await expect.element(page.getByText("Connecting")).toBeInTheDocument();
+		expect(page.getByText("Live").elements()).toHaveLength(0);
+	});
+
+	it("says which feed sources need a look", async () => {
+		vi.mocked(listRSSFeedLinks).mockResolvedValue({
+			links: [feed("healthy"), feed("warning"), feed("error")],
+		});
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByText("2 sources need a look"))
+			.toBeInTheDocument();
+	});
+
+	it("keeps the figures when the unread count fails, and asks again", async () => {
+		vi.mocked(getUnreadCountClient).mockRejectedValueOnce(new Error("boom"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Could not load the unread count."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("stat-total-articles"))
+			.toMatchTextContent("345");
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByTestId("stat-unread-count"))
+			.toMatchTextContent("7");
+	});
+
+	it("keeps the live figures and offers Retry once the stream is lost", async () => {
+		const reconnect = vi.fn();
+		vi.mocked(useFeedStats).mockReturnValue({
+			...live,
+			isConnected: false,
+			retryCount: 2,
+			reconnect,
+		});
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+
+		await expect.element(page.getByText("Offline")).toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("stat-total-articles"))
+			.toMatchTextContent("48,302");
+		await page.getByRole("button", { name: "Retry" }).click();
+		expect(reconnect).toHaveBeenCalledTimes(1);
 	});
 
 	function trend(
@@ -132,10 +182,14 @@ describe("Stats page", () => {
 		};
 	}
 
-	/** The axis labels of the first chart on screen, or null without a chart. */
-	function axisLabels(): unknown[] | null {
-		const canvas = document.querySelector("canvas");
-		return (canvas && Chart.getChart(canvas)?.data.labels) ?? null;
+	/** The labels of the first chart on screen, or null without a chart. */
+	function axisLabels(): string[] | null {
+		const chart = document.querySelector('[data-testid="trend-chart"]');
+		if (!chart) return null;
+		return Array.from(
+			chart.querySelectorAll("li"),
+			(li) => li.textContent?.split(" — ")[0] ?? "",
+		);
 	}
 
 	it.each([
@@ -168,16 +222,16 @@ describe("Stats page", () => {
 		await render(Page);
 		await vi.waitFor(() => expect(axisLabels()).toHaveLength(24));
 
-		await page.getByRole("button", { name: "7D" }).click();
+		await page.getByRole("button", { name: "7 d" }).click();
 		await expect
-			.element(page.getByText("Trend request failed"))
+			.element(page.getByText("Could not load trends."))
 			.toBeInTheDocument();
 		expect(axisLabels()).toBeNull();
 
 		await page.getByRole("button", { name: "Retry" }).click();
 		await vi.waitFor(() => expect(axisLabels()).toHaveLength(8));
 		expect(getTrendStats).toHaveBeenLastCalledWith("7d");
-		expect(page.getByText("Trend request failed").elements()).toHaveLength(0);
+		expect(page.getByText("Could not load trends.").elements()).toHaveLength(0);
 	});
 
 	it("does not say there is no data when the first load fails, and loads it again", async () => {
@@ -189,10 +243,12 @@ describe("Stats page", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByText("Trend request failed"))
+			.element(page.getByText("Could not load trends."))
 			.toBeInTheDocument();
 		await settle();
-		expect(page.getByText("No data available").elements()).toHaveLength(0);
+		expect(
+			page.getByText("Nothing arrived in this window.").elements(),
+		).toHaveLength(0);
 
 		await page.getByRole("button", { name: "Retry" }).click();
 		await vi.waitFor(() => expect(axisLabels()).toHaveLength(24));
@@ -203,7 +259,7 @@ describe("Stats page", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByText("No data available").first())
+			.element(page.getByText("Nothing arrived in this window.").first())
 			.toBeInTheDocument();
 		expect(page.getByRole("button", { name: "Retry" }).elements()).toEqual([]);
 	});
@@ -221,8 +277,8 @@ describe("Stats page", () => {
 		await render(Page);
 		await vi.waitFor(() => expect(axisLabels()).toHaveLength(24));
 
-		await page.getByRole("button", { name: "4H", exact: true }).click();
-		await page.getByRole("button", { name: "7D" }).click();
+		await page.getByRole("button", { name: "4 h", exact: true }).click();
+		await page.getByRole("button", { name: "7 d" }).click();
 		await vi.waitFor(() => expect(axisLabels()).toHaveLength(8));
 
 		deliverSlow(trend("hourly", 5));
@@ -250,9 +306,9 @@ describe("Stats page", () => {
 			await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 			await render(Page);
 			await vi.waitFor(() => expect(axisLabels()).toHaveLength(24));
-			await page.getByRole("button", { name: "4H", exact: true }).click();
-			await page.getByRole("button", { name: "7D" }).click();
-			await page.getByRole("button", { name: "4H", exact: true }).click();
+			await page.getByRole("button", { name: "4 h", exact: true }).click();
+			await page.getByRole("button", { name: "7 d" }).click();
+			await page.getByRole("button", { name: "4 h", exact: true }).click();
 			await vi.waitFor(() => expect(axisLabels()).toHaveLength(4));
 
 			if (late === "answer") {
@@ -262,12 +318,65 @@ describe("Stats page", () => {
 			}
 			await settle();
 
-			expect(page.getByText("Trend request failed").elements()).toHaveLength(0);
+			expect(page.getByText("Could not load trends.").elements()).toHaveLength(
+				0,
+			);
 			expect(axisLabels()).toHaveLength(4);
 		},
 	);
 
-	it("shows zero on the phone when a live counter falls to zero", async () => {
+	it("says how the newest day compares, counting the days nothing arrived", async () => {
+		const day = (offset: number, articles: number, summarized: number) => {
+			const date = new Date();
+			date.setUTCHours(0, 0, 0, 0);
+			date.setUTCDate(date.getUTCDate() - offset);
+			return {
+				timestamp: date.toISOString(),
+				articles,
+				summarized,
+				feed_activity: 1,
+			};
+		};
+		vi.mocked(getTrendStats).mockResolvedValue({
+			data_points: [day(3, 10, 5), day(0, 60, 80)],
+			granularity: "daily",
+			window: "7d",
+		});
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+		await page.getByRole("button", { name: "7 d" }).click();
+
+		await expect
+			.element(page.getByText("today, 10 a day on average"))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("today, more than arrived"))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("heading", { name: "Articles per day" }))
+			.toBeInTheDocument();
+		expect(axisLabels()).toHaveLength(4);
+	});
+
+	it("shows only the articles chart on the phone, with a figure on each bar", async () => {
+		vi.mocked(getTrendStats).mockResolvedValue(trend("daily", 4));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.poll(() =>
+				Array.from(
+					document.querySelectorAll(".bar__value"),
+					(el) => el.textContent,
+				),
+			)
+			.toEqual(["1", "2", "3", "4"]);
+		expect(
+			document.querySelectorAll('[data-testid="trend-chart"]'),
+		).toHaveLength(1);
+	});
+
+	it("shows zero when a live counter falls to zero", async () => {
 		vi.mocked(useFeedStats).mockReset();
 		let send: (stats: StreamingFeedStats) => void = () => {};
 		vi.mocked(streamFeedStats).mockImplementation(
@@ -289,12 +398,14 @@ describe("Stats page", () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 
-		// Connected, but no counter has arrived: the ledger's own figure stands.
-		await expect.element(page.getByText("Live")).toBeInTheDocument();
+		// Connected, but no counter has arrived: the first answer stands, unclaimed as live.
 		await expect.element(unsummarized).toMatchTextContent("6");
+
+		expect(page.getByText("Live").elements()).toHaveLength(0);
 
 		frame(3);
 		await expect.element(unsummarized).toMatchTextContent("3");
+		await expect.element(page.getByText("Live")).toBeInTheDocument();
 		frame(0, true);
 		await settle();
 		await expect.element(unsummarized).toMatchTextContent("3");
