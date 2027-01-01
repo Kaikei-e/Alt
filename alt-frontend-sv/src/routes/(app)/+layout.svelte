@@ -19,9 +19,11 @@ onMount(() => registerReadingLifecycle());
 
 // Buttons and pictures import these only when they need them, and after a deploy the files are gone.
 onMount(() => {
-	void import("#lib/connect/articles.js");
-	void import("#lib/connect/rss.js");
-	void import("#lib/connect/feeds/ogImages.js");
+	void Promise.allSettled([
+		import("#lib/connect/articles.js"),
+		import("#lib/connect/rss.js"),
+		import("#lib/connect/feeds/ogImages.js"),
+	]);
 });
 
 // Safety net: if navigation stays stuck for too long, hide the loader
