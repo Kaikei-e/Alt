@@ -21,4 +21,4 @@ const { data }: { data: PageData } = $props();
 	<title>Tag Trail - Alt</title>
 </svelte:head>
 
-<TagTrailScreen initialFeed={data.initialFeed} />
+<TagTrailScreen initialFeed={data.initialFeed} initialError={data.error} />

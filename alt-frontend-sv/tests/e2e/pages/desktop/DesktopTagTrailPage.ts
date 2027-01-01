@@ -35,13 +35,13 @@ export class DesktopTagTrailPage extends BasePage {
 		this.pageTitle = page.getByRole("heading", { name: /tag trail/i }).first();
 		this.feedTitle = page.locator("aside .feed-title").first();
 		this.refreshButton = page.getByRole("button", {
-			name: "Another feed",
+			name: "Another article",
 		});
 		this.tagButtons = page
 			.locator("aside")
 			.getByRole("button")
 			.filter({
-				hasNotText: /another feed|all its tags|open feed/i,
+				hasNotText: /another article|all its tags|open original/i,
 			});
 		this.trailHistory = page
 			.getByTestId("trail-breadcrumb")

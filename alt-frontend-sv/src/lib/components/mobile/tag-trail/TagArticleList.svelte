@@ -63,6 +63,20 @@ function openArticle(event: MouseEvent, index: number) {
 	});
 }
 
+// An entry's feed row is the entry itself, so its "source" can be its own title again.
+function sourceOf(article: TagTrailArticle, href: string | undefined) {
+	const name = article.feedTitle?.trim();
+	if (name && name !== article.title.trim()) return name;
+	return href ? URL.parse(href)?.host : undefined;
+}
+
+function retryTags(event: MouseEvent, articleId: string) {
+	// The notice goes as soon as the retry starts, so the focus leaves it first.
+	const row = (event.currentTarget as HTMLElement).closest("li");
+	(row?.querySelector<HTMLElement>(".a-row") ?? heading)?.focus();
+	onRetryArticleTags(articleId);
+}
+
 // The last page takes Load more away, and the focus with it.
 let pressedFrom = $state<number | null>(null);
 $effect(() => {
@@ -93,7 +107,7 @@ function retry() {
 						target="_blank"
 						rel="noopener noreferrer"
 						title={article.title}
-						source={article.feedTitle}
+						source={sourceOf(article, href)}
 						side={formatDate(article.publishedAt)}
 						onclick={(event) => openArticle(event, i)}
 					/>
@@ -101,7 +115,7 @@ function retry() {
 					<div class="unlinked">
 						<p class="t-row" lang={langOf(article.title)}>{article.title}</p>
 						<p class="t-meta slate">
-							{[article.feedTitle, formatDate(article.publishedAt)].filter(Boolean).join(" · ")}
+							{[sourceOf(article, href), formatDate(article.publishedAt)].filter(Boolean).join(" · ")}
 						</p>
 					</div>
 				{/if}
@@ -112,7 +126,7 @@ function retry() {
 					<Notice tone="bad">
 						Could not load tags.
 						{#snippet action()}
-							<Button variant="quiet" onclick={() => onRetryArticleTags(article.id)}>Retry</Button>
+							<Button variant="quiet" onclick={(event) => retryTags(event, article.id)}>Retry</Button>
 						{/snippet}
 					</Notice>
 				{:else if getArticleTags(article.id).length > 0}

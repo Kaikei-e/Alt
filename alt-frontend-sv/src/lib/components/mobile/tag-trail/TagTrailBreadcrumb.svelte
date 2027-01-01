@@ -10,18 +10,27 @@ interface Props {
 }
 
 const { hops, onHopClick }: Props = $props();
+
+let listEl = $state<HTMLElement | null>(null);
+
+// One line however long the trail gets, scrolled to where the reader is.
+$effect(() => {
+	if (hops.length && listEl) listEl.scrollLeft = listEl.scrollWidth;
+});
 </script>
 
 <nav class="crumbs" data-testid="trail-breadcrumb" aria-label="Trail">
-	<ol>
+	<ol bind:this={listEl}>
 		<li><Button variant="quiet" onclick={() => onHopClick(-1)}>Start</Button></li>
 		{#each hops as hop, index (index)}
 			<li>
 				<ChevronRight size={20} strokeWidth={1.8} aria-hidden="true" />
 				{#if index === hops.length - 1}
-					<span class="t-ui current" aria-current="page" lang={langOf(hop.name)}>{hop.name}</span>
+					<span class="t-ui name current" aria-current="page" lang={langOf(hop.name)}>{hop.name}</span>
 				{:else}
-					<Button variant="quiet" onclick={() => onHopClick(index)}>{hop.name}</Button>
+					<Button variant="quiet" onclick={() => onHopClick(index)}>
+						<span class="name" lang={langOf(hop.name)}>{hop.name}</span>
+					</Button>
 				{/if}
 			</li>
 		{/each}
@@ -35,8 +44,9 @@ const { hops, onHopClick }: Props = $props();
 
 	ol {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
+		overflow-x: auto;
+		scrollbar-width: none;
 		gap: 0 var(--space-2);
 	}
 
@@ -44,12 +54,18 @@ const { hops, onHopClick }: Props = $props();
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		min-width: 0;
+		flex: none;
 		min-height: var(--target-min);
+	}
+
+	.name {
+		max-width: calc(var(--space-16) * 2);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	.current {
 		font-weight: 700;
-		overflow-wrap: anywhere;
 	}
 </style>

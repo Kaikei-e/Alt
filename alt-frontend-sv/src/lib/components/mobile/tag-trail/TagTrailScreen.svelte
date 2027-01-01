@@ -10,7 +10,7 @@ import {
 } from "#lib/connect/index.js";
 import type { TagTrailHop } from "#lib/schema/tagTrail.js";
 import Button from "#lib/ui/Button.svelte";
-import { langOf, pluralize } from "#lib/ui/format.js";
+import { langOf } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
@@ -32,9 +32,11 @@ interface FeedData {
 
 interface Props {
 	initialFeed?: FeedData | null;
+	/** Set when the server could not load a first article. */
+	initialError?: string;
 }
 
-const { initialFeed = null }: Props = $props();
+const { initialFeed = null, initialError }: Props = $props();
 
 // One component serves both widths, so the trail survives a rotation.
 let currentFeed = $state<FeedData | null>(untrack(() => initialFeed));
@@ -86,7 +88,6 @@ onDestroy(() => {
 });
 
 // Derived state
-const isShowingArticles = $derived(selectedTag !== null);
 const sanitizedArticles = $derived(
 	articles.map((article) => ({
 		...article,
@@ -156,9 +157,8 @@ function streamFeedTags(articleId: string) {
 					feedTagsTimeoutId = null;
 				}
 			} else if (event.eventType === "error") {
-				feedTagsError = event.message
-					? `Could not load tags: ${event.message}`
-					: "Could not load tags.";
+				console.error("Failed to load feed tags:", event.message);
+				feedTagsError = "Could not load tags.";
 				isLoadingFeedTags = false;
 				if (feedTagsTimeoutId) {
 					clearTimeout(feedTagsTimeoutId);
@@ -272,6 +272,8 @@ function getArticleTags(articleId: string): TagTrailTag[] {
 }
 
 async function handleRefresh() {
+	// A second answer would wipe whatever was picked after the first.
+	if (isLoadingFeed) return;
 	isLoadingFeed = true;
 	try {
 		const feed = await fetchRandomFeed(transport);
@@ -300,9 +302,12 @@ async function handleRefresh() {
 		articleTagsCache = new Map();
 		loadingArticleTags = new Set();
 		failedArticleTags = new Set();
+		await tick();
+		// The button that asked may be gone with what it stood in.
+		if (document.activeElement === document.body) originHeading?.focus();
 	} catch (error) {
 		console.error("Failed to get random feed:", error);
-		refreshError = "Could not load another feed.";
+		refreshError = "Could not load another article.";
 	} finally {
 		isLoadingFeed = false;
 	}
@@ -318,7 +323,11 @@ async function handleTagClick(tag: TagTrailTag) {
 	// Add to breadcrumb trail
 	if (hops.length === 0 && currentFeed) {
 		hops = [
-			{ type: "feed", id: currentFeed.id, name: currentFeed.title || "Feed" },
+			{
+				type: "feed",
+				id: currentFeed.id,
+				name: currentFeed.title || "Article",
+			},
 			{ type: "tag", id: tag.id, name: tag.name },
 		];
 	} else {
@@ -429,22 +438,34 @@ function handleCrumb(index: number) {
 	<ScreenHeader title="Tag Trail">
 		{#snippet action()}
 			<Button variant="quiet" busy={isLoadingFeed} busyLabel="Finding…" onclick={handleRefresh}>
-				Another feed
+				Another article
 			</Button>
 		{/snippet}
 	</ScreenHeader>
 
-	{#if refreshError}
+	{#if refreshError && currentFeed}
 		<Notice tone="bad">
 			{refreshError} What is shown is still here.
 			{#snippet action()}
-				<Button variant="quiet" onclick={handleRefresh}>Retry</Button>
+				<Button variant="quiet" busy={isLoadingFeed} onclick={handleRefresh}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}
 
 	{#if !currentFeed}
-		{#if !refreshError}
+		{#if initialError || refreshError}
+			<StateBlock
+				state="error"
+				title="Could not load an article to start from."
+				text="Your subscriptions are unchanged."
+				busy={isLoadingFeed}
+				onretry={handleRefresh}
+			>
+				{#snippet actions()}
+					<Button variant="quiet" href="/settings/feeds">Manage feeds</Button>
+				{/snippet}
+			</StateBlock>
+		{:else}
 			<StateBlock
 				state="empty"
 				title="No subscriptions yet."
@@ -495,7 +516,7 @@ function handleCrumb(index: number) {
 				<div class="a-acts">
 					{#if feedHref}
 						<Button variant="quiet" href={feedHref} target="_blank" rel="noopener noreferrer">
-							Open feed
+							Open original
 						</Button>
 					{/if}
 					{#if selectedTag}
@@ -511,7 +532,7 @@ function handleCrumb(index: number) {
 						<Notice tone="bad">
 							{feedTagsError}
 							{#snippet action()}
-								<Button variant="quiet" onclick={handleRefresh}>Try another</Button>
+								<Button variant="quiet" busy={isLoadingFeed} onclick={handleRefresh}>Try another</Button>
 							{/snippet}
 						</Notice>
 					{:else if isLoadingFeedTags}
@@ -580,6 +601,15 @@ function handleCrumb(index: number) {
 		overflow-wrap: anywhere;
 	}
 
+	/* The whole article body arrives here, and the tags have to stay in reach. */
+	.feed-desc {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+
 	.tags {
 		padding-top: var(--space-3);
 	}
@@ -619,6 +649,11 @@ function handleCrumb(index: number) {
 			order: -1;
 			padding-top: 0;
 			border-top: 0;
+		}
+
+		.tags {
+			margin-top: var(--space-5);
+			border-top: var(--rule-control) solid var(--alt-charcoal);
 		}
 
 		.is-following .tags {

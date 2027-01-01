@@ -679,7 +679,7 @@ describe("TagTrailScreen with the article it starts from", () => {
 		await open();
 		await button("TagA").click();
 		for (let hop = 0; hop < 12; hop++) {
-			await button("A tag with a rather long name").click();
+			await page.getByTestId("tag-chip-next").click();
 		}
 
 		const trail = page.getByRole("navigation", { name: "Trail" });
