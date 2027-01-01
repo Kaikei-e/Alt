@@ -9,7 +9,7 @@ import Button from "#lib/ui/Button.svelte";
 import { formatCount, pluralize } from "#lib/ui/format.js";
 import Status from "#lib/ui/Status.svelte";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
+import { CAP, formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -17,14 +17,13 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-// The server answers with 200 jobs at most.
-const CAP = 200;
-
 const jobs = useRecords(() => getRecapJobs(fetch, windowSeconds, CAP));
 
 const failed = $derived(jobs.rows.filter((j) => j.status === "failed").length);
 const summary = $derived(
-	`${formatCount(failed)} of ${pluralize(jobs.rows.length, "recap job")} failed ${jobs.rows.length < CAP ? `in the last ${RANGE_WORDS[windowSeconds]}` : `among the newest ${CAP}`}.`,
+	jobs.rows.length < CAP
+		? `${formatCount(failed)} of ${pluralize(jobs.rows.length, "job")} failed in the last ${RANGE_WORDS[windowSeconds]}.`
+		: `${formatCount(failed)} of the newest ${CAP} jobs failed.`,
 );
 </script>
 
@@ -32,7 +31,8 @@ const summary = $derived(
 	<Button variant="quiet" busy={jobs.busy} onclick={jobs.retry}>Refresh</Button>
 {/snippet}
 
-<RecordsPanel title="Recap Jobs History" what="recap jobs" {windowSeconds} records={jobs} {summary} action={refresh}>
+<RecordsPanel title="Recap Jobs History" what="jobs" {windowSeconds} records={jobs} {summary} action={refresh}>
+	<p class="note t-meta slate">Includes morning updates and topic cards jobs.</p>
 	<table class="a-table">
 		<thead>
 			<tr>

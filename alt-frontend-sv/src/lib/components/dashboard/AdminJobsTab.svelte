@@ -7,7 +7,7 @@ import { formatCount } from "#lib/ui/format.js";
 import type { Tone } from "#lib/ui/Mark.svelte";
 import Status from "#lib/ui/Status.svelte";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
+import { CAP, formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -20,9 +20,6 @@ const TONES: Record<string, Tone> = {
 	partial: "warn",
 	failed: "bad",
 };
-// The server answers with 200 jobs at most.
-const CAP = 200;
-
 const jobs = useRecords(() => getJobs(windowSeconds, CAP));
 
 const running = $derived(
@@ -62,16 +59,20 @@ function duration(job: AdminJob): string {
 		</thead>
 		<tbody>
 			{#each jobs.rows as job (job.job_id)}
-				<tr>
+				<tr class={{ "has-error": job.error }}>
 					<td>
 						<span>{words(job.kind)}</span>
 						<span class="line t-code">{job.job_id}</span>
-						{#if job.error}<span class="line error">{job.error}</span>{/if}
 					</td>
 					<td><Status tone={TONES[job.status] ?? "none"} label={words(job.status)} /></td>
 					<td class="num">{formatAt(job.started_at)}</td>
 					<td class="r">{duration(job)}</td>
 				</tr>
+				{#if job.error}
+					<tr>
+						<td class="error" colspan="4">{job.error}</td>
+					</tr>
+				{/if}
 			{/each}
 		</tbody>
 	</table>
@@ -82,8 +83,13 @@ function duration(job: AdminJob): string {
 		display: block;
 		overflow-wrap: anywhere;
 	}
-	.error {
+	.a-table tr.has-error td {
+		border-bottom: 0;
+	}
+	.a-table td.error {
+		height: auto;
 		color: var(--alt-error);
+		overflow-wrap: anywhere;
 	}
 	.job {
 		width: 48%;

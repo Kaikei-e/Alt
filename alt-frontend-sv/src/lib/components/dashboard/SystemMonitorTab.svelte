@@ -7,6 +7,7 @@ import Notice from "#lib/ui/Notice.svelte";
 import Section from "#lib/ui/Section.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import Status from "#lib/ui/Status.svelte";
+import { formatAt } from "./records.svelte.js";
 
 interface SystemStats {
 	memory: {
@@ -57,6 +58,10 @@ let stats = $state<SystemStats | null>(null);
 let live = $state(false);
 let closed = $state(false);
 let retrying = $state(false);
+// Once offered, Retry stays until figures arrive: it may hold the focus.
+let offered = $state(false);
+let receivedAt = $state("");
+let area = $state<HTMLElement>();
 let retryCount = $state(0);
 let heading = $state<HTMLElement | null>(null);
 let evtSource: EventSource | null = null;
@@ -75,18 +80,23 @@ function connect() {
 				console.error("Received malformed SSE stats payload:", data);
 				return;
 			}
+			// Retry is the only button here, and it is about to go.
+			const held =
+				document.activeElement?.tagName === "BUTTON" &&
+				area?.contains(document.activeElement);
 			stats = data;
+			receivedAt = new Date().toISOString();
+			live = true;
+			retrying = false;
+			offered = false;
+			retryCount = 0;
+			if (held) {
+				await tick();
+				heading?.focus();
+			}
 		} catch (e) {
 			console.error("Failed to parse SSE data:", e);
-			return;
 		}
-		const asked = retrying;
-		live = true;
-		retrying = false;
-		retryCount = 0;
-		// The Retry button leaves with the failure.
-		await tick();
-		if (asked && document.activeElement === document.body) heading?.focus();
 	};
 
 	source.onerror = () => {
@@ -95,6 +105,7 @@ function connect() {
 		retryCount = Math.min(retryCount + 1, MAX_RECONNECT_DISPLAY);
 		// A refused stream is closed for good; the browser will not try again.
 		closed = source.readyState === 2;
+		if (closed || retryCount >= MAX_RECONNECT_DISPLAY) offered = true;
 	};
 }
 
@@ -109,7 +120,6 @@ onMount(() => {
 });
 
 const gaveUp = $derived(closed || retryCount >= MAX_RECONNECT_DISPLAY);
-const retryable = $derived(gaveUp || retrying);
 const connection = $derived.by(() => {
 	if (live) return { tone: "ok" as const, label: "Connected" };
 	if (gaveUp) return { tone: "bad" as const, label: "Disconnected" };
@@ -126,17 +136,21 @@ const summary = $derived.by(() => {
 	const memory = stats.memory.error
 		? "memory not read"
 		: `memory ${stats.memory.percent.toFixed(1)}%`;
-	const hanging = stats.hanging_count
-		? pluralize(stats.hanging_count, "hanging process", "hanging processes")
-		: "no hanging processes";
+	let hanging = "processes not read";
+	if (stats.top_processes.length > 0) {
+		hanging = stats.hanging_count
+			? pluralize(stats.hanging_count, "hanging process", "hanging processes")
+			: "no hanging processes";
+	}
 	const now = `CPU ${stats.cpu.percent.toFixed(1)}%, ${memory}, ${hanging}.`;
-	return live ? now : `Last received: ${now}`;
+	return live ? now : `Last received ${formatAt(receivedAt)}: ${now}`;
 });
 
 const gigabytes = (bytes: number) => (bytes / 1073741824).toFixed(2);
 </script>
 
 <Section title="System Monitor (real-time)" bind:heading>
+	<div class="monitor" bind:this={area}>
 	<p class="status"><Status {...connection} /></p>
 
 	{#if stats}
@@ -144,7 +158,7 @@ const gigabytes = (bytes: number) => (bytes / 1073741824).toFixed(2);
 			<Notice tone="warn">
 				The connection was lost. These are the last figures received.
 				{#snippet action()}
-					{#if retryable}
+					{#if offered}
 						<Button variant="quiet" busy={retrying} onclick={reconnect}>Retry</Button>
 					{/if}
 				{/snippet}
@@ -159,7 +173,11 @@ const gigabytes = (bytes: number) => (bytes / 1073741824).toFixed(2);
 				value={stats.memory.error ? "—" : `${stats.memory.percent.toFixed(1)}%`}
 				compare={stats.memory.error ? "Could not read memory" : `${gigabytes(stats.memory.used)} GB / ${gigabytes(stats.memory.total)} GB`}
 			/>
-			<Figure label="Hanging processes" value={String(stats.hanging_count)} compare="spawn_main / fork" />
+			<Figure
+				label="Hanging processes"
+				value={stats.top_processes.length ? String(stats.hanging_count) : "—"}
+				compare={stats.top_processes.length ? "spawn_main / fork" : "Could not read processes"}
+			/>
 		</div>
 
 		{#if stats.gpu?.available && stats.gpu.gpus?.length}
@@ -176,6 +194,7 @@ const gigabytes = (bytes: number) => (bytes / 1073741824).toFixed(2);
 			<Notice tone="warn">Could not read the GPU (<span class="t-code">{stats.gpu.error}</span>).</Notice>
 		{/if}
 
+		{#if stats.top_processes.length}
 		<h3 class="t-section">Top processes</h3>
 		<p class="t-meta slate">{pluralize(stats.top_processes.length, "process", "processes")} monitored</p>
 		<table class="a-table">
@@ -200,19 +219,24 @@ const gigabytes = (bytes: number) => (bytes / 1073741824).toFixed(2);
 				{/each}
 			</tbody>
 		</table>
+		{/if}
 	{:else if retryCount > 0 || retrying}
 		<StateBlock
 			state="error"
 			title="Could not connect to the system monitor."
 			busy={retrying}
-			onretry={retryable ? reconnect : undefined}
+			onretry={offered ? reconnect : undefined}
 		/>
 	{:else}
 		<StateBlock state="loading" label="Connecting to the system monitor" />
 	{/if}
+	</div>
 </Section>
 
 <style>
+	.monitor :global(.a-notice) {
+		margin-block: var(--space-3);
+	}
 	.status {
 		margin-top: var(--space-3);
 	}

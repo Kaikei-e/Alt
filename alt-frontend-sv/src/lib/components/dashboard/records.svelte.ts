@@ -1,6 +1,15 @@
 import type { SystemMetric } from "#lib/schema/dashboard.js";
 import { formatDate, formatTime } from "#lib/ui/format.js";
 
+/** The server cuts every dashboard list here, whatever is asked for. */
+export const CAP = 200;
+
+export function shownNote(shown: number, received: number): string {
+	return received < CAP
+		? `Showing the newest ${shown} of ${received} records.`
+		: `Showing ${shown} of the newest ${CAP} records.`;
+}
+
 export const RANGE_WORDS: Record<number, string> = {
 	14400: "4 hours",
 	86400: "24 hours",
@@ -8,7 +17,7 @@ export const RANGE_WORDS: Record<number, string> = {
 	604800: "7 days",
 };
 
-// recap-worker and recap-subworker write a literal 0 for these; nothing computes them.
+// A 0 under these is a placeholder one of the writers puts in, not a measurement.
 const ZERO_IS_UNMEASURED = new Set([
 	"hamming_loss",
 	"coverage_score",
@@ -73,7 +82,10 @@ export function metricValue(
 ): number | undefined {
 	const value = record?.metrics[key];
 	if (typeof value !== "number") return undefined;
-	return value === 0 && ZERO_IS_UNMEASURED.has(key) ? undefined : value;
+	if (value !== 0) return value;
+	// An evaluation that did not run leaves both of its scores at 0.
+	if (key === "faithfulness" && record?.metrics.brevity === 0) return undefined;
+	return ZERO_IS_UNMEASURED.has(key) ? undefined : value;
 }
 
 /** The newest record that has the value: one run writes several records, not all with every key. */

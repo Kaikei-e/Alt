@@ -3,7 +3,14 @@ import { getMetrics } from "#lib/api/client/dashboard.js";
 import Figure from "#lib/ui/Figure.svelte";
 import { formatCount } from "#lib/ui/format.js";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, newestWith, show, useRecords } from "./records.svelte.js";
+import {
+	CAP,
+	formatAt,
+	newestWith,
+	show,
+	shownNote,
+	useRecords,
+} from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -58,7 +65,7 @@ const FIGURES = [
 ];
 
 const metrics = useRecords(() =>
-	getMetrics("summarization", windowSeconds, 500),
+	getMetrics("summarization", windowSeconds, CAP),
 );
 const figures = $derived(
 	FIGURES.map((figure) => {
@@ -108,6 +115,6 @@ const summary = $derived.by(() => {
 		</tbody>
 	</table>
 	{#if metrics.rows.length > 50}
-		<p class="note t-meta slate">Showing the newest 50 of {metrics.rows.length} records.</p>
+		<p class="note t-meta slate">{shownNote(50, metrics.rows.length)}</p>
 	{/if}
 </RecordsPanel>

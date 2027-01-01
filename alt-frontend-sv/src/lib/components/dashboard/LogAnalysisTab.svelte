@@ -3,7 +3,13 @@ import { getLogs } from "#lib/api/client/dashboard.js";
 import Figure from "#lib/ui/Figure.svelte";
 import { formatCount, pluralize } from "#lib/ui/format.js";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
+import {
+	CAP,
+	formatAt,
+	RANGE_WORDS,
+	shownNote,
+	useRecords,
+} from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -11,11 +17,9 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-// The server answers with 200 records at most, whatever is asked for.
-const CAP = 200;
 const SOURCE = "Only recap-subworker writes to this error log.";
 
-const logs = useRecords(() => getLogs(windowSeconds, 2000));
+const logs = useRecords(() => getLogs(windowSeconds, CAP));
 
 let chosen = $state("All");
 const types = $derived([...new Set(logs.rows.map((log) => log.error_type))]);
@@ -36,7 +40,7 @@ const summary = $derived(
 	<p class="note t-meta slate">{SOURCE}</p>
 	<div class="a-figs">
 		<Figure label="Errors recorded" value={capped ? `${CAP} or more` : formatCount(logs.rows.length)} />
-		<Figure label="Unique error types" value={formatCount(types.length)} />
+		<Figure label="Unique error types" value={formatCount(types.length)} compare={capped ? `Among the newest ${CAP} errors` : undefined} />
 	</div>
 
 	<div class="a-field filter">
@@ -69,7 +73,7 @@ const summary = $derived(
 		</tbody>
 	</table>
 	{#if filtered.length > 100}
-		<p class="note t-meta slate">Showing the newest 100 of {filtered.length} records.</p>
+		<p class="note t-meta slate">{filtered.length < CAP ? shownNote(100, filtered.length) : `Showing 100 of the newest ${CAP} errors.`}</p>
 	{/if}
 </RecordsPanel>
 

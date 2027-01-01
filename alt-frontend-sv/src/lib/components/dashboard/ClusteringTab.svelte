@@ -2,7 +2,14 @@
 import { getMetrics } from "#lib/api/client/dashboard.js";
 import Figure from "#lib/ui/Figure.svelte";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, newestWith, show, useRecords } from "./records.svelte.js";
+import {
+	CAP,
+	formatAt,
+	newestWith,
+	show,
+	shownNote,
+	useRecords,
+} from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -26,24 +33,30 @@ const FIGURES = [
 	{ key: "noise_ratio", label: "Noise ratio", short: "noise", form: percent },
 ];
 
-const metrics = useRecords(() => getMetrics("clustering", windowSeconds, 500));
+const metrics = useRecords(() => getMetrics("clustering", windowSeconds, CAP));
+const latest = $derived(metrics.rows[0]);
+// The scores are the latest run's; only the cluster count, absent there, may be older.
 const figures = $derived(
 	FIGURES.map((figure) => {
-		const record = newestWith(metrics.rows, figure.key);
+		const record = figure.short ? latest : newestWith(metrics.rows, figure.key);
+		const value = show(record, figure.key, figure.form);
 		return {
 			...figure,
-			value: show(record, figure.key, figure.form),
-			at: record ? formatAt(record.timestamp) : "Not recorded",
+			value,
+			at: value === "—" ? "Not measured" : formatAt(record?.timestamp),
 		};
 	}),
 );
 const summary = $derived.by(() => {
-	const known = figures
-		.filter((figure) => figure.short && figure.value !== "—")
-		.map((figure) => `${figure.short} ${figure.value}`);
-	return known.length
-		? `Latest ${known.join(", ")}.`
-		: "No clustering score was recorded.";
+	const scores = figures.filter((figure) => figure.short);
+	if (scores.every((figure) => figure.value === "—")) {
+		return "The latest run measured no clustering score.";
+	}
+	const words = scores.map(
+		(figure) =>
+			`${figure.short} ${figure.value === "—" ? "not measured" : figure.value}`,
+	);
+	return `Latest run: ${words.join(", ")}.`;
 });
 </script>
 
@@ -77,6 +90,6 @@ const summary = $derived.by(() => {
 		</tbody>
 	</table>
 	{#if metrics.rows.length > 50}
-		<p class="note t-meta slate">Showing the newest 50 of {metrics.rows.length} records.</p>
+		<p class="note t-meta slate">{shownNote(50, metrics.rows.length)}</p>
 	{/if}
 </RecordsPanel>

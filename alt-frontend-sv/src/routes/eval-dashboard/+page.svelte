@@ -19,7 +19,7 @@ const windowSeconds = $derived(TIME_WINDOWS[timeWindow]);
 
 const timeWindowOptions = (["4h", "24h", "3d", "7d"] as const).map((value) => ({
 	value,
-	label: value,
+	label: `${value.slice(0, -1)} ${value.slice(-1)}`,
 }));
 
 // Overview, the three processing stages, monitoring, then jobs.
@@ -55,10 +55,10 @@ const tabs = [
 				<option value={index}>{tab}, {index + 1} of {tabs.length}</option>
 			{/each}
 		</select>
-		<!-- The system monitor is live: a range changes nothing there. -->
+		<!-- The system monitor is live: a window changes nothing there. -->
 		{#if selectedTab !== 4}
 			<Segmented
-				label="Time range"
+				label="Time window"
 				options={timeWindowOptions}
 				value={timeWindow}
 				onchange={(value) => {

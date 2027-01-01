@@ -2,7 +2,7 @@
 import { getOverview } from "#lib/api/client/dashboard.js";
 import { pluralize } from "#lib/ui/format.js";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
+import { CAP, formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -10,16 +10,13 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-// The server answers with 200 records at most.
-const LIMIT = 200;
-
-const activities = useRecords(() => getOverview(windowSeconds, LIMIT));
+const activities = useRecords(() => getOverview(windowSeconds, CAP));
 
 const summary = $derived(
 	`${
-		activities.rows.length < LIMIT
+		activities.rows.length < CAP
 			? `${pluralize(activities.rows.length, "metric record")} in the last ${RANGE_WORDS[windowSeconds]}`
-			: `The newest ${LIMIT} metric records of the last ${RANGE_WORDS[windowSeconds]}`
+			: `The newest ${CAP} metric records of the last ${RANGE_WORDS[windowSeconds]}`
 	}, the latest at ${formatAt(activities.rows[0]?.timestamp)}.`,
 );
 </script>

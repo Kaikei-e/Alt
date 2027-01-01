@@ -2,7 +2,14 @@
 import { getMetrics } from "#lib/api/client/dashboard.js";
 import Figure from "#lib/ui/Figure.svelte";
 import RecordsPanel from "./RecordsPanel.svelte";
-import { formatAt, metricValue, show, useRecords } from "./records.svelte.js";
+import {
+	CAP,
+	formatAt,
+	metricValue,
+	show,
+	shownNote,
+	useRecords,
+} from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -15,7 +22,7 @@ const two = (value: number) => value.toFixed(2);
 const four = (value: number) => value.toFixed(4);
 
 const metrics = useRecords(() =>
-	getMetrics("classification", windowSeconds, 500),
+	getMetrics("classification", windowSeconds, CAP),
 );
 const latest = $derived(metrics.rows[0]);
 const summary = $derived(
@@ -57,6 +64,6 @@ const summary = $derived(
 		</tbody>
 	</table>
 	{#if metrics.rows.length > 50}
-		<p class="note t-meta slate">Showing the newest 50 of {metrics.rows.length} records.</p>
+		<p class="note t-meta slate">{shownNote(50, metrics.rows.length)}</p>
 	{/if}
 </RecordsPanel>

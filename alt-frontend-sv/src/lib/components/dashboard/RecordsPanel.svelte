@@ -68,7 +68,7 @@ async function retry() {
 		<StateBlock
 			state="empty"
 			title="No {what} found."
-			text="Nothing was recorded in the last {RANGE_WORDS[windowSeconds]}. Try a longer time range. {source}"
+			text="Nothing was recorded in the last {RANGE_WORDS[windowSeconds]}.{windowSeconds < 604800 ? ' Try a longer time window.' : ''} {source}"
 		/>
 	{:else}
 		<div class="body">
@@ -92,6 +92,9 @@ async function retry() {
 		margin-top: var(--space-3);
 		font-family: var(--font-body);
 	}
+	.body :global(.a-notice) {
+		margin-block: var(--space-3);
+	}
 	.body :global(.a-figs) {
 		margin-top: var(--space-5);
 	}
@@ -104,6 +107,7 @@ async function retry() {
 		padding-right: var(--space-2);
 	}
 	.body :global(.a-table td) {
+		vertical-align: top;
 		padding-right: var(--space-2);
 	}
 	/* A number broken over two lines reads as two numbers; only ids may break. */
