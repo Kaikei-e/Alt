@@ -57,6 +57,8 @@ type Message = {
 	message: string;
 	role: "user" | "assistant";
 	timestamp?: string;
+	/** Only stored messages have it. */
+	createdAt?: Date | null;
 	citations?: Citation[];
 	relatedCitations?: Citation[];
 	// failed marks a bubble whose text we wrote ourselves (a fallback notice or
@@ -125,12 +127,20 @@ let takeawaysFailed = $state(false);
 let olderTakeaways = $state(false);
 let resolved = $state(false);
 // A stopped answer is saved when the server finishes it, which would file it under whatever was asked next.
-let stopped = false;
+let stopped = $state(false);
 const settled = createPressHold();
-// A loaded thread that ends on a question is one the server has not finished answering.
-const unanswered = untrack(() =>
-	initialMessages.at(-1)?.role === "user" ? initialMessages.length : 0,
-);
+// A loaded thread that ends on a question is still being answered for as long as the server gives an answer.
+const ANSWER_DEADLINE_MS = 10 * 60_000;
+const lastStored = untrack(() => initialMessages.at(-1));
+const unanswered =
+	lastStored?.role !== "user"
+		? null
+		: Date.now() - (lastStored.createdAt?.getTime() ?? 0) <= ANSWER_DEADLINE_MS
+			? "writing"
+			: "lost";
+const storedCount = untrack(() => initialMessages.length);
+// Its answer would be filed after anything asked now.
+if (unanswered === "writing") stopped = true;
 let afresh = $state(false);
 let stopTurn: (() => void) | null = null;
 let inputEl = $state<HTMLTextAreaElement | null>(null);
@@ -189,6 +199,14 @@ function leave(event?: MouseEvent) {
 	onNew();
 }
 
+const fieldName = $derived(
+	!hasMessages
+		? "Your question"
+		: stopped
+			? "Ask a new question"
+			: "Ask a follow-up",
+);
+
 async function retry() {
 	const failed = messages.at(-1);
 	const question = messages.at(-2);
@@ -199,7 +217,7 @@ async function retry() {
 		messages = messages.slice(0, -2);
 		if (inputValue === question.message) inputValue = "";
 	}
-	await handleSend(question.message);
+	await handleSend(question.message, true);
 	await tick();
 	stopEl?.focus();
 }
@@ -354,13 +372,14 @@ async function showAnswerEnd(takeFocus: boolean) {
 	answer.focus({ preventScroll: true });
 }
 
-async function handleSend(messageText: string) {
+async function handleSend(messageText: string, again = false) {
 	const text = messageText.trim();
 	if (!text || isLoading) return;
 
 	if (stopped) {
 		stopped = false;
-		afresh = true;
+		// The same question asked again is still the one the address names.
+		afresh = !again;
 		messages = [];
 		conversationId = "";
 		resolved = false;
@@ -566,7 +585,8 @@ async function handleSend(messageText: string) {
 
 onMount(() => {
 	void loadQuestions();
-	void scrollToBottom().catch((err) => console.error("Scroll error:", err));
+	// A stored thread opens on its last answer, not on the sources under it.
+	void showAnswerEnd(false);
 });
 
 // The stream is billed for as long as it runs, so it does not outlive the
@@ -727,11 +747,16 @@ $effect(() => {
 					{/if}
 				{/each}
 
-				{#if unanswered && messages.length === unanswered && !isLoading}
+				{#if unanswered && messages.length === storedCount && !isLoading}
 					<div class="turn-note">
 						<Notice tone="warn">
-							The answer is still being written. Open this conversation again from
-							<a href="/augur/history">History</a> in a moment.
+							{#if unanswered === "writing"}
+								The answer is still being written. Open this conversation again from
+								<a href="/augur/history">History</a> in a moment. Your next question starts a
+								new conversation.
+							{:else}
+								No answer was saved for this question. You can ask it again here.
+							{/if}
 						</Notice>
 					</div>
 				{/if}
@@ -763,7 +788,7 @@ $effect(() => {
 					}}
 				>
 					<label for="augur-input" class={hasMessages ? "sr-only" : "t-section"}>
-						{hasMessages ? "Ask a follow-up" : "Your question"}
+						{fieldName}
 					</label>
 					<textarea
 						bind:this={inputEl}
@@ -771,7 +796,7 @@ $effect(() => {
 						class="a-input"
 						bind:value={inputValue}
 						onkeydown={handleKeydown}
-						placeholder={hasMessages ? "Ask a follow-up" : "What would you like to know?"}
+						placeholder={hasMessages ? fieldName : "What would you like to know?"}
 						disabled={isLoading}
 						rows={hasMessages ? 1 : 3}
 					></textarea>
@@ -874,6 +899,11 @@ $effect(() => {
 	}
 	.turn-note {
 		margin-top: var(--space-3);
+	}
+	.turn-note a {
+		color: var(--alt-primary);
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
 	details > p {
 		overflow-wrap: anywhere;

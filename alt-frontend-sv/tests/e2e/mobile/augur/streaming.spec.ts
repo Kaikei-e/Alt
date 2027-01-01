@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../../fixtures/pomFixtures";
 import { holdAugurStream } from "../../utils/augurStream";
+import { fulfillJson } from "../../utils/mockHelpers";
 
 // Ten passages of eight articles, as retrieval hands them over before anything is cited.
 const META = [1, 2, 1, 3, 4, 5, 5, 6, 7, 8].map((n) => ({
@@ -50,6 +51,30 @@ for (const viewport of [
 		});
 
 		await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+		await expect(page.getByRole("heading", { name: "Sources" })).toBeAttached();
+		await expect(page.getByText(/^Paragraph 12/)).toBeInViewport();
+		await expect.poll(() => shown(page)).toBeGreaterThan(100);
+	});
+
+	test(`a stored answer opens on the answer, not its sources, at ${viewport.width}px`, async ({
+		page,
+	}) => {
+		await page.setViewportSize(viewport);
+		await page.route(
+			"**/api/v2/alt.augur.v2.AugurService/GetConversation",
+			(route) =>
+				fulfillJson(route, {
+					id: "conv-1",
+					title: "Why",
+					messages: [
+						{ role: "user", content: "Why" },
+						{ role: "assistant", content: ANSWER, citations: META },
+					],
+				}),
+		);
+
+		await page.goto("./augur/conv-1");
+
 		await expect(page.getByRole("heading", { name: "Sources" })).toBeAttached();
 		await expect(page.getByText(/^Paragraph 12/)).toBeInViewport();
 		await expect.poll(() => shown(page)).toBeGreaterThan(100);

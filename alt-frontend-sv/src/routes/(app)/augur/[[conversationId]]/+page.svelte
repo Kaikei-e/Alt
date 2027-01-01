@@ -60,6 +60,7 @@ function toMessages(conv: AugurStoredConversation) {
 		id: `${m.role}-${conv.id}-${index}`,
 		message: m.content,
 		role: m.role,
+		createdAt: m.createdAt,
 		citations: m.citations.map(toCitation),
 		relatedCitations: m.relatedCitations.map(toCitation),
 	}));
@@ -107,6 +108,8 @@ function dropQuestion() {
 
 function showInUrl(id: string, afresh = false) {
 	shownId = id;
+	// The title was that of the conversation left behind.
+	if (conversation?.id !== id) conversation = null;
 	const params = new URLSearchParams();
 	if (takeawayId && !afresh) params.set("takeaway", takeawayId);
 	if (themeLink.themeId) {
