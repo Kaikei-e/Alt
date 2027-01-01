@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import RenderFeedDetails from "#lib/components/mobile/RenderFeedDetails.svelte";
+import { isUuid } from "#lib/reading/reading-events.js";
 import Button from "#lib/ui/Button.svelte";
 import { formatDate, langOf } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
@@ -10,7 +11,9 @@ import ArticleCaptureBar from "./ArticleCaptureBar.svelte";
 import ArticleEditorialRail from "./ArticleEditorialRail.svelte";
 import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleSummaryBlock from "./ArticleSummaryBlock.svelte";
+import { takeawaysOf } from "./article-takeaways.svelte.js";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
+import { markExcerpts } from "./excerpt-highlight.js";
 import { takeHeadingFocus } from "./heading-focus.js";
 import type { NextArticle } from "./types.js";
 
@@ -48,6 +51,17 @@ $effect(() => {
 	if (headingEl && takeHeadingFocus()) {
 		headingEl.focus({ preventScroll: true });
 	}
+});
+
+$effect(() => {
+	const body = reader.articleBodyEl;
+	const articleId = reader.effectiveArticleId;
+	void reader.articleContent;
+	// A translation is not the text the passage was taken from.
+	if (!body || !isUuid(articleId) || reader.translator.showTranslation) return;
+	const excerpts = takeawaysOf(articleId).items.map((item) => item.excerpt);
+	const content = body.querySelector(".article-content");
+	return content ? markExcerpts(content, excerpts) : undefined;
 });
 
 const meta = $derived(
@@ -331,6 +345,12 @@ const translationStatus = $derived.by(() => {
 
 	.article-surface {
 		min-width: 0;
+	}
+
+	.article-surface :global(::highlight(yours)) {
+		text-decoration: underline;
+		text-decoration-color: var(--alt-pencil);
+		text-decoration-thickness: var(--rule-pencil);
 	}
 
 	.translation-head {

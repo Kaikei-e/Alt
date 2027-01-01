@@ -1,8 +1,5 @@
 <script lang="ts">
-import {
-	type AnnotationStance,
-	type ArticleAnnotationItem,
-} from "#lib/connect/reading.js";
+import { type AnnotationStance } from "#lib/connect/reading.js";
 import {
 	ANNOTATION_STANCE_OPTIONS,
 	buildArticleAugurHref,
@@ -10,13 +7,13 @@ import {
 	MAX_CURATION_TEXT_LENGTH,
 } from "#lib/reading/curation-helpers.js";
 import { isUuid } from "#lib/reading/reading-events.js";
-import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import Button from "#lib/ui/Button.svelte";
 import { langOf } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import Segmented from "#lib/ui/Segmented.svelte";
 import TextField from "#lib/ui/TextField.svelte";
+import ArticleTakeawayList from "./ArticleTakeawayList.svelte";
 import { takeawaysOf } from "./article-takeaways.svelte.js";
 
 interface Props {
@@ -143,15 +140,6 @@ async function handleSave() {
 	});
 	if (isSaved) forgetTakeaway(target.articleId);
 }
-
-function augurHrefFor(ann: ArticleAnnotationItem): string {
-	const question = ann.note.trim() || ann.excerpt.trim();
-	return buildArticleAugurHref({
-		question,
-		articleTitle,
-		articleId: ann.articleId,
-	});
-}
 </script>
 
 {#if takeaways}
@@ -160,6 +148,9 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 		aria-label="Article takeaways"
 		data-testid="article-capture-bar"
 	>
+		{#key takeaways}
+			<ArticleTakeawayList {takeaways} {articleTitle} />
+		{/key}
 		<h2 class="t-section">Add a takeaway</h2>
 		<div class="stances">
 			<Segmented
@@ -234,32 +225,6 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 					</Button>
 				{/snippet}
 			</Notice>
-		{/if}
-
-		{#if takeaways.items.length > 0}
-			<ul data-testid="article-takeaway-list">
-				{#each takeaways.items as ann (ann.annotationId)}
-					<li>
-						<TakeawayEntry
-							stance={ann.stance}
-							note={ann.note}
-							excerpt={ann.excerpt}
-						>
-							{#snippet actions()}
-								<a href={augurHrefFor(ann)}>Ask Augur</a>
-								<button
-									type="button"
-									aria-label="Remove takeaway"
-									aria-disabled={takeaways.removingId === ann.annotationId}
-									onclick={() => void takeaways.remove(ann.annotationId)}
-								>
-									Remove
-								</button>
-							{/snippet}
-						</TakeawayEntry>
-					</li>
-				{/each}
-			</ul>
 		{/if}
 	</section>
 {/if}

@@ -561,7 +561,7 @@ describe("ArticleCaptureBar", () => {
 					stance: AnnotationStance.QUESTION,
 					excerpt: "",
 					note: "Why both limits?",
-					createdAt: new Date(2026, 11, 20, 12),
+					createdAt: new Date(new Date().getFullYear(), 0, 1, 12),
 				},
 			]);
 			vi.mocked(listRevisitTakeaways).mockResolvedValue(
@@ -570,7 +570,7 @@ describe("ArticleCaptureBar", () => {
 			await render(ArticleCaptureBar, { props: { articleId } });
 			await expect
 				.element(page.getByTestId("takeaway-stance"))
-				.toHaveTextContent("Your question, Dec 20");
+				.toHaveTextContent("Your question, Jan 1");
 			return annotationId;
 		};
 		const resolve = page.getByRole("button", { name: "Resolve", exact: true });

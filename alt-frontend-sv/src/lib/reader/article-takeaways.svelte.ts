@@ -1,8 +1,10 @@
 import {
-	type AnnotationStance,
+	AnnotationStance,
 	type ArticleAnnotationItem,
 	deleteArticleAnnotation,
 	listArticleAnnotations,
+	listRevisitTakeaways,
+	resolveTakeawayQuestion,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
@@ -27,6 +29,8 @@ export class ArticleTakeaways {
 	isSaving = $state(false);
 	removingId = $state<string | null>(null);
 	errorMessage = $state<string | null>(null);
+	/** Questions the server still lists as unanswered; empty when that is not known. */
+	openQuestions = $state<string[]>([]);
 
 	#loadSeq = 0;
 	#removedAt = -Infinity;
@@ -47,9 +51,33 @@ export class ArticleTakeaways {
 			if (seq !== this.#loadSeq) return;
 			this.items = this.#withLocalChanges(listed);
 			this.hasLoadFailed = false;
+			if (
+				this.items.some((item) => item.stance === AnnotationStance.QUESTION)
+			) {
+				void this.#loadOpenQuestions();
+			}
 		} catch {
 			if (seq === this.#loadSeq) this.hasLoadFailed = true;
 		}
+	}
+
+	async #loadOpenQuestions(): Promise<void> {
+		try {
+			const { items } = await listRevisitTakeaways(getReadingTransport());
+			this.openQuestions = items.map((item) => item.annotationId);
+		} catch {
+			this.openQuestions = [];
+		}
+	}
+
+	async resolve(annotationId: string, note: string): Promise<boolean> {
+		try {
+			await resolveTakeawayQuestion(getReadingTransport(), annotationId, note);
+		} catch {
+			return false;
+		}
+		this.openQuestions = this.openQuestions.filter((id) => id !== annotationId);
+		return true;
 	}
 
 	async save(input: TakeawayInput): Promise<boolean> {

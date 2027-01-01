@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+	AnnotationStance,
 	type ArticleConnectionItem,
 	ConnectionJudgment,
 	judgeArticleConnection,
@@ -113,7 +114,7 @@ async function judge(
 					{/if}
 					{#if note}
 						<div class="past" data-testid="article-connection-note">
-							<p class="t-meta yours">Your note</p>
+							<p class="t-meta yours">{takeaway?.stance === AnnotationStance.QUESTION ? "Your question" : "Your note"}</p>
 							<p class="t-note" lang={langOf(note)}>{note}</p>
 						</div>
 					{:else if quote}
