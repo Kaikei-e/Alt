@@ -1,10 +1,5 @@
 lib/components/desktop/feeds/FeedFilters.svelte
 lib/components/desktop/feeds/VisualFeedCard.svelte
 lib/components/desktop/layout/PageHeader.svelte
-lib/components/mobile/ClippingsEntry.svelte
-lib/components/mobile/EmptyViewedFeedsState.svelte
-lib/components/mobile/MorgueClipping.svelte
 lib/components/mobile/feeds/gallery/MobileGalleryTile.svelte
-routes/(app)/feeds/favorites/+page.svelte
-routes/(app)/feeds/viewed/+page.svelte
 routes/(app)/feeds/visual-preview/+page.svelte

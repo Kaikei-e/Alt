@@ -19,6 +19,7 @@ import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { assertDefined } from "#lib/test-utils/assert.js";
+import { formatDate } from "#lib/ui/format.js";
 import { createRenderFeed } from "../../../../../tests/fixtures/feeds";
 
 vi.mock("#lib/api/client/feeds.js", { spy: true });
@@ -34,6 +35,7 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 }));
 
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -52,7 +54,8 @@ function gridRoot(): HTMLElement | null {
 
 function cardCount(): number {
 	return (
-		gridRoot()?.querySelector('[class*="grid-cols"]')?.children.length ?? 0
+		gridRoot()?.querySelector('[data-testid="viewed-list"]')?.children.length ??
+		0
 	);
 }
 
@@ -124,15 +127,44 @@ describe("Morgue Desk page continuity across a rotation", () => {
 		// Folding the two lists together must keep the better of the two, not
 		// whichever one the desktop happened to have.
 		await expect
-			.element(page.getByRole("region", { name: /empty morgue state/i }))
+			.element(page.getByRole("region", { name: /empty viewed state/i }))
 			.toBeInTheDocument();
 
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await settle(400);
 
 		await expect
-			.element(page.getByRole("region", { name: /empty morgue state/i }))
+			.element(page.getByRole("region", { name: /empty viewed state/i }))
 			.toBeInTheDocument();
+	});
+
+	it("is called Viewed and dates each row", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Viewed" }))
+			.toBeInTheDocument();
+		expect(document.title).toBe("Viewed - Alt");
+		const filed = assertDefined(FILED[0]);
+		expect(
+			page.getByRole("button", { name: `Open ${filed.title}` }).element()
+				.textContent,
+		).toContain(formatDate(filed.created_at || filed.published));
+	});
+
+	it("rules one row off from the next", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		const [first] = [...document.querySelectorAll(".a-row")];
+		expect(
+			Number.parseFloat(
+				getComputedStyle(assertDefined(first)).borderBottomWidth,
+			),
+		).toBeGreaterThan(0);
 	});
 
 	it("opens the unified reader overlay on mobile Details and desktop card click", async () => {
@@ -144,7 +176,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 		const secondFiled = assertDefined(FILED[1]);
 
 		await page
-			.getByRole("button", { name: `Show details for ${firstFiled.title}` })
+			.getByRole("button", { name: `Open ${firstFiled.title}` })
 			.click();
 
 		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
