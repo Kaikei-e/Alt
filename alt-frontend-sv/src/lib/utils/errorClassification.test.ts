@@ -336,6 +336,6 @@ describe("summaryErrorMessage", () => {
 		).toBe("This article has no text to summarize.");
 		expect(
 			summaryErrorMessage(new ConnectError("down", Code.Unavailable)),
-		).toBe("The summary is temporarily unavailable. Please try again shortly.");
+		).toBe("Could not summarize this article. Retry in a moment.");
 	});
 });

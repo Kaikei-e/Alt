@@ -190,6 +190,9 @@ describe("ArticleConnections", () => {
 		expect(
 			container.querySelector('[data-testid="takeaway-entry"]'),
 		).toBeNull();
+		await expect
+			.element(page.getByTestId("article-connection-row").first())
+			.toMatchTextContent(/example\.com · read /);
 	});
 
 	it("uses a generated heading id so two instances never collide", async () => {

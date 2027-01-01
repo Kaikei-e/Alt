@@ -522,4 +522,16 @@ describe("ArticleCaptureBar", () => {
 			await expect.element(failure).not.toBeInTheDocument();
 		});
 	});
+
+	it("saves with a quiet button beside the article and a secondary one after it", async () => {
+		const view = await render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID },
+		});
+		await page.getByRole("button", { name: "Question" }).click();
+		const save = page.getByRole("button", { name: "Save takeaway" });
+		await expect.element(save).toHaveClass("a-btn--secondary");
+
+		await view.rerender({ articleId: ARTICLE_ID, quiet: true });
+		await expect.element(save).toHaveClass("a-btn--quiet");
+	});
 });

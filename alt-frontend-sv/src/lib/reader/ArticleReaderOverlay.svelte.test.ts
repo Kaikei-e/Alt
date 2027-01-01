@@ -1377,6 +1377,31 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		});
 	});
 
+	it("offers Summarize again for a summary whose article body did not load", async () => {
+		mockGetFeedContent.mockRejectedValue(new Error("down"));
+		await render(ArticleReaderOverlay);
+
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [
+				{
+					articleId: "art-kept",
+					url: "https://example.com/kept",
+					title: "Kept",
+					initialSummary: "A summary made earlier.",
+				},
+			],
+			currentIndex: 0,
+		});
+
+		await expect
+			.element(testPage.getByTestId("article-content-failed"))
+			.toBeInTheDocument();
+		await expect
+			.element(testPage.getByRole("button", { name: "Summarize again" }))
+			.toBeEnabled();
+	});
+
 	describe("reading-only summary restriction", () => {
 		it("disables Summarize with an accessible note and keeps other actions usable when summary_unavailable is true", async () => {
 			await testPage.viewport(390, 844);

@@ -969,3 +969,30 @@ describe("Article page next article", () => {
 		await expect.element(title).toHaveClass("t-title");
 	});
 });
+
+describe("Article page once it has been read to the end", () => {
+	it("says Finished in the back row", async () => {
+		vi.clearAllMocks();
+		currentArticleId = "01938e82-7c00-7a7b-9b10-00000000000d";
+		currentPageURL = new URL(
+			`http://localhost/articles/${currentArticleId}?url=https%3A%2F%2Fexample.com%2Flong&title=Long`,
+		);
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>A paragraph.</p>".repeat(100),
+			article_id: currentArticleId,
+		});
+		await testPage.viewport(390, 700);
+		await renderPage();
+		const banner = testPage.getByRole("banner");
+		await expect.element(banner).toMatchTextContent("min");
+		expect(banner.element().textContent).not.toContain("Finished");
+
+		testPage
+			.getByTestId("article-content-surface")
+			.element()
+			.querySelector(".reading-end-sentinel")
+			?.scrollIntoView({ block: "center" });
+
+		await expect.element(banner).toMatchTextContent(/Finished · \d+ min/);
+	});
+});
