@@ -1,5 +1,6 @@
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
+import { THEME_UNOPENED_ID } from "../infra/data/themes";
 
 const SIZES = [
 	{ width: 820, height: 1180 },
@@ -22,6 +23,7 @@ const PATHS = [
 	"augur/history",
 	"acolyte",
 	"dashboard",
+	`knowledge/themes/${THEME_UNOPENED_ID}`,
 	"articles/01938e82-7c00-7a7b-9b10-000000000001?url=https%3A%2F%2Fexample.com%2Fa&title=A",
 ];
 

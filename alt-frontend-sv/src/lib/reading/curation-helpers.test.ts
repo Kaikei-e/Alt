@@ -153,11 +153,12 @@ describe("curation-helpers", () => {
 			);
 
 			expect(view.openQuestionRows).toHaveLength(2);
-			expect(view.openQuestionRows[0]?.resolvedCuration?.userNote).toBe(
+			// The reader's own questions come before the generated ones.
+			expect(view.openQuestionRows[0]?.isUserAdded).toBe(true);
+			expect(view.openQuestionRows[0]?.userCurationId).toBe("c-add-q");
+			expect(view.openQuestionRows[1]?.resolvedCuration?.userNote).toBe(
 				"Content-addressed digests prevent staleness.",
 			);
-			expect(view.openQuestionRows[1]?.isUserAdded).toBe(true);
-			expect(view.openQuestionRows[1]?.userCurationId).toBe("c-add-q");
 
 			expect(view.seedNotes).toHaveLength(1);
 			expect(view.seedNotes[0]?.targetText).toBe(
