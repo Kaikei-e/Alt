@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { TagCloudData } from "#lib/connect/articles.js";
+import "../../../../routes/layout.css";
 
 const { mockFetchTagCloud, mockIsWebGL2Available } = vi.hoisted(() => ({
 	mockFetchTagCloud: vi.fn(),
@@ -30,7 +31,8 @@ vi.mock("./TagVerseScene.svelte", () => ({
 import TagVerseScreen from "./TagVerseScreen.svelte";
 
 describe("TagVerseScreen", () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
 		vi.clearAllMocks();
 		mockIsWebGL2Available.mockReturnValue(true);
 	});

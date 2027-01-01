@@ -33,13 +33,15 @@ let {
 const { invalidate } = useThrelte();
 
 const geometry = new THREE.SphereGeometry(1, 24, 16);
-const material = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+const material = new THREE.MeshLambertMaterial({
+	color: new THREE.Color(1, 1, 1),
+});
 
 function createInstancedMesh(count: number): THREE.InstancedMesh {
 	const capacity = Math.max(1, count);
 	const instanced = new THREE.InstancedMesh(geometry, material, capacity);
 	instanced.count = count;
-	instanced.setColorAt(0, new THREE.Color("#ffffff"));
+	instanced.setColorAt(0, new THREE.Color(1, 1, 1));
 	return instanced;
 }
 

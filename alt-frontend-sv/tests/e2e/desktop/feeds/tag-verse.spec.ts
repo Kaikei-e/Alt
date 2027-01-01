@@ -16,6 +16,7 @@ test.describe("Desktop Tag Verse", () => {
 		// Desktop viewport should show the TagVerseScreen component
 		// Not redirected to /home
 		expect(page.url()).toContain("tag-verse");
+		await page.getByRole("button", { name: "Show as a list" }).click();
 		await expect(page.getByLabel("Find a tag")).toBeVisible();
 	});
 });
