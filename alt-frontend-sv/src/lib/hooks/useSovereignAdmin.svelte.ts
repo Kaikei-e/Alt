@@ -7,6 +7,7 @@ import type {
 	SovereignAdminSnapshot,
 	TableStorageInfo,
 } from "#lib/types/sovereign-admin.js";
+import type { ActionFailure } from "./actionFailure.js";
 
 export type SovereignAdminActionRequest =
 	{ action: "create_snapshot" } | { action: "run_retention"; dry_run: boolean };
@@ -23,7 +24,8 @@ export function useSovereignAdmin(
 	let retentionResult = $state<RetentionRunResponse | null>(null);
 	let error = $state<Error | null>(null);
 	let refreshing = $state(false);
-	let acting = $state(false);
+	let running = $state<string | null>(null);
+	let actionError = $state<ActionFailure | null>(null);
 	// Empty lists mean "none" only once a snapshot has arrived.
 	let loaded = $state(false);
 
@@ -82,46 +84,55 @@ export function useSovereignAdmin(
 		error = seedError;
 	};
 
-	const createSnapshot = async () => {
+	const perform = async (
+		kind: string,
+		what: string,
+		work: () => Promise<void>,
+	) => {
 		if (!actionRunner) throw new Error("Actions unavailable.");
-		acting = true;
+		actionError = null;
+		running = kind;
 		try {
-			await actionRunner({ action: "create_snapshot" });
+			await work();
 			await fetchData();
 		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
+			const reason = err instanceof Error ? err.message : "Unknown error";
+			actionError = { kind, what, reason };
 		} finally {
-			acting = false;
+			running = null;
 		}
 	};
 
-	const runRetention = async (dryRun: boolean) => {
-		if (!actionRunner) throw new Error("Actions unavailable.");
-		acting = true;
-		try {
-			const csrfToken = await getClientCSRFToken();
-			const response = await fetch("/api/admin/knowledge-home/sovereign", {
-				method: "POST",
-				credentials: "include",
-				headers: {
-					"Content-Type": "application/json",
-					...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-				},
-				body: JSON.stringify({ action: "run_retention", dry_run: dryRun }),
-			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Could not run retention.");
-			}
-			const result = await response.json();
-			retentionResult = result.result ?? null;
-			await fetchData();
-		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
-		} finally {
-			acting = false;
-		}
-	};
+	const createSnapshot = async () =>
+		perform("snapshot", "create the snapshot", async () => {
+			await actionRunner?.({ action: "create_snapshot" });
+		});
+
+	const runRetention = async (dryRun: boolean) =>
+		perform(
+			dryRun ? "retention-dry" : "retention-live",
+			dryRun ? "run the retention dry run" : "run live retention",
+			async () => {
+				// The last run's answer must not stand beside this one's failure.
+				retentionResult = null;
+				const csrfToken = await getClientCSRFToken();
+				const response = await fetch("/api/admin/knowledge-home/sovereign", {
+					method: "POST",
+					credentials: "include",
+					headers: {
+						"Content-Type": "application/json",
+						...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+					},
+					body: JSON.stringify({ action: "run_retention", dry_run: dryRun }),
+				});
+				if (!response.ok) {
+					const body = await response.json().catch(() => null);
+					throw new Error(body?.error ?? "Could not run retention.");
+				}
+				const result = await response.json();
+				retentionResult = result.result ?? null;
+			},
+		);
 
 	return {
 		seed,
@@ -153,7 +164,16 @@ export function useSovereignAdmin(
 			return loaded;
 		},
 		get acting() {
-			return acting;
+			return running !== null;
+		},
+		get running() {
+			return running;
+		},
+		get actionError() {
+			return actionError;
+		},
+		dismissActionError: () => {
+			actionError = null;
 		},
 		createSnapshot,
 		runRetention,

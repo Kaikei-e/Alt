@@ -76,7 +76,7 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		this.urlBackfillResultSummary = page.getByTestId(
 			"url-backfill-result-summary",
 		);
-		this.errorBanner = page.locator('[data-role="error-banner"]');
+		this.errorBanner = page.locator('[data-role="action-error"]');
 	}
 
 	get url(): string {

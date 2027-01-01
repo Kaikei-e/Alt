@@ -1,6 +1,8 @@
 <script lang="ts">
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import Button from "#lib/ui/Button.svelte";
 import Section from "#lib/ui/Section.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 
 interface Props {
 	onRunAudit: (
@@ -9,9 +11,18 @@ interface Props {
 		sampleSize: number,
 	) => void;
 	inFlight?: boolean;
+	running?: boolean;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 }
 
-let { onRunAudit, inFlight = false }: Props = $props();
+let {
+	onRunAudit,
+	inFlight = false,
+	running = false,
+	failure = null,
+	ondismiss,
+}: Props = $props();
 
 let projectionName = $state("knowledge_home");
 let projectionVersion = $state("1");
@@ -25,6 +36,7 @@ const handleSubmit = () => {
 </script>
 
 <Section title="Projection audit" data-testid="audit-actions-panel" data-role="audit-actions">
+	<ActionFailure {failure} {ondismiss} />
 	<p class="t-body slate">
 		Samples items from the projection and checks them against the event log: item count, scores
 		and empty summaries.
@@ -43,7 +55,7 @@ const handleSubmit = () => {
 			<input id="audit-sample-size" class="a-input" type="number" min="1" max="1000" bind:value={sampleSize} />
 		</div>
 	</div>
-	<Button variant="secondary" busy={inFlight} busyLabel="Running…" onclick={handleSubmit}>
+	<Button variant="secondary" busy={running} busyLabel="Running…" aria-disabled={inFlight || undefined} onclick={handleSubmit}>
 		Run audit
 	</Button>
 </Section>

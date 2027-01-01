@@ -1,11 +1,13 @@
 <script lang="ts">
 import { tick } from "svelte";
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import type { SnapshotMetadata } from "#lib/types/sovereign-admin.js";
 import Button from "#lib/ui/Button.svelte";
 import Figure from "#lib/ui/Figure.svelte";
 import { formatCount, formatDate, formatTime } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 import ArmedConfirm from "./ArmedConfirm.svelte";
 import { runStatus } from "./storage.js";
 import "./rows.css";
@@ -14,6 +16,9 @@ interface Props {
 	snapshots: SnapshotMetadata[];
 	latestSnapshot: SnapshotMetadata | null;
 	disabled?: boolean;
+	running?: string | null;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 	onCreateSnapshot?: () => Promise<void> | void;
 }
 
@@ -21,21 +26,26 @@ let {
 	snapshots,
 	latestSnapshot,
 	disabled = false,
+	running = null,
+	failure = null,
+	ondismiss,
 	onCreateSnapshot,
 }: Props = $props();
 
 let asking = $state(false);
 let createButton = $state<HTMLElement | null>(null);
+let heading = $state<HTMLElement | null>(null);
 
 async function create() {
 	asking = false;
 	await tick();
-	createButton?.focus();
+	heading?.focus();
 	await onCreateSnapshot?.();
 }
 </script>
 
-<Section title="Projection snapshots" data-role="snapshot-list" data-testid="snapshot-list-panel">
+<Section title="Projection snapshots" data-role="snapshot-list" data-testid="snapshot-list-panel" bind:heading>
+	<ActionFailure {failure} {ondismiss} />
 	{#if latestSnapshot}
 		<div class="a-figs figs">
 			<Figure
@@ -79,6 +89,7 @@ async function create() {
 				text="It exports knowledge_home_items, today_digest_view and recall_candidate_view to compressed JSONL files. It only reads."
 				confirmLabel="Create the snapshot"
 				returnTo={() => createButton}
+				{disabled}
 				onconfirm={() => void create()}
 				oncancel={() => (asking = false)}
 			/>
@@ -86,6 +97,8 @@ async function create() {
 			<Button
 				variant="secondary"
 				bind:element={createButton}
+				busy={running === "snapshot"}
+				busyLabel="Creating…"
 				aria-disabled={disabled || undefined}
 				onclick={() => {
 					if (!disabled) asking = true;

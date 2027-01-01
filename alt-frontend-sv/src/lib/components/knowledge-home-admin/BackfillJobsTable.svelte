@@ -1,20 +1,26 @@
 <script lang="ts">
 import type { BackfillJobData } from "#lib/connect/knowledge_home_admin.js";
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import Button from "#lib/ui/Button.svelte";
 import { formatCount, formatDate, formatTime } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 
 let {
 	jobs,
 	disableActions = false,
 	activeJobId = null,
+	failure = null,
+	ondismiss,
 	onPause,
 	onResume,
 }: {
 	jobs: BackfillJobData[];
 	disableActions?: boolean;
 	activeJobId?: string | null;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 	onPause?: (job: BackfillJobData) => Promise<void> | void;
 	onResume?: (job: BackfillJobData) => Promise<void> | void;
 } = $props();
@@ -31,6 +37,7 @@ const press = $derived((job: BackfillJobData) => {
 </script>
 
 <Section title="Backfills" data-role="backfill-jobs">
+	<ActionFailure {failure} {ondismiss} />
 	{#if jobs.length === 0}
 		<p class="t-body slate">No backfill jobs.</p>
 	{:else}

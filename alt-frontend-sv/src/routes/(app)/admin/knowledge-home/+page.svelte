@@ -163,6 +163,17 @@ const sentence = $derived(
 		staleSince: admin.stale ? checkedAt : null,
 	}),
 );
+/** The failure that belongs beside these controls, if any. */
+const failureOf = (
+	source: typeof admin | typeof sovereign,
+	...kinds: string[]
+) =>
+	source.actionError && kinds.includes(source.actionError.kind)
+		? source.actionError
+		: null;
+const dismiss = () => admin.dismissActionError();
+const dismissStorage = () => sovereign.dismissActionError();
+
 const unread = $derived(
 	[
 		!admin.health && "the projection",
@@ -173,8 +184,8 @@ const unread = $derived(
 
 let headlineElement = $state<HTMLElement>();
 
-async function retry() {
-	await admin.fetchData();
+async function retry(source: { fetchData: () => Promise<void> } = admin) {
+	await source.fetchData();
 	await tick();
 	// The button goes with the failure; leave the focus somewhere.
 	if (document.activeElement === document.body) headlineElement?.focus();
@@ -221,27 +232,23 @@ async function retry() {
 		<StateBlock state="loading" label="Loading Knowledge Home" />
 	{/if}
 
-	{#if admin.error || admin.actionError}
+	{#if admin.error}
 		<Notice tone="bad" data-role="error-banner">
-			{admin.error ? "Could not load admin data." : `Could not ${admin.actionError?.what}.`}
-			{#if admin.error && checkedAt}Showing what was loaded at {checkedAt}.{/if}
+			Could not load admin data.
+			{#if checkedAt}Showing what was loaded at {checkedAt}.{/if}
 			<details class="details">
 				<summary>Details</summary>
-				{admin.error?.message ?? admin.actionError?.reason}
+				{admin.error.message}
 			</details>
 			{#snippet action()}
-				{#if admin.error}
-					<Button variant="quiet" onclick={retry}>Retry</Button>
-				{:else}
-					<Button variant="quiet" onclick={() => admin.dismissActionError()}>Dismiss</Button>
-				{/if}
+				<Button variant="quiet" onclick={() => retry()}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{:else if seeded && unread.length}
 		<Notice tone="warn" data-role="partial-data">
 			Could not read {unread.join(", ")}.
 			{#snippet action()}
-				<Button variant="quiet" onclick={retry}>Retry</Button>
+				<Button variant="quiet" onclick={() => retry()}>Retry</Button>
 			{/snippet}
 		</Notice>
 	{/if}
@@ -266,13 +273,17 @@ async function retry() {
 						jobs={admin.health?.backfillJobs ?? []}
 						disableActions={admin.acting}
 						activeJobId={admin.activeJobId}
+						failure={failureOf(admin, "pause", "resume")}
+						ondismiss={dismiss}
 						onPause={(job: BackfillJobData) => admin.pauseBackfill(job.jobId)}
 						onResume={(job: BackfillJobData) => admin.resumeBackfill(job.jobId)}
 					/>
 					<BackfillActions
 						version={admin.health?.activeVersion}
 						acting={admin.acting}
-						starting={admin.acting && admin.activeJobId === null}
+						running={admin.running}
+						failure={failureOf(admin, "backfill", "links")}
+						ondismiss={dismiss}
 						result={admin.urlBackfillResult}
 						onBackfill={(version) => void admin.triggerBackfill(version)}
 						onFixLinks={() => void admin.emitArticleUrlBackfill(0, false)}
@@ -334,12 +345,17 @@ async function retry() {
 					onStart={(mode: string, fromVersion: string, toVersion: string, rangeStart?: string, rangeEnd?: string) =>
 						void admin.startReproject(mode, fromVersion, toVersion, rangeStart, rangeEnd)}
 					inFlight={admin.acting}
+					starting={admin.running === "start"}
+					failure={failureOf(admin, "start")}
+					ondismiss={dismiss}
 				/>
 			</div>
 			<div class="ops-section">
 				<ReprojectRunsTable
 					runs={admin.reprojectRuns}
 					disableActions={admin.acting}
+					failure={failureOf(admin, "compare", "swap", "rollback")}
+					ondismiss={dismiss}
 					onCompare={(run: ReprojectRunData) => admin.compareReproject(run.reprojectRunId)}
 					onSwap={(run: ReprojectRunData) => admin.swapReproject(run.reprojectRunId)}
 					onRollback={(run: ReprojectRunData) => admin.rollbackReproject(run.reprojectRunId)}
@@ -352,14 +368,14 @@ async function retry() {
 			{#if sovereign.error}
 				<Notice tone="bad" data-role="storage-error">
 					{sovereign.loaded
-						? "Could not complete the last storage request. What is shown may be out of date."
+						? "Could not refresh storage data. What is shown may be out of date."
 						: "Could not load storage data."}
 					<details class="details">
 						<summary>Details</summary>
 						{sovereign.error.message}
 					</details>
 					{#snippet action()}
-						<Button variant="quiet" onclick={() => sovereign.fetchData()}>Retry</Button>
+						<Button variant="quiet" onclick={() => retry(sovereign)}>Retry</Button>
 					{/snippet}
 				</Notice>
 			{/if}
@@ -372,6 +388,9 @@ async function retry() {
 					snapshots={sovereign.snapshots}
 					latestSnapshot={sovereign.latestSnapshot}
 					disabled={sovereign.acting}
+					running={sovereign.running}
+					failure={failureOf(sovereign, "snapshot")}
+					ondismiss={dismissStorage}
 					onCreateSnapshot={() => sovereign.createSnapshot()}
 				/>
 			</div>
@@ -380,6 +399,9 @@ async function retry() {
 					retentionLogs={sovereign.retentionLogs}
 					eligiblePartitions={sovereign.eligiblePartitions}
 					disabled={sovereign.acting}
+					running={sovereign.running}
+					failure={failureOf(sovereign, "retention-dry", "retention-live")}
+					ondismiss={dismissStorage}
 					onRunRetention={(dryRun) => sovereign.runRetention(dryRun)}
 				/>
 			</div>
@@ -394,6 +416,9 @@ async function retry() {
 				<AuditActions
 					onRunAudit={(name, version, size) => void admin.runAudit(name, version, size)}
 					inFlight={admin.acting}
+					running={admin.running === "audit"}
+					failure={failureOf(admin, "audit")}
+					ondismiss={dismiss}
 				/>
 			</div>
 			<div class="ops-section">

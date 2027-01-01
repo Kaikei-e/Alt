@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import type {
 	EligiblePartitionsResult,
 	RetentionLogEntry,
@@ -7,6 +8,7 @@ import Button from "#lib/ui/Button.svelte";
 import { formatCount, formatDate, formatTime } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 import ArmedConfirm from "./ArmedConfirm.svelte";
 import { formatBytes, runStatus } from "./storage.js";
 import "./rows.css";
@@ -15,6 +17,9 @@ interface Props {
 	retentionLogs: RetentionLogEntry[];
 	eligiblePartitions: EligiblePartitionsResult[];
 	disabled?: boolean;
+	running?: string | null;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 	onRunRetention?: (dryRun: boolean) => Promise<void> | void;
 }
 
@@ -22,6 +27,9 @@ let {
 	retentionLogs,
 	eligiblePartitions,
 	disabled = false,
+	running = null,
+	failure = null,
+	ondismiss,
 	onRunRetention,
 }: Props = $props();
 
@@ -37,6 +45,7 @@ const eligible = $derived(
 </script>
 
 <Section title="Retention and archival" bind:heading data-role="retention-status" data-testid="retention-status-panel">
+	<ActionFailure {failure} {ondismiss} />
 	<div class="act">
 		{#if asking}
 			<ArmedConfirm
@@ -44,6 +53,7 @@ const eligible = $derived(
 				text="It exports eligible partitions to JSONL.gz archives. Make sure a valid snapshot exists first. This cannot be undone."
 				confirmLabel="Run live retention"
 				returnTo={() => liveButton}
+				{disabled}
 				onconfirm={() => {
 					asking = false;
 					heading?.focus();
@@ -52,10 +62,10 @@ const eligible = $derived(
 				oncancel={() => (asking = false)}
 			/>
 		{:else}
-			<Button variant="secondary" aria-disabled={disabled || undefined} onclick={() => { if (!disabled) void onRunRetention?.(true); }}>
+			<Button variant="secondary" busy={running === "retention-dry"} busyLabel="Running…" aria-disabled={disabled || undefined} onclick={() => { if (!disabled) void onRunRetention?.(true); }}>
 				Run retention (dry run)
 			</Button>
-			<Button variant="secondary" bind:element={liveButton} aria-disabled={disabled || undefined} onclick={() => { if (!disabled) asking = true; }}>
+			<Button variant="secondary" bind:element={liveButton} busy={running === "retention-live"} busyLabel="Running…" aria-disabled={disabled || undefined} onclick={() => { if (!disabled) asking = true; }}>
 				Run retention
 			</Button>
 		{/if}

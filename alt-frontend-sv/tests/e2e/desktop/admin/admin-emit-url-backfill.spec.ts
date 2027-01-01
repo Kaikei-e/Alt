@@ -153,7 +153,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await expect(adminPage.urlBackfillResultSummary).toContainText("3 scanned");
 	});
 
-	test("backend error surfaces on the error banner without losing projection health", async ({
+	test("backend error is told beside its button without losing projection health", async ({
 		page,
 	}) => {
 		await page.route(ADMIN_API, (route) => {

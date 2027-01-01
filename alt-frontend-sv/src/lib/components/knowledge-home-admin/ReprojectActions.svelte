@@ -1,6 +1,8 @@
 <script lang="ts">
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import Button from "#lib/ui/Button.svelte";
 import Section from "#lib/ui/Section.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 import ArmedConfirm from "./ArmedConfirm.svelte";
 
 type Args = [
@@ -14,9 +16,15 @@ type Args = [
 let {
 	onStart,
 	inFlight = false,
+	starting = false,
+	failure = null,
+	ondismiss,
 }: {
 	onStart: (...args: Args) => void;
 	inFlight?: boolean;
+	starting?: boolean;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 } = $props();
 
 let mode = $state("dry_run");
@@ -64,6 +72,7 @@ const handleSubmit = () => {
 </script>
 
 <Section title="Start a reprojection" bind:heading data-role="reproject-actions">
+	<ActionFailure {failure} {ondismiss} />
 	<div class="form">
 		<div class="a-field">
 			<label for="reproject-mode">Mode</label>
@@ -99,6 +108,7 @@ const handleSubmit = () => {
 				text={`${pending[1]} to ${pending[2]}. It writes the new version; the live one stays until you swap.`}
 				confirmLabel={`Start ${modeName} reprojection`}
 				returnTo={() => startButton}
+				disabled={inFlight}
 				onconfirm={() => {
 					if (!pending) return;
 					onStart(...pending);
@@ -108,7 +118,7 @@ const handleSubmit = () => {
 				oncancel={() => (pending = undefined)}
 			/>
 		{:else}
-			<Button variant="secondary" bind:element={startButton} busy={inFlight} busyLabel="Starting…" aria-disabled={!canSubmit || undefined} onclick={handleSubmit}>
+			<Button variant="secondary" bind:element={startButton} busy={starting} busyLabel="Starting…" aria-disabled={!canSubmit || undefined} onclick={handleSubmit}>
 				Start reprojection
 			</Button>
 		{/if}

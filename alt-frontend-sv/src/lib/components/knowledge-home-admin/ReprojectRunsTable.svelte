@@ -1,21 +1,29 @@
 <script lang="ts">
 import { tick } from "svelte";
 import type { ReprojectRunData } from "#lib/connect/knowledge_home_admin.js";
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import Button from "#lib/ui/Button.svelte";
 import { formatDate, formatTime } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
+import ActionFailure from "./ActionFailure.svelte";
 import ArmedConfirm from "./ArmedConfirm.svelte";
 
 let {
 	runs,
 	disableActions = false,
+	running = null,
+	failure = null,
+	ondismiss,
 	onCompare,
 	onSwap,
 	onRollback,
 }: {
 	runs: ReprojectRunData[];
 	disableActions?: boolean;
+	running?: string | null;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 	onCompare?: (run: ReprojectRunData) => Promise<void> | void;
 	onSwap?: (run: ReprojectRunData) => Promise<void> | void;
 	onRollback?: (run: ReprojectRunData) => Promise<void> | void;
@@ -60,6 +68,7 @@ async function answer(run: ReprojectRunData) {
 </script>
 
 <Section title="Reprojection runs" bind:heading data-role="reproject-runs">
+	<ActionFailure {failure} {ondismiss} />
 	{#if runs.length === 0}
 		<p class="t-body slate">No reprojection runs.</p>
 	{:else}
@@ -81,6 +90,7 @@ async function answer(run: ReprojectRunData) {
 									? `Swap the live version to ${run.toVersion}?`
 									: `Roll back to ${run.fromVersion}?`}
 								text={`Readers see ${asked.action === "swap" ? run.toVersion : run.fromVersion} as soon as it is done. Run created ${stamp(run.createdAt)}.`}
+								disabled={disableActions}
 								confirmLabel={asked.action === "swap" ? `Swap to ${run.toVersion}` : `Roll back to ${run.fromVersion}`}
 								returnTo={() => root?.querySelector<HTMLElement>(`[data-ask="${run.reprojectRunId}"]`)}
 								onconfirm={() => void answer(run)}

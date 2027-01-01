@@ -1,14 +1,18 @@
 <script lang="ts">
 import { tick } from "svelte";
 import type { ArticleUrlBackfillResultData } from "#lib/connect/knowledge_home_admin.js";
+import type { ActionFailure as Failure } from "#lib/hooks/actionFailure.js";
 import Button from "#lib/ui/Button.svelte";
 import { formatCount } from "#lib/ui/format.js";
+import ActionFailure from "./ActionFailure.svelte";
 import ArmedConfirm from "./ArmedConfirm.svelte";
 
 let {
 	version,
 	acting = false,
-	starting = false,
+	running = null,
+	failure = null,
+	ondismiss,
 	result = null,
 	onBackfill,
 	onFixLinks,
@@ -16,7 +20,9 @@ let {
 	/** The live projection version; without it there is nothing to backfill. */
 	version: number | undefined;
 	acting?: boolean;
-	starting?: boolean;
+	running?: string | null;
+	failure?: Failure | null;
+	ondismiss?: () => void;
 	result?: ArticleUrlBackfillResultData | null;
 	onBackfill: (version: number) => void;
 	onFixLinks: () => void;
@@ -37,8 +43,10 @@ async function answer() {
 }
 </script>
 
+<ActionFailure {failure} {ondismiss} />
 {#if asked}
 	<ArmedConfirm
+		disabled={acting}
 		title={asked === "links" ? "Fix empty links?" : `Start a backfill of version ${asked.version}?`}
 		text={asked === "links"
 			? "It adds a correcting event to each article that has no address. Events cannot be removed."
@@ -53,7 +61,7 @@ async function answer() {
 		<Button
 			variant="secondary"
 			bind:element={startButton}
-			busy={starting}
+			busy={running === "backfill"}
 			busyLabel="Starting…"
 			aria-disabled={acting || !version || undefined}
 			onclick={() => {
@@ -67,6 +75,8 @@ async function answer() {
 		<Button
 			variant="secondary"
 			bind:element={linksButton}
+			busy={running === "links"}
+			busyLabel="Fixing…"
 			aria-disabled={acting || undefined}
 			data-testid="emit-article-url-backfill-button"
 			onclick={() => {
