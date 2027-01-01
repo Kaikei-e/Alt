@@ -269,6 +269,15 @@ describe("evaluateSurfaceStatus", () => {
 });
 
 describe("getDegradationNoticeText", () => {
+	it("names the genres that have no summary in words", () => {
+		expect(
+			getDegradationNoticeText({
+				code: "missing_genres",
+				detail: "2 of 4 genres have no summary: education, law_crime",
+			}),
+		).toBe("2 of 4 genres have no summary: Education, Law crime.");
+	});
+
 	it.each([
 		[
 			"extractive_genres",

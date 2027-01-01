@@ -154,6 +154,26 @@ describe("swipe action", () => {
 		expect(endHandler).toHaveBeenCalled();
 	});
 
+	it("decides nothing when the browser takes the gesture over to scroll", () => {
+		const swiped = vi.fn();
+		const ended = vi.fn();
+		for (const name of ["swipe", "swipeleft", "swiperight", "swipedown"]) {
+			element.addEventListener(name, swiped);
+		}
+		element.addEventListener("swipe:end", ended);
+		swipe(element);
+		element.dispatchEvent(
+			createPointerEvent("pointerdown", { clientX: 200, clientY: 110 }),
+		);
+		// Chromium reports a cancelled pointer at 0,0, wherever the finger is.
+		window.dispatchEvent(
+			createPointerEvent("pointercancel", { clientX: 0, clientY: 0 }),
+		);
+
+		expect(swiped).not.toHaveBeenCalled();
+		expect(ended.mock.calls[0]?.[0].detail).toEqual({ deltaX: 0, deltaY: 0 });
+	});
+
 	it("should emit swipe event with direction 'right' for right swipe", async () => {
 		const swipeHandler = vi.fn();
 		element.addEventListener("swipe", swipeHandler as EventListener);

@@ -2,6 +2,7 @@ import type {
 	DegradationReason,
 	SurfaceStatus,
 } from "#lib/domain/recap/types.js";
+import { genreLabel } from "#lib/reading/recap-summary.js";
 import { formatDate, formatTime } from "#lib/ui/format.js";
 
 export type SurfaceNoticeTone = "info" | "warning" | "error";
@@ -20,6 +21,7 @@ export interface SurfaceStatusEvaluation {
 const DEGRADATION_CODE_MESSAGES: Record<string, string> = {
 	extractive_genres:
 		"Some genres use extractive excerpts instead of AI summaries.",
+	missing_genres: "Some genres have no summary.",
 	few_cards: "Fewer topic cards than usual met the quality threshold.",
 	pulse_fallback: "Topics were chosen with relaxed selection criteria.",
 	placeholder_output:
@@ -40,6 +42,10 @@ export function formatSurfaceTimestamp(iso: string): string {
 
 export function getDegradationNoticeText(reason: DegradationReason): string {
 	const detail = reason.detail?.trim() ?? "";
+	if (reason.code === "missing_genres" && detail) {
+		const [counts, genres = ""] = detail.split(": ");
+		return `${counts}: ${genres.split(", ").map(genreLabel).join(", ")}.`;
+	}
 	if (reason.code === "extractive_genres" && detail) {
 		return detail.endsWith(".") ? detail : `${detail}.`;
 	}

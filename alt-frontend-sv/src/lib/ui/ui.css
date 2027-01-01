@@ -762,6 +762,9 @@ textarea.a-input {
 	border-top: var(--rule-row) solid currentColor;
 	border-bottom: var(--rule-row) solid currentColor;
 }
+.a-notice > :not(.a-notice__text) {
+	flex: none;
+}
 .a-notice__text {
 	flex: 1 1 auto;
 	min-width: 0;
