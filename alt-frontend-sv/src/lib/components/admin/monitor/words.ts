@@ -87,20 +87,25 @@ export function headline(reading: Reading): string {
 	say(named.filter(partly).length, "partly down");
 	say(named.filter(slow).length, "slow");
 
+	const unjudged = `${past ? "there was " : ""}not enough data to judge the system`;
+
 	const parts = [...services];
 	if (others.length) {
 		const n = others.length;
 		// Something critical is not left behind a service that is merely slow.
 		const lost = named.some((r) => down(r) || partly(r));
-		const worse = !lost && others.some((item) => item.severity === "crit");
-		const more = parts.length && !worse ? "more " : "";
-		const rest = `${n} ${more}${n === 1 ? "thing" : "things"} ${needs(n)} attention`;
-		if (worse && parts.length) parts.unshift(`${rest}, some critical`);
+		const critical = others.filter((i) => i.severity === "crit").length;
+		const first = critical > 0 && !lost && parts.length > 0;
+		const more = parts.length && !first ? "more " : "";
+		const kind = n === 1 && critical ? "critical " : "";
+		const some = n > 1 && critical && parts.length ? ", some critical" : "";
+		const rest = `${n} ${more}${kind}${n === 1 ? "thing" : "things"} ${needs(n)} attention${some}`;
+		if (first) parts.unshift(rest);
 		else parts.push(rest);
 	}
 
 	if (known === 0) {
-		parts.unshift("not enough data to judge the system");
+		parts.unshift(unjudged);
 	} else {
 		if (!parts.length) {
 			const who = unknown
@@ -108,11 +113,7 @@ export function headline(reading: Reading): string {
 				: known === 1
 					? "the 1 service"
 					: `all ${known} services`;
-			parts.push(
-				reading.alertsAvailable
-					? `${who} ${is(known)} up`
-					: "not enough data to judge the system",
-			);
+			parts.push(reading.alertsAvailable ? `${who} ${is(known)} up` : unjudged);
 		}
 		if (unknown)
 			parts.push(`${unknown} ${unknown === 1 ? "has" : "have"} no data`);

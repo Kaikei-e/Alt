@@ -1116,14 +1116,14 @@ export function buildAttention(input: {
 		items.push({
 			severity: "crit",
 			section: "edge",
-			anchor: "#edge",
+			anchor: "#budget",
 			text: `Edge SLO page burn active (1h ${edge.burn.h1?.toFixed(1)}×, 5m ${edge.burn.m5?.toFixed(1)}× > ${BURN.pageThreshold}×)`,
 		});
 	} else if (edge.ticketBurn) {
 		items.push({
 			severity: "warn",
 			section: "edge",
-			anchor: "#edge",
+			anchor: "#budget",
 			text: `Edge SLO ticket burn active (6h ${edge.burn.h6?.toFixed(1)}×, 30m ${edge.burn.m30?.toFixed(1)}× > ${BURN.ticketThreshold}×)`,
 		});
 	}

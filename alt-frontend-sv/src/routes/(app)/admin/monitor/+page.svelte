@@ -59,20 +59,19 @@ $effect(() => {
 });
 
 // Pausing keeps the last values, so a range chosen meanwhile is only loaded on resume.
-let loaded = "";
+let loaded = $state.raw<{ window: RangeWindow; step: Step }>();
 $effect(() => {
 	const _window = window;
 	const _step = step;
 	if (paused) return;
 	untrack(() => {
-		const range = `${_window}:${_step}`;
-		if (!stream || loaded !== range) {
+		if (!stream || loaded?.window !== _window || loaded.step !== _step) {
 			stream = useConnectAdminMetrics({
 				keys: [...MONITOR_KEYS],
 				window: _window,
 				step: _step,
 			});
-			loaded = range;
+			loaded = { window: _window, step: _step };
 		}
 		stream.start();
 	});
@@ -135,6 +134,7 @@ const asOf = $derived.by(() => {
 			lastError={stream.lastError}
 			onTogglePause={togglePause}
 			{paused}
+			shown={loaded}
 		/>
 
 		<MonitorErrorBanner

@@ -10,7 +10,7 @@ import Button from "#lib/ui/Button.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import Status from "#lib/ui/Status.svelte";
 import { formatLocalTime, localTimeZone } from "./format";
-import { freshness } from "./model";
+import { freshness, stepEnumToOpt, windowEnumToOpt } from "./model";
 import TimeRangePicker from "./TimeRangePicker.svelte";
 
 let {
@@ -22,6 +22,7 @@ let {
 	lastError = null,
 	onTogglePause,
 	paused = false,
+	shown,
 }: {
 	window?: RangeWindow;
 	step?: Step;
@@ -31,7 +32,17 @@ let {
 	lastError?: string | null;
 	onTogglePause?: () => void;
 	paused?: boolean;
+	/** The range the values on the screen were asked for. */
+	shown?: { window: RangeWindow; step: Step };
 } = $props();
+
+const range = (window: RangeWindow, step: Step) =>
+	`${windowEnumToOpt(window)} every ${stepEnumToOpt(step)}`;
+const later = $derived(
+	paused && shown && (shown.window !== window || shown.step !== step)
+		? ` · Showing ${range(shown.window, shown.step)} · ${range(window, step)} loads on Resume`
+		: "",
+);
 
 const tz = localTimeZone();
 
@@ -82,7 +93,7 @@ const freshnessText = $derived.by(() => {
 <div class="tools">
 	<TimeRangePicker bind:window bind:step />
 	<p class="t-meta slate" data-testid="header-timezone">
-		Times in {tz}{paused ? " · a new range loads on Resume" : ""}
+		Times in {tz}{later}
 	</p>
 </div>
 {#if lastError}

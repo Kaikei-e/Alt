@@ -58,7 +58,7 @@ describe("the monitor at the size of the stack", () => {
 			received: true,
 		});
 		expect(said).toMatch(
-			/^1 service is down, 1 is partly down, \d+ more things need attention$/,
+			/^1 service is down, 1 is partly down, \d+ more things need attention, some critical$/,
 		);
 	});
 });

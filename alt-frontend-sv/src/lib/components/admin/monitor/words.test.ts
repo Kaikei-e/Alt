@@ -55,6 +55,16 @@ describe("system monitor wording", () => {
 			[own, critical, item],
 			"2 things need attention, some critical, 1 service is slow",
 		],
+		[
+			[slow],
+			[own, critical],
+			"1 critical thing needs attention, 1 service is slow",
+		],
+		[
+			[partly],
+			[critical, critical, item],
+			"1 service is partly down, 3 more things need attention, some critical",
+		],
 		[[partly], [], "1 service is partly down"],
 		[[row({})], [item, item], "2 things need attention"],
 		[[row({})], [noise], "The 1 service is up"],
@@ -107,6 +117,11 @@ describe("system monitor wording", () => {
 		).toBe("Paused at 12:00:05, when 1 service was down");
 		expect(headline({ ...input, rows: [], asOf: null, received: false })).toBe(
 			"Paused before the first reading",
+		);
+		expect(
+			headline({ ...input, rows: [], asOf: "12:00:05", received: true }),
+		).toBe(
+			"Paused at 12:00:05, when there was not enough data to judge the system",
 		);
 	});
 

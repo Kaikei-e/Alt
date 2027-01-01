@@ -9,7 +9,7 @@ import {
 	SeriesKind,
 	SeriesSchema,
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
-import { buildServiceRows, indexMetrics } from "./model";
+import { buildServiceRows, indexMetrics, type ServiceRow } from "./model";
 import ServiceREDTable from "./ServiceREDTable.svelte";
 import "../../../../routes/layout.css";
 
@@ -218,5 +218,25 @@ describe("ServiceREDTable", () => {
 		await all.click();
 		expect(shown()).toBe(6);
 		await expect.element(all).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("keeps the row being read when the order changes", async () => {
+		await page.viewport(390, 844);
+		const healthy = buildServiceRows(fleet).filter((r) => r.severity === "ok");
+		const screen = await render(ServiceREDTable, {
+			props: { metrics: fleet, rows: healthy },
+		});
+		const last = healthy.map((r) => r.service).sort()[2] as string;
+		await page.getByRole("button", { name: new RegExp(`^${last}`) }).click();
+		const shown = () =>
+			[...screen.container.querySelectorAll("tr[data-service]")].map((tr) =>
+				tr.getAttribute("data-service"),
+			);
+		expect(shown()).toContain(last);
+
+		const back = { ...healthy[0], service: "aaa-back-again" } as ServiceRow;
+		await screen.rerender({ rows: [back, ...healthy] });
+		await expect.poll(shown).toContain("aaa-back-again");
+		expect(shown()).toContain(last);
 	});
 });

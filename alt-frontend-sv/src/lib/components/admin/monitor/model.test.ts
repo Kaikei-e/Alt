@@ -1213,7 +1213,8 @@ describe("buildAttention", () => {
 			(i) => i.section === "edge" && i.severity === "crit",
 		);
 		expect(edgeCrit).toBeDefined();
-		expect(edgeCrit?.anchor).toBe("#edge");
+		expect(edgeCrit?.text).toContain("page burn");
+		expect(edgeCrit?.anchor).toBe("#budget");
 
 		const degradedItems = items.filter(
 			(i) => i.section === "telemetry" && i.text.startsWith("Degraded"),

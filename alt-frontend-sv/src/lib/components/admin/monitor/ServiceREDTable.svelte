@@ -31,14 +31,16 @@ const sorted = $derived(
 );
 let all = $state(false);
 const healthy = $derived(sorted.filter((r) => r.severity === "ok"));
-// A phone lists every problem and a few of the rest; a desktop has room for all.
+// A phone lists every problem, a few of the rest and the row being read; a desktop has room for all.
 const visibleRows = $derived.by(() => {
 	if (isDesktop()) {
 		return onlyIssues ? sorted.filter((r) => r.severity !== "ok") : sorted;
 	}
 	return all
 		? sorted
-		: sorted.filter((r) => r.severity !== "ok").concat(healthy.slice(0, 3));
+		: sorted
+				.filter((r) => r.severity !== "ok")
+				.concat(healthy.filter((r, i) => i < 3 || r.service === expanded));
 });
 const firstHealthy = $derived(isDesktop() ? undefined : healthy[0]?.service);
 
