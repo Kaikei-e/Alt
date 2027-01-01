@@ -173,16 +173,7 @@ const asOf = $derived.by(() => {
 </div>
 
 <style>
-	/* The panels still read these names. */
 	.monitor {
-		--obs-good: var(--alt-success);
-		--obs-warn: var(--alt-warning);
-		--obs-critical: var(--alt-error);
-		--obs-muted: var(--alt-slate);
-		--obs-rule: var(--surface-border);
-		--obs-rule-strong: var(--surface-border);
-		--obs-spark-stroke: var(--alt-charcoal);
-		--obs-spark-threshold: var(--alt-warning);
 		min-width: 0;
 	}
 </style>

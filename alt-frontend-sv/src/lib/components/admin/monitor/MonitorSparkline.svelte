@@ -9,8 +9,8 @@ let {
 	width = 220,
 	height = 36,
 	showAxisLabels = false,
-	stroke = "var(--obs-spark-stroke, var(--alt-primary))",
-	thresholdStroke = "var(--obs-spark-threshold, var(--alt-warning))",
+	stroke = "var(--alt-charcoal)",
+	thresholdStroke = "var(--alt-warning)",
 }: {
 	points: { t: number; v: number }[];
 	label?: string;
@@ -124,7 +124,6 @@ const ariaSummary = $derived.by(() => {
 					stroke={thresholdStroke}
 					stroke-width="1"
 					stroke-dasharray="3 3"
-					opacity="0.65"
 					data-testid="sparkline-threshold"
 				/>
 			{/if}
@@ -176,34 +175,22 @@ const ariaSummary = $derived.by(() => {
 
 <style>
 	.sparkline-wrap {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-		width: 100%;
+		display: grid;
+		gap: var(--space-1);
 		min-width: 0;
 	}
-
-	.spark-svg {
-		display: block;
-		max-width: 100%;
-		height: auto;
-		overflow: visible;
-	}
-
 	.axis-labels {
 		display: flex;
-		justify-content: space-between;
-		gap: 0.5rem;
 		flex-wrap: wrap;
-		font-family: var(--font-mono);
-		font-size: 0.66rem;
+		justify-content: space-between;
+		gap: 0 var(--space-2);
 		color: var(--alt-slate);
+		font-size: var(--text-micro);
+		line-height: var(--text-micro--line-height);
 		font-variant-numeric: tabular-nums;
 	}
-
 	.dim {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		color: var(--alt-ash);
+		color: var(--alt-slate);
+		font-size: var(--text-meta);
 	}
 </style>

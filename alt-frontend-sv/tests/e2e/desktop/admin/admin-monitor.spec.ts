@@ -70,7 +70,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		const newsCreatorRow = services.locator('tr[data-service="news-creator"]');
 		await expect(newsCreatorRow).toBeVisible();
 		await expect(newsCreatorRow).toContainText("1/2");
-		await expect(newsCreatorRow).toContainText("CRIT");
+		await expect(newsCreatorRow).toContainText("Failed");
 
 		const recapEvalRow = services.locator('tr[data-service="recap-evaluator"]');
 		await expect(recapEvalRow).toBeVisible();
@@ -170,7 +170,7 @@ test.describe("Admin /admin/monitor operator audit page", () => {
 		);
 
 		const alerts = page.locator("#alerts");
-		await expect(alerts).toContainText("NO DATA");
+		await expect(alerts).toContainText("No data");
 		await expect(alerts).not.toContainText("No firing or pending alerts.");
 
 		mode = "single";
