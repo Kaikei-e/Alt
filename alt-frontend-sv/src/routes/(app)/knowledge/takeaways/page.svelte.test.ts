@@ -43,7 +43,10 @@ vi.mock("#lib/connect/transport-client.js", { spy: true });
 
 import {
 	AnnotationStance,
+	hideTakeawayFromRevisit,
+	listRevisitTakeaways,
 	listTakeaways,
+	resolveTakeawayQuestion,
 	type TakeawayView,
 } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
@@ -84,6 +87,15 @@ describe("/knowledge/takeaways page", () => {
 			{} as ReturnType<typeof createClientTransport>,
 		);
 		vi.mocked(listTakeaways).mockReset();
+		vi.mocked(listRevisitTakeaways).mockReset().mockResolvedValue({
+			items: [],
+			selectorVersion: 1,
+			totalCount: 23,
+			totalCountCapped: false,
+		});
+		vi.mocked(hideTakeawayFromRevisit).mockReset().mockResolvedValue();
+		vi.mocked(resolveTakeawayQuestion).mockReset().mockResolvedValue();
+		sessionStorage.clear();
 	});
 
 	it("renders the Takeaways title, month headings, and rows with source titles", async () => {
@@ -152,14 +164,13 @@ describe("/knowledge/takeaways page", () => {
 		await expect
 			.element(page.getByText("Hidden from revisit"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("Resolved")).toBeInTheDocument();
 		await expect
 			.element(page.getByText("Answered by the benchmark"))
 			.toBeInTheDocument();
 		const reasons = page.getByTestId("takeaway-reason").elements();
 		expect(reasons.map((el) => el.textContent)).toEqual([
 			"Hidden from revisit",
-			"Resolved",
+			"resolved Nov 22, 2026",
 		]);
 		expect(
 			reasons[0]?.parentElement?.firstElementChild?.getAttribute("data-testid"),
@@ -213,5 +224,148 @@ describe("/knowledge/takeaways page", () => {
 		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
 		await expect.element(page.getByText("Note 1")).toBeInTheDocument();
+	});
+
+	it("leads back to Themes and counts every takeaway beside the link", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [takeaway(1)],
+			nextPageToken: "",
+		});
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("link", { name: "Themes" }))
+			.toHaveAttribute("href", "/knowledge");
+		await expect.element(page.getByText("23 takeaways")).toBeInTheDocument();
+	});
+
+	it("narrows the loaded takeaways to one kind", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [
+				takeaway(1),
+				takeaway(2, { stance: AnnotationStance.QUESTION }),
+			],
+			nextPageToken: "tok-2",
+		});
+		await render(Page);
+
+		await page.getByRole("button", { name: "Question", exact: true }).click();
+		await expect.element(page.getByText("Note 2")).toBeInTheDocument();
+		await expect.element(page.getByText("Note 1")).not.toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Surprise", exact: true }).click();
+		await expect
+			.element(page.getByText("No Surprise takeaways loaded so far."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Load more" }))
+			.toBeInTheDocument();
+		await page.getByRole("button", { name: "All", exact: true }).click();
+		await expect.element(page.getByText("Note 1")).toBeInTheDocument();
+	});
+
+	it("asks Augur about a takeaway in its article and theme", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [takeaway(1, { themeIds: ["theme-9"] })],
+			nextPageToken: "",
+		});
+		await render(Page);
+
+		const link = page.getByRole("link", { name: 'Ask Augur about "Article 1"' });
+		await expect.element(link).toBeInTheDocument();
+		const href = new URL(
+			link.element().getAttribute("href") ?? "",
+			"http://localhost",
+		);
+		expect(href.pathname).toBe("/augur");
+		expect(href.searchParams.get("q")).toBe("Note 1");
+		expect(href.searchParams.get("articleId")).toBe(takeaway(1).articleId);
+		expect(href.searchParams.get("themeId")).toBe("theme-9");
+	});
+
+	it("hides a takeaway from revisit, keeps its row and the focus in it", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [takeaway(1)],
+			nextPageToken: "",
+		});
+		await render(Page);
+
+		await page
+			.getByRole("button", { name: 'Hide "Article 1" from revisit' })
+			.click();
+
+		await expect
+			.element(page.getByTestId("takeaway-reason"))
+			.toHaveTextContent("Hidden from revisit");
+		expect(hideTakeawayFromRevisit).toHaveBeenCalledWith(
+			expect.anything(),
+			takeaway(1).annotationId,
+		);
+		await expect
+			.element(page.getByRole("button", { name: /^Hide / }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Article 1", exact: true }))
+			.toHaveFocus();
+	});
+
+	it("says so beside the row when hiding fails", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [takeaway(1)],
+			nextPageToken: "",
+		});
+		vi.mocked(hideTakeawayFromRevisit).mockRejectedValue(new Error("boom"));
+		await render(Page);
+
+		await page.getByRole("button", { name: /^Hide / }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Could not hide this takeaway.");
+		await expect
+			.element(page.getByRole("button", { name: /^Hide / }))
+			.toBeInTheDocument();
+	});
+
+	it("resolves a question with a note and shows the note in the row", async () => {
+		vi.mocked(listTakeaways).mockResolvedValue({
+			items: [takeaway(1, { stance: AnnotationStance.QUESTION })],
+			nextPageToken: "",
+		});
+		await render(Page);
+
+		await page.getByRole("button", { name: 'Resolve "Article 1"' }).click();
+		const field = page.getByRole("textbox", { name: "Resolution note" });
+		await expect.element(field).toHaveFocus();
+		await field.fill("The benchmark answered it");
+		await page.getByRole("button", { name: "Save" }).click();
+
+		await expect
+			.element(page.getByTestId("takeaway-resolution"))
+			.toHaveTextContent("The benchmark answered it");
+		expect(resolveTakeawayQuestion).toHaveBeenCalledWith(
+			expect.anything(),
+			takeaway(1).annotationId,
+			"The benchmark answered it",
+		);
+		await expect
+			.element(page.getByRole("button", { name: /^Resolve / }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Article 1", exact: true }))
+			.toHaveFocus();
+	});
+
+	it("puts the focus on the first added row when the last page takes Load more away", async () => {
+		vi.mocked(listTakeaways)
+			.mockResolvedValueOnce({ items: [takeaway(1)], nextPageToken: "tok-2" })
+			.mockResolvedValueOnce({ items: [takeaway(2)], nextPageToken: "" });
+		await render(Page);
+
+		await page.getByRole("button", { name: "Load more" }).click();
+
+		await expect
+			.element(page.getByRole("button", { name: "Article 2", exact: true }))
+			.toHaveFocus();
 	});
 });

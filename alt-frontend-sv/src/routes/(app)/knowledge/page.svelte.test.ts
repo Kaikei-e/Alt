@@ -26,7 +26,7 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 });
 
 import { listThemes } from "#lib/connect/reading.js";
-import { formatCompactDate } from "#lib/reading/themes-format.js";
+import { formatDate } from "#lib/ui/format.js";
 import Page from "./+page.svelte";
 
 async function settle(ms = 80) {
@@ -106,7 +106,7 @@ describe("/knowledge Themes list page", () => {
 		await expect
 			.element(firstLink)
 			.toMatchTextContent(
-				`3 articles · updated ${formatCompactDate(date1)} · new`,
+				`3 articles · updated ${formatDate(date1)} · New`,
 			);
 
 		const secondLink = page.getByRole("link", { name: /Query Planners/i });
@@ -119,21 +119,57 @@ describe("/knowledge Themes list page", () => {
 		await expect
 			.element(secondLink)
 			.toMatchTextContent(
-				`5 articles · updated ${formatCompactDate(date2)} · updated since you read it`,
+				`5 articles · updated ${formatDate(date2)} · Updated since you read it`,
 			);
 
 		const thirdLink = page.getByRole("link", { name: /Storage Engines/i });
 		await expect
 			.element(thirdLink)
-			.toMatchTextContent(`2 articles · updated ${formatCompactDate(date3)}`);
-		await expect.element(thirdLink).not.toMatchTextContent("· new");
+			.toMatchTextContent(`2 articles · updated ${formatDate(date3)}`);
+		await expect.element(thirdLink).not.toMatchTextContent("New");
 		await expect
 			.element(thirdLink)
-			.not.toMatchTextContent("updated since you read it");
+			.not.toMatchTextContent("Updated since you read it");
 
 		await expect
 			.element(page.getByRole("link", { name: "Knowledge Trail" }))
 			.not.toBeInTheDocument();
+	});
+
+	it("lists what changed first and marks it with a bold word", async () => {
+		const theme = (n: number, latestVersion: number, opened: number) => ({
+			themeId: `theme-${n}`,
+			title: `分散システムのテーマ ${n}`,
+			latestVersion,
+			articleCount: 2,
+			updatedAt: new Date(2026, 10, 20 - n),
+			lastOpenedAt: null,
+			lastOpenedVersion: opened,
+		});
+		vi.mocked(listThemes).mockResolvedValueOnce([
+			theme(1, 1, 1),
+			theme(2, 3, 1),
+			theme(3, 1, 1),
+			theme(4, 1, 0),
+		]);
+		const { container } = await render(Page);
+		await settle();
+
+		const titles = [
+			...container.querySelectorAll('[data-testid="theme-row"] .t-row'),
+		];
+		expect(titles.map((el) => el.textContent?.trim())).toEqual([
+			"分散システムのテーマ 2",
+			"分散システムのテーマ 4",
+			"分散システムのテーマ 1",
+			"分散システムのテーマ 3",
+		]);
+		expect(titles[0]?.getAttribute("lang")).toBe("ja");
+		expect(
+			[...container.querySelectorAll('[data-testid="theme-row"] b')].map(
+				(el) => el.textContent,
+			),
+		).toEqual(["Updated since you read it", "New"]);
 	});
 
 	it("links to the takeaway index from the page header", async () => {
