@@ -38,8 +38,10 @@ interface Props {
 	onUnsubscribe?: (feedLinkId: string) => void;
 	/** The row that is asking to be confirmed. */
 	confirmingId?: string | null;
-	/** What could not be done to one row, said on that row. */
-	failure?: { id: string; text: string } | null;
+	/** What could not be done to a row, by feed, said on that row. */
+	failures?: Record<string, string>;
+	/** Rows are ordered again when this changes, as when a sort is chosen. */
+	revision?: number;
 	busyIds?: ReadonlySet<string>;
 	onConfirm?: () => void;
 	onCancel?: () => void;
@@ -67,7 +69,8 @@ const {
 	onSubscribe,
 	onUnsubscribe,
 	confirmingId = null,
-	failure = null,
+	failures = {},
+	revision = 0,
 	busyIds = new Set(),
 	onConfirm,
 	onCancel,
@@ -152,13 +155,33 @@ function needsLook(stat: FeedInflowStatItem): number {
 		: 0;
 }
 
-const sortedStats = $derived(
-	(sortBy === "needs-look"
+const ranked = $derived(
+	sortBy === "needs-look"
 		? sortFeedInflowStats(everyFeed, "name", getDisplayName).sort(
 				(a, b) => needsLook(b) - needsLook(a),
 			)
-		: sortFeedInflowStats(everyFeed, sortBy, getDisplayName)
-	).filter((stat) =>
+		: sortFeedInflowStats(everyFeed, sortBy, getDisplayName),
+);
+
+// Following or leaving a feed changes its rank; moving the row then would carry the screen off with it.
+let kept = { key: "", ids: [] as string[] };
+const ordered = $derived.by(() => {
+	const key = `${sortBy}:${revision}`;
+	const at = new Map(
+		key === kept.key ? kept.ids.map((id, index) => [id, index]) : [],
+	);
+	const rows = ranked
+		.filter((stat) => at.has(stat.feedLinkId))
+		.sort((a, b) => (at.get(a.feedLinkId) ?? 0) - (at.get(b.feedLinkId) ?? 0));
+	for (const [index, stat] of ranked.entries()) {
+		if (!at.has(stat.feedLinkId)) rows.splice(index, 0, stat);
+	}
+	kept = { key, ids: rows.map((stat) => stat.feedLinkId) };
+	return rows;
+});
+
+const sortedStats = $derived(
+	ordered.filter((stat) =>
 		getDisplayName(stat).toLowerCase().includes(query.trim().toLowerCase()),
 	),
 );
@@ -273,7 +296,7 @@ async function handleClear(feedLinkId: string) {
 		</div>
 	{/if}
 
-	{#if isLoading}
+	{#if isLoading && stats.length === 0}
 		<StateBlock state="loading" label="Loading reading figures" testId="inflow-loading" />
 	{:else if error}
 		<div data-testid="inflow-error">
@@ -433,8 +456,8 @@ async function handleClear(feedLinkId: string) {
 						{/if}
 					</div>
 
-					{#if failure?.id === id}
-						<p class="row-error t-meta" role="alert" {@attach reveal}>{failure.text}</p>
+					{#if failures[id]}
+						<p class="row-error t-meta" role="alert" {@attach reveal}>{failures[id]}</p>
 					{/if}
 
 					{#if confirmingId === id}
@@ -598,7 +621,7 @@ async function handleClear(feedLinkId: string) {
 		.head,
 		.row {
 			display: grid;
-			grid-template-columns: 5rem minmax(0, 1fr) repeat(3, 3.5rem) 6rem 6.5rem;
+			grid-template-columns: 6rem minmax(0, 1fr) repeat(3, 3.5rem) 6rem 6.5rem;
 			column-gap: var(--space-3);
 		}
 		.head {

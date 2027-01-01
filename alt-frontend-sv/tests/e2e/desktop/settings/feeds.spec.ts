@@ -338,4 +338,76 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		expect(under?.y).toBeGreaterThan((await add.boundingBox())?.y ?? 0);
 		expect(under?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
 	});
+
+	test("keeps the row and the screen where they are when a stopped feed is left", async ({
+		page,
+	}) => {
+		const links = Array.from({ length: 60 }, (_, i) => ({
+			id: `feed-${i}`,
+			url: `https://site-${String(i).padStart(2, "0")}.example/feed.xml`,
+			healthStatus: i === 0 ? "inactive" : "unknown",
+			consecutiveFailures: 0,
+			lastFailureReason: "",
+			isActive: i !== 0,
+		}));
+		let left = false;
+		await page.route(CONNECT_RSS_PATHS.listRSSFeedLinks, (route) =>
+			fulfillJson(route, { links }),
+		);
+		await page.route("**/alt.feeds.v2.FeedService/ListSubscriptions", (route) =>
+			fulfillJson(route, {
+				sources: links.map(({ id, url }, i) => ({
+					id,
+					url,
+					isSubscribed: i !== 0 || !left,
+				})),
+			}),
+		);
+		// Figures for the feeds that are followed, as the server gives them.
+		await page.route(
+			"**/alt.feeds.v2.FeedService/GetFeedInflowStats",
+			(route) =>
+				fulfillJson(route, {
+					windowDays: 30,
+					stats: links
+						.slice(left ? 1 : 0)
+						.map(({ id, url }) => ({ feedLinkId: id, url, inflowCount: "1" })),
+				}),
+		);
+		await page.route(CONNECT_RSS_PATHS.deleteRSSFeedLink, (route) => {
+			left = true;
+			return fulfillJson(route, RSS_FEED_DELETE_RESPONSE);
+		});
+		await page.setViewportSize({ width: 1024, height: 768 });
+		await gotoDesktopRoute(page, "settings/feeds");
+		await page.getByRole("button", { name: "Refresh feed list" }).click();
+		const rows = page.getByTestId("inflow-row");
+		await expect(rows).toHaveCount(60);
+		const stopped = rows.filter({ hasText: "site-00" });
+		// "Not checked" is the widest state, and stays clear of the name.
+		const state = await rows.nth(1).getByText("Not checked").boundingBox();
+		const name = await page
+			.getByTitle("https://site-01.example/feed.xml")
+			.boundingBox();
+		expect((state?.x ?? 0) + (state?.width ?? 0)).toBeLessThanOrEqual(
+			name?.x ?? 0,
+		);
+
+		await stopped
+			.getByRole("button", { name: "Unsubscribe from feed" })
+			.click();
+		const confirm = page.getByRole("button", {
+			name: "Unsubscribe",
+			exact: true,
+		});
+		await confirm.scrollIntoViewIfNeeded();
+		const y = await page.evaluate(() => scrollY);
+		await confirm.click();
+
+		await expect(
+			stopped.getByRole("button", { name: "Subscribe to feed" }),
+		).toBeFocused();
+		await expect(rows.first()).toContainText("site-00");
+		expect(await page.evaluate(() => scrollY)).toBe(y);
+	});
 });

@@ -44,7 +44,8 @@ let loadingError = $state<string | null>(untrack(() => data.error ?? null));
 let feedUrl = $state("");
 let validationError = $state<string | null>(null);
 let isSubmitting = $state(false);
-let failure = $state<{ id: string; text: string } | null>(null);
+let failures = $state<Record<string, string>>({});
+let revision = $state(0);
 let confirmingId = $state<string | null>(null);
 let inflowOpen = $state(false);
 let urlEl = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -77,9 +78,28 @@ closeOnBack(
 );
 
 onMount(() => {
-	void loadSubscriptions();
-	void loadInflowStats();
+	// The order is decided once what it is decided by has arrived.
+	void Promise.all([loadSubscriptions(), loadInflowStats()]).then(() => {
+		revision++;
+	});
 });
+
+async function refresh() {
+	failures = {};
+	await loadFeedLinks();
+	revision++;
+}
+
+// The button that was pressed gives way to its opposite, so the focus has to follow.
+async function focusRow(id: string) {
+	await tick();
+	if (document.activeElement !== document.body) return;
+	document
+		.querySelector<HTMLElement>(
+			`[data-feed-link-id="${id}"] [data-feed-action]`,
+		)
+		?.focus();
+}
 
 const needLook = $derived(
 	feedLinks.filter(
@@ -204,7 +224,7 @@ async function handleSubscribe(linkId: string) {
 	if (togglingIds.has(linkId)) return;
 
 	togglingIds = new Set([...togglingIds, linkId]);
-	failure = null;
+	delete failures[linkId];
 	try {
 		await subscribeClient(linkId);
 		setSubscriptionStatus(linkId, true);
@@ -212,12 +232,13 @@ async function handleSubscribe(linkId: string) {
 		if (isLoadingSubscriptions) void loadSubscriptions();
 		void loadInflowStats();
 	} catch (err) {
-		failure = { id: linkId, text: `Could not subscribe. ${reasonOf(err)}` };
+		failures[linkId] = `Could not subscribe. ${reasonOf(err)}`;
 		await loadSubscriptions();
 	} finally {
 		const next = new Set(togglingIds);
 		next.delete(linkId);
 		togglingIds = next;
+		await focusRow(linkId);
 	}
 }
 
@@ -235,7 +256,6 @@ async function handleSubmit(event: Event) {
 	}
 
 	isSubmitting = true;
-	failure = null;
 
 	try {
 		await registerRssFeedClient(feedUrl.trim());
@@ -259,7 +279,7 @@ async function handleDeleteConfirmed() {
 	if (!id || togglingIds.has(id)) return;
 
 	togglingIds = new Set([...togglingIds, id]);
-	failure = null;
+	delete failures[id];
 	try {
 		await deleteFeedLinkClient(id);
 		toasts.push(
@@ -272,21 +292,14 @@ async function handleDeleteConfirmed() {
 			loadInflowStats(),
 		]);
 	} catch (err) {
-		failure = { id, text: `Could not unsubscribe. ${reasonOf(err)}` };
+		failures[id] = `Could not unsubscribe. ${reasonOf(err)}`;
 	} finally {
 		const next = new Set(togglingIds);
 		next.delete(id);
 		togglingIds = next;
 		// Another row may have asked in the meantime; that question stays.
 		if (confirmingId === id) confirmingId = null;
-		await tick();
-		if (document.activeElement === document.body) {
-			document
-				.querySelector<HTMLElement>(
-					`[data-feed-link-id="${id}"] [data-feed-action]`,
-				)
-				?.focus();
-		}
+		await focusRow(id);
 	}
 }
 </script>
@@ -337,7 +350,7 @@ async function handleDeleteConfirmed() {
 					variant="quiet"
 					aria-label="Refresh feed list"
 					busy={isLoadingLinks}
-					onclick={() => void loadFeedLinks()}
+					onclick={() => void refresh()}
 				>
 					Refresh
 				</Button>
@@ -375,7 +388,8 @@ async function handleDeleteConfirmed() {
 				confirmingId = id;
 			}}
 			{confirmingId}
-			{failure}
+			{failures}
+			{revision}
 			busyIds={togglingIds}
 			onConfirm={() => void handleDeleteConfirmed()}
 			onCancel={() => {
