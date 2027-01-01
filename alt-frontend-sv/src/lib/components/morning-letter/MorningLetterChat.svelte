@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, tick } from "svelte";
 import { on } from "svelte/events";
+import { linkCitations } from "#lib/components/desktop/augur/sources.js";
 import {
 	createClientTransport,
 	type MorningLetterCitation,
@@ -15,7 +16,7 @@ import TextField from "#lib/ui/TextField.svelte";
 import { isImeKey } from "#lib/utils/ime.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
-import { groupCitations, linkMarkers } from "./morning-letter-document";
+import { groupCitations } from "./morning-letter-document";
 
 type Message = {
 	role: "user" | "assistant";
@@ -172,7 +173,7 @@ onDestroy(() => stream?.abort());
 				{:else}
 					{#if message.text}
 						<div class="t-body answer" lang={langOf(message.text)}>
-							{@html linkMarkers(parseMarkdown(message.text), grouped.numberOf, `${id}-${i}`)}
+							{@html linkCitations(parseMarkdown(message.text), grouped.numberOf, `${id}-${i}`)}
 						</div>
 					{/if}
 					{#if message.failure}

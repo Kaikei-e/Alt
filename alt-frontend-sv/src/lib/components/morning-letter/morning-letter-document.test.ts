@@ -4,7 +4,6 @@ import {
 	civilDate,
 	deriveWithinHours,
 	getSectionDisplayTitle,
-	linkMarkers,
 	orderSections,
 	stripMarkers,
 } from "./morning-letter-document";
@@ -193,21 +192,5 @@ describe("stripMarkers", () => {
 	it("takes the markers out and nothing else", () => {
 		expect(stripMarkers("…と報じた[1][3]。")).toBe("…と報じた。");
 		expect(stripMarkers("Ships return [2].")).toBe("Ships return.");
-	});
-});
-
-describe("linkMarkers", () => {
-	it("leaves code as it was written", () => {
-		const html = "<p><code>arr[1]</code></p><pre>x[2]</pre>";
-
-		expect(linkMarkers(html, [1, 2], "a")).toBe(html);
-	});
-
-	it("reads a list of numbers in one pair of brackets", () => {
-		const linked = linkMarkers("<p>Both [1, 2].</p>", [1, 2], "a");
-
-		expect(linked).toContain('href="#a-1"');
-		expect(linked).toContain('href="#a-2"');
-		expect(linked).not.toContain("[1, 2]");
 	});
 });

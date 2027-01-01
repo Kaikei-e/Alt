@@ -128,33 +128,3 @@ export function groupCitations<T extends { url: string }>(
 	});
 	return { cited, numberOf };
 }
-
-const VERBATIM = /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]*>)/;
-const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
-const REPEATED = /(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g;
-
-/** Runs on sanitised HTML and adds nothing but numbers and `prefix`, which the caller makes up. */
-export function linkMarkers(
-	html: string,
-	numberOf: readonly number[],
-	prefix: string,
-): string {
-	const anchor = (n: number) =>
-		`<a class="a-cite" href="#${prefix}-${n}" data-cite="${n}" aria-label="Source ${n}">${n}</a>`;
-	return html
-		.split(VERBATIM)
-		.map((part, index) =>
-			index % 2
-				? part
-				: part.replace(MARKER, (marker, list: string) => {
-						const found = list
-							.split(",")
-							.flatMap((n) => numberOf[Number(n) - 1] ?? []);
-						return found.length > 0
-							? [...new Set(found)].map(anchor).join(" ")
-							: marker;
-					}),
-		)
-		.join("")
-		.replace(REPEATED, "$1");
-}
