@@ -109,14 +109,14 @@ describe("Augur conversation page", () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 
-		const input = page.getByPlaceholder("What would you like to know?");
+		const input = page.getByRole("textbox");
 		await expect.element(input).toBeInTheDocument();
 
 		// The turns the server sent survived a rotation even before, because
 		// both chats were handed the same stored messages. What was lost was
 		// everything said since — which is the part nothing can restore.
 		await input.fill("And the error rates?");
-		await page.getByRole("button", { name: /submit/i }).click();
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
 		calls()[0]?.onComplete?.({
 			answer: "About one in a thousand.",
 			citations: [],
@@ -154,11 +154,11 @@ describe("Augur conversation page", () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 
-		const input = page.getByPlaceholder("What would you like to know?");
+		const input = page.getByRole("textbox");
 		await expect.element(input).toBeInTheDocument();
 
 		await input.fill("And the error rates?");
-		await page.getByRole("button", { name: /submit/i }).click();
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
 
 		expect(calls()).toHaveLength(1);
 		expect(calls()[0]?.options.conversationId).toBe(CONVERSATION_ID);
@@ -166,7 +166,7 @@ describe("Augur conversation page", () => {
 
 	it("keeps an unsent follow-up with its conversation", async () => {
 		await render(Page);
-		const input = page.getByPlaceholder("What would you like to know?");
+		const input = page.getByRole("textbox");
 		await input.fill("And the error rates?");
 		await settle();
 
@@ -191,7 +191,7 @@ describe("Augur conversation page", () => {
 		expect(getAugurConversation).toHaveBeenCalledTimes(1);
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Service unavailable");
+			.toMatchTextContent("Could not load this conversation.");
 
 		if (load) getAugurConversation.mockImplementation(load);
 		await page.getByRole("button", { name: "Retry" }).click();

@@ -316,7 +316,7 @@ describe("Augur page, question arriving in the URL", () => {
 			userNote: "Inference chips got cheaper.",
 			augurConversationId: "conv-theme-1",
 		});
-		await expect.element(promoteBtn).toHaveTextContent("Saved to Theme");
+		await expect.element(promoteBtn).toHaveTextContent("Saved to theme");
 		await expect.element(promoteBtn).toBeDisabled();
 	});
 });

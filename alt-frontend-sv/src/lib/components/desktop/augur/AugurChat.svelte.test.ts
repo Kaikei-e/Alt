@@ -21,6 +21,7 @@ type StreamCall = {
 		citations: never[];
 		relatedCitations: never[];
 	}) => void;
+	onFallback?: (code: string) => void;
 	onError?: (error: Error) => void;
 	onProgress?: (stage: string) => void;
 	onConversationId?: (id: string) => void;
@@ -38,7 +39,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 				_onThinking?: unknown,
 				_onMeta?: unknown,
 				onComplete?: unknown,
-				_onFallback?: unknown,
+				onFallback?: unknown,
 				onError?: unknown,
 				onProgress?: unknown,
 				onConversationId?: unknown,
@@ -49,6 +50,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 					controller,
 					onDelta,
 					onComplete,
+					onFallback,
 					onError,
 					onProgress,
 					onConversationId,
@@ -70,8 +72,9 @@ const PHONE = { width: 393, height: 851 };
 const DESKTOP = { width: 1280, height: 900 };
 
 const calls = () => streamCalls as StreamCall[];
-const input = () => page.getByPlaceholder("What would you like to know?");
-const submit = () => page.getByRole("button", { name: /submit/i });
+const input = () => page.getByRole("textbox");
+const submit = () => page.getByRole("button", { name: "Ask", exact: true });
+const link = (name: string) => page.getByRole("link", { name, exact: true });
 // parseMarkdown terminates each block with "\n"; trim so the comparison sees
 // only the answer text itself.
 const assistantProse = () =>
@@ -94,11 +97,122 @@ describe.each([
 		await page.viewport(viewport.width, viewport.height);
 	});
 
-	it("opens on the invitation with somewhere to type", async () => {
+	it("opens on a field for the question and the way to past ones", async () => {
 		await render(AugurChat);
 
-		await expect.element(page.getByText("Ask Augur")).toBeInTheDocument();
-		await expect.element(input()).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Ask Augur" }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("textbox", { name: "Your question" }))
+			.toHaveAttribute("placeholder", "What would you like to know?");
+		await expect
+			.element(link("History"))
+			.toHaveAttribute("href", "/augur/history");
+		expect(document.querySelector("img")).toBeNull();
+		expect(link("New question").elements()).toHaveLength(0);
+
+		await submit().click();
+
+		expect(calls()).toHaveLength(0);
+		await expect.element(input()).toHaveFocus();
+	});
+
+	it("names the field for a follow-up once there is a thread", async () => {
+		await render(AugurChat, { props: { initialQuestion: "Why?" } });
+		calls()[0]?.onComplete?.({
+			answer: "Because.",
+			citations: [],
+			relatedCitations: [],
+		});
+
+		await expect
+			.element(page.getByRole("textbox", { name: "Ask a follow-up" }))
+			.toBeEnabled();
+		const back = viewport === PHONE ? "Ask Augur" : "New question";
+		await expect.element(link(back)).toHaveAttribute("href", "/augur");
+		await expect
+			.element(
+				page.getByRole("heading", {
+					level: viewport === PHONE ? 1 : 2,
+					name: "Why?",
+				}),
+			)
+			.toBeInTheDocument();
+	});
+
+	it("starts over by itself when the server has not named the conversation", async () => {
+		const onNew = vi.fn();
+		await render(AugurChat, { props: { initialQuestion: "Why?", onNew } });
+		calls()[0]?.onError?.(new Error("down"));
+
+		await link(viewport === PHONE ? "Ask Augur" : "New question").click();
+
+		expect(onNew).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops on request and keeps what had arrived", async () => {
+		await render(AugurChat);
+		await input().fill("Long one");
+		await submit().click();
+		calls()[0]?.onDelta?.("The first half");
+
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		expect(calls()[0]?.controller.signal.aborted).toBe(true);
+		await expect.element(page.getByText("The first half")).toBeInTheDocument();
+		await expect.element(page.getByText(/^Stopped\./)).toBeInTheDocument();
+		await expect.element(input()).toHaveFocus();
+		expect(page.getByRole("button", { name: "Stop" }).elements()).toHaveLength(
+			0,
+		);
+	});
+
+	it("asks again on Retry, with the question only once", async () => {
+		await render(AugurChat);
+		await input().fill("Why?");
+		await submit().click();
+		calls()[0]?.onError?.(new Error("upstream unavailable"));
+
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		expect(calls()[1]?.options.messages).toEqual([
+			{ role: "user", content: "Why?" },
+		]);
+		expect(page.getByRole("heading", { name: "Why?" }).elements()).toHaveLength(
+			1,
+		);
+		await expect.element(input()).toHaveValue("");
+		expect(page.getByRole("button", { name: "Retry" }).elements()).toHaveLength(
+			0,
+		);
+	});
+
+	it("keeps half an answer when the stream breaks", async () => {
+		await render(AugurChat);
+		await input().fill("Why?");
+		await submit().click();
+		calls()[0]?.onDelta?.("Half of it");
+		calls()[0]?.onError?.(new Error("connection lost"));
+
+		await expect.element(page.getByText("Half of it")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("Could not finish the answer."))
+			.toBeInTheDocument();
+	});
+
+	it("says when there was too little to answer from", async () => {
+		await render(AugurChat);
+		await input().fill("Why?");
+		await submit().click();
+		calls()[0]?.onFallback?.("RETRIEVAL_EMPTY");
+
+		await expect
+			.element(page.getByText(/Not enough indexed evidence/))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Retry" }))
+			.toBeInTheDocument();
 	});
 
 	it("sends what was typed and shows it in the thread", async () => {
@@ -229,8 +343,14 @@ describe.each([
 		calls()[0]?.onError?.(new Error("upstream unavailable"));
 
 		await expect
-			.element(page.getByText(/upstream unavailable/))
+			.element(
+				page.getByText("Could not get an answer. Your question is still here."),
+			)
 			.toBeInTheDocument();
+		await expect.element(page.getByText("Details")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("upstream unavailable"))
+			.not.toBeVisible();
 	});
 
 	// The stream is billed for as long as it runs. Nothing keeps paying for an
