@@ -507,4 +507,39 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			.element(page.getByText("1 feed · 1 need a look"))
 			.toBeInTheDocument();
 	});
+
+	it("keeps what failed on each row until Refresh", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue(
+			followed.map((s) => ({ ...s, isSubscribed: false })),
+		);
+		vi.mocked(listFeedLinksClient).mockResolvedValue(two);
+		vi.mocked(subscribeClient).mockRejectedValue(new Error("upstream"));
+		await page.viewport(1280, 800);
+		await render(Page, { data: { feedLinks: two } });
+
+		await row(0).getByRole("button", { name: "Subscribe to feed" }).click();
+		await row(1).getByRole("button", { name: "Subscribe to feed" }).click();
+
+		await expect.element(row(0).getByRole("alert")).toBeInTheDocument();
+		await expect.element(row(1).getByRole("alert")).toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Refresh feed list" }).click();
+
+		await expect.poll(() => page.getByRole("alert").elements().length).toBe(0);
+	});
+
+	it("puts the focus on the row after following it", async () => {
+		vi.mocked(listSubscriptionsClient).mockResolvedValue(
+			followed.map((s) => ({ ...s, isSubscribed: false })),
+		);
+		vi.mocked(subscribeClient).mockResolvedValue("ok");
+		await page.viewport(1280, 800);
+		await render(Page, { data: { feedLinks: two } });
+
+		await row(1).getByRole("button", { name: "Subscribe to feed" }).click();
+
+		await expect
+			.element(row(1).getByRole("button", { name: "Unsubscribe from feed" }))
+			.toHaveFocus();
+	});
 });

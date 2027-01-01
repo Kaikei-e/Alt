@@ -396,4 +396,33 @@ describe("FeedInflowSection", () => {
 			.element(page.getByTestId("inflow-cap-edit").first())
 			.toMatchTextContent("Daily cap: 10 per day");
 	});
+
+	// A row that jumped to the other end of a long list would take the screen with it.
+	it("keeps the order until asked to decide it again", async () => {
+		const subscribed = (left: string[]) =>
+			FEED_LINKS.map((link) => ({
+				id: link.id,
+				url: link.url,
+				title: link.url,
+				isSubscribed: !left.includes(link.id.slice(0, 1)),
+				createdAt: "",
+			}));
+		const view = await render(
+			FeedInflowSection,
+			props({ feedLinks: failing(), subscriptions: subscribed([]) }),
+		);
+		expect(ids()).toEqual(["2", "3", "1"]);
+
+		await view.rerender({ subscriptions: subscribed(["2"]) });
+		expect(ids()).toEqual(["2", "3", "1"]);
+
+		await view.rerender({ revision: 1 });
+		expect(ids()).toEqual(["3", "1", "2"]);
+	});
+
+	it("keeps the figures it has while they are read again", async () => {
+		await render(FeedInflowSection, props({ isLoading: true }));
+
+		expect(page.getByTestId("inflow-loading").elements()).toHaveLength(0);
+	});
 });
