@@ -55,6 +55,8 @@ const presses = createPressHold();
 // What arrives late moves the rows, so only what cannot be undone is held back.
 const reasonArrival = createPressHold();
 const recapArrival = createPressHold();
+// A form that closes moves the rows below it up, under a second tap.
+const formMoved = createPressHold();
 
 let queueNotice = $state<string | null>(null);
 let removeFailedId = $state<string | null>(null);
@@ -248,7 +250,7 @@ async function removeRevisitRow(annotationId: string) {
 }
 
 async function handleHide(item: RevisitTakeawayView) {
-	if (reasonArrival.held() || recapArrival.held()) return;
+	if ([reasonArrival, recapArrival, formMoved].some((it) => it.held())) return;
 	revisitError = null;
 	try {
 		await hideTakeawayFromRevisit(getReadingTransport(), item.annotationId);
@@ -260,14 +262,19 @@ async function handleHide(item: RevisitTakeawayView) {
 }
 
 async function startResolve(item: RevisitTakeawayView) {
-	revisitError = null;
-	resolvingId = item.annotationId;
-	resolveNote = "";
+	if (resolvingId !== item.annotationId) {
+		// The form above closes, and a second tap would land on this one's Save.
+		if (resolvingId) formMoved.start();
+		revisitError = null;
+		resolvingId = item.annotationId;
+		resolveNote = "";
+	}
 	await tick();
 	resolveInputEl?.focus();
 }
 
 function cancelResolve(returnFocusTo?: string) {
+	formMoved.start();
 	dropDraft(`resolve:${resolvingId}`);
 	resolvingId = null;
 	resolveNote = "";
@@ -281,7 +288,7 @@ function cancelResolve(returnFocusTo?: string) {
 }
 
 async function submitResolve(item: RevisitTakeawayView) {
-	if (isResolving) return;
+	if (isResolving || formMoved.held()) return;
 	isResolving = true;
 	revisitError = null;
 	try {

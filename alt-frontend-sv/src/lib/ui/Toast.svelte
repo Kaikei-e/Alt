@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from "svelte";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import type { ToastItem } from "#lib/stores/toast.svelte.js";
 
 interface Props {
@@ -15,6 +16,8 @@ const latest = $derived(items.at(-1));
 let heldId = $state<string>();
 let place = $state<HTMLElement>();
 let cameFrom: EventTarget | null = null;
+const closing = createPressHold();
+let lastPlace: DOMRect | undefined;
 
 $effect(() => {
 	if (!latest || latest.kind === "error" || latest.id === heldId) return;
@@ -42,11 +45,28 @@ function remember(event: FocusEvent) {
 		cameFrom = event.relatedTarget;
 }
 
-function act(item: ToastItem) {
-	item.action?.run();
+function close(item: ToastItem) {
+	lastPlace = place?.getBoundingClientRect();
+	closing.start();
 	onDismiss(item.id);
 }
+
+function act(item: ToastItem) {
+	item.action?.run();
+	close(item);
+}
+
+// The second tap of a button that has just gone is not meant for what was under it.
+function catchSecondTap(event: MouseEvent) {
+	if (!lastPlace || place?.contains(event.target as Node)) return;
+	const { left, right, top, bottom } = lastPlace;
+	const { clientX: x, clientY: y } = event;
+	if (x < left || x > right || y < top || y > bottom) return;
+	closing.drop(event);
+}
 </script>
+
+<svelte:window onclickcapture={catchSecondTap} />
 
 {#snippet message(item: ToastItem)}
 	{#key item.id}
@@ -61,7 +81,7 @@ function act(item: ToastItem) {
 				>{item.action.label}</button>
 			{/if}
 			{#if item.kind === "error"}
-				<button type="button" onclick={() => onDismiss(item.id)}>Close</button>
+				<button type="button" onclick={() => close(item)}>Close</button>
 			{/if}
 		</div>
 	{/key}
