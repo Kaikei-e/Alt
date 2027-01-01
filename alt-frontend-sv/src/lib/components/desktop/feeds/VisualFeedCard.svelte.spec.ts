@@ -66,108 +66,49 @@ describe("VisualFeedCard", () => {
 			});
 
 			await expect
-				.element(page.getByText("Daily AI Recap"))
-				.toBeInTheDocument();
+				.element(page.getByTestId("tile-title"))
+				.toHaveTextContent("Daily AI Recap");
 		});
 
-		it("renders the excerpt", async () => {
+		it("names the source and the date, without the excerpt", async () => {
 			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
+			const host = new URL(renderFeedFixture.link).hostname.replace(
+				/^www\./,
+				"",
+			);
 			await expect
-				.element(page.getByText(/most important AI breakthroughs/))
-				.toBeInTheDocument();
-		});
-
-		it("renders the author and the formatted publish date", async () => {
-			await render(VisualFeedCard, {
-				props: { feed: renderFeedFixture, onSelect: vi.fn() },
-			});
-
-			await expect.element(page.getByText("Alt AI Team")).toBeInTheDocument();
-			await expect.element(page.getByText("Dec 22, 2025")).toBeInTheDocument();
-		});
-
-		it("omits the excerpt paragraph when the feed has none", async () => {
-			await render(VisualFeedCard, {
-				props: {
-					feed: { ...renderFeedFixture, excerpt: "" },
-					onSelect: vi.fn(),
-				},
-			});
-
-			await expect
-				.element(page.getByText("Daily AI Recap"))
+				.element(page.getByText(`${host} · Dec 22, 2025`))
 				.toBeInTheDocument();
 			await expect
 				.element(page.getByText(/most important AI breakthroughs/))
 				.not.toBeInTheDocument();
 		});
-	});
 
-	describe("tags", () => {
-		it("renders at most the first two tags of mergedTagsLabel", async () => {
+		it("sets the title inside the picture frame when there is no picture", async () => {
 			await render(VisualFeedCard, {
-				props: {
-					feed: {
-						...renderFeedFixture,
-						mergedTagsLabel: "AI / Research / Ethics",
-					},
-					onSelect: vi.fn(),
-				},
-			});
-
-			// Scoped to the tag container: "AI" and "ethics" also occur in the
-			// title / excerpt / author, so an unscoped text query would pass on
-			// the wrong element and never notice the slice(0, 2).
-			const tags = page.getByTestId("tags-container");
-			await expect
-				.element(tags.getByText("AI", { exact: true }))
-				.toBeInTheDocument();
-			await expect
-				.element(tags.getByText("Research", { exact: true }))
-				.toBeInTheDocument();
-			await expect
-				.element(tags.getByText("Ethics", { exact: true }))
-				.not.toBeInTheDocument();
-		});
-
-		it("omits the tag container when the feed has no tags", async () => {
-			await render(VisualFeedCard, {
-				props: {
-					feed: { ...renderFeedFixture, mergedTagsLabel: "" },
-					onSelect: vi.fn(),
-				},
+				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
 			await expect
-				.element(page.getByText("Daily AI Recap"))
-				.toBeInTheDocument();
-			await expect
-				.element(page.getByTestId("tags-container"))
-				.not.toBeInTheDocument();
+				.element(page.getByTestId("tile-image-fallback"))
+				.toHaveTextContent("Daily AI Recap");
+			expect(page.getByTestId("tile-title").elements()).toHaveLength(1);
 		});
 	});
 
 	describe("read state", () => {
-		it("shows the read indicator when the feed is read", async () => {
+		it("says Read under a read tile", async () => {
 			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, isRead: true, onSelect: vi.fn() },
 			});
 
-			await expect.element(page.getByText("Read")).toBeInTheDocument();
-		});
-
-		it("hides the read indicator when the feed is unread", async () => {
-			await render(VisualFeedCard, {
-				props: { feed: renderFeedFixture, isRead: false, onSelect: vi.fn() },
-			});
-
 			await expect
-				.element(page.getByText("Daily AI Recap"))
-				.toBeInTheDocument();
-			await expect.element(page.getByText("Read")).not.toBeInTheDocument();
+				.element(page.getByTestId("gallery-tile"))
+				.toHaveAttribute("data-read", "true");
+			await expect.element(page.getByText(/· Read$/)).toBeInTheDocument();
 		});
 
 		it("defaults to unread when isRead is omitted", async () => {
@@ -176,9 +117,9 @@ describe("VisualFeedCard", () => {
 			});
 
 			await expect
-				.element(page.getByText("Daily AI Recap"))
-				.toBeInTheDocument();
-			await expect.element(page.getByText("Read")).not.toBeInTheDocument();
+				.element(page.getByTestId("gallery-tile"))
+				.toHaveAttribute("data-read", "false");
+			expect(page.getByText(/Read$/).query()).toBeNull();
 		});
 	});
 
@@ -207,13 +148,13 @@ describe("VisualFeedCard", () => {
 	});
 
 	describe("image pipeline", () => {
-		it("shows the fallback gradient and never loads when the feed has no image", async () => {
+		it("shows the fallback and never loads when the feed has no image", async () => {
 			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.toBeInTheDocument();
 
 			// An imageless card must not spend proxy rate-limit budget.
@@ -228,11 +169,11 @@ describe("VisualFeedCard", () => {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
-			const image = page.getByTestId("card-image");
+			const image = page.getByTestId("tile-image");
 			await expect.element(image).toBeInTheDocument();
 			await expect.element(image).toHaveAttribute("src", PROXY_URL);
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.not.toBeInTheDocument();
 
 			expect(loadProxyImageDefault).toHaveBeenCalledWith(
@@ -241,7 +182,7 @@ describe("VisualFeedCard", () => {
 			);
 		});
 
-		it("falls back to the gradient when the proxy load resolves absent", async () => {
+		it("falls back when the proxy load resolves absent", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "absent" });
 
 			await render(VisualFeedCard, {
@@ -259,14 +200,14 @@ describe("VisualFeedCard", () => {
 				expect(loadProxyImageDefault).toHaveBeenCalledTimes(1),
 			);
 			await expect
-				.element(page.getByTestId("image-loading"))
+				.element(page.getByTestId("tile-image-loading"))
 				.not.toBeInTheDocument();
 
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.toBeInTheDocument();
 			await expect
-				.element(page.getByTestId("card-image"))
+				.element(page.getByTestId("tile-image"))
 				.not.toBeInTheDocument();
 		});
 
@@ -287,10 +228,10 @@ describe("VisualFeedCard", () => {
 			);
 
 			await expect
-				.element(page.getByTestId("image-loading"))
+				.element(page.getByTestId("tile-image-loading"))
 				.toBeInTheDocument();
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.not.toBeInTheDocument();
 		});
 
@@ -361,7 +302,7 @@ describe("VisualFeedCard", () => {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
-			const image = page.getByTestId("card-image");
+			const image = page.getByTestId("tile-image");
 			await expect.element(image).toBeInTheDocument();
 			// The rendered src is the URL that was actually probed — the same
 			// string a preload hint would name, which is the point of handing
@@ -396,7 +337,7 @@ describe("VisualFeedCard", () => {
 				timeout: 8000,
 			});
 			await expect
-				.element(page.getByTestId("card-image"), { timeout: 8000 })
+				.element(page.getByTestId("tile-image"), { timeout: 8000 })
 				.toBeInTheDocument();
 		});
 
@@ -416,10 +357,10 @@ describe("VisualFeedCard", () => {
 				timeout: 8000,
 			});
 			await expect
-				.element(page.getByTestId("image-loading"))
+				.element(page.getByTestId("tile-image-loading"))
 				.toBeInTheDocument();
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.not.toBeInTheDocument();
 		});
 
@@ -455,7 +396,7 @@ describe("VisualFeedCard", () => {
 			expect(gapMs).toBeGreaterThanOrEqual(4900);
 
 			await expect
-				.element(page.getByTestId("card-image"), { timeout: 8000 })
+				.element(page.getByTestId("tile-image"), { timeout: 8000 })
 				.toBeInTheDocument();
 		});
 
@@ -472,7 +413,7 @@ describe("VisualFeedCard", () => {
 			});
 
 			await expect
-				.element(page.getByTestId("image-fallback"), { timeout: 12000 })
+				.element(page.getByTestId("tile-image-fallback"), { timeout: 12000 })
 				.toBeInTheDocument();
 			expect(resolveOgImage).toHaveBeenCalledTimes(MAX_RESOLVE_ATTEMPTS);
 		});
@@ -485,7 +426,7 @@ describe("VisualFeedCard", () => {
 			});
 
 			await expect
-				.element(page.getByTestId("image-fallback"))
+				.element(page.getByTestId("tile-image-fallback"))
 				.toBeInTheDocument();
 			await settle();
 			expect(resolveOgImage).toHaveBeenCalledTimes(1);
@@ -507,7 +448,7 @@ describe("VisualFeedCard", () => {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
-			await expect.element(page.getByTestId("card-image")).toBeInTheDocument();
+			await expect.element(page.getByTestId("tile-image")).toBeInTheDocument();
 			expect(loadProxyImageDefault).toHaveBeenCalledTimes(1);
 
 			await rerender({
@@ -515,7 +456,7 @@ describe("VisualFeedCard", () => {
 			});
 
 			await settle();
-			const painted = page.getByTestId("card-image");
+			const painted = page.getByTestId("tile-image");
 			await expect.element(painted).toBeInTheDocument();
 			await expect
 				.element(painted)

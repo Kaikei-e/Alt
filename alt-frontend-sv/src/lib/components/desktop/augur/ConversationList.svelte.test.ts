@@ -51,7 +51,7 @@ describe("ConversationList", () => {
 			.toBeInTheDocument();
 	});
 
-	it("renders conversations with proper singular/plural turn counts", async () => {
+	it("renders conversations with proper singular/plural message counts", async () => {
 		await render(ConversationList, {
 			props: {
 				conversations: sampleConversations,
@@ -72,7 +72,7 @@ describe("ConversationList", () => {
 		await expect
 			.element(page.getByText("One question asked"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText(/1\s+turn\b/)).toBeInTheDocument();
+		await expect.element(page.getByText(/1 message\b/)).toBeInTheDocument();
 
 		await expect
 			.element(page.getByText("Multi Turn Deep Dive"))
@@ -80,7 +80,7 @@ describe("ConversationList", () => {
 		await expect
 			.element(page.getByText("Follow up answer"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText(/4\s+turns\b/)).toBeInTheDocument();
+		await expect.element(page.getByText(/4 messages\b/)).toBeInTheDocument();
 	});
 
 	it("calls onOpen(id) when a conversation row is clicked", async () => {
@@ -125,15 +125,16 @@ describe("ConversationList", () => {
 			},
 		});
 
-		const deleteBtn = page.getByRole("button", {
-			name: "Delete conversation",
-		});
-		await deleteBtn.click();
+		await page
+			.getByRole("button", {
+				name: "Delete conversation: Single Turn Inquiry",
+			})
+			.click();
 		expect(onDelete).not.toHaveBeenCalled();
 
 		await page
-			.getByRole("dialog")
-			.getByRole("button", { name: "Delete" })
+			.getByRole("group", { name: "Delete this conversation?" })
+			.getByRole("button", { name: "Delete conversation" })
 			.click();
 
 		expect(onDelete).toHaveBeenCalledWith("conv-1");

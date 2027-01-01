@@ -620,6 +620,65 @@ describe("ArticleCaptureBar", () => {
 			).toBeTruthy();
 		});
 
+		describe("when a closing form moves the rows under a second tap", () => {
+			const press = (name: string, nth = 0) =>
+				(
+					page.getByRole("button", { name, exact: true }).elements()[
+						nth
+					] as HTMLElement
+				).click();
+
+			/** Two open questions, one under the other. */
+			const openTwo = async () => {
+				const { articleId, annotationId } = ids();
+				const next = `${annotationId}-next`;
+				vi.mocked(listArticleAnnotations).mockResolvedValue([
+					question(articleId, annotationId),
+					question(articleId, next),
+				]);
+				vi.mocked(listTakeaways).mockResolvedValue(
+					listing([listed(annotationId), listed(next)]),
+				);
+				await render(ArticleCaptureBar, { props: { articleId } });
+				await expect.element(resolve.first()).toBeInTheDocument();
+				await settle();
+			};
+
+			it("does not remove the next one after Cancel", async () => {
+				vi.mocked(deleteArticleAnnotation).mockResolvedValue(undefined);
+				await openTwo();
+				press("Resolve");
+				await settle();
+				press("Cancel");
+				press("Remove takeaway", 1);
+				expect(deleteArticleAnnotation).not.toHaveBeenCalled();
+
+				await new Promise((done) => setTimeout(done, 600));
+				press("Remove takeaway", 1);
+				expect(deleteArticleAnnotation).toHaveBeenCalledOnce();
+			});
+
+			it("does not resolve another one with nothing written", async () => {
+				await openTwo();
+				press("Resolve");
+				await settle();
+				press("Resolve", 1);
+				await settle();
+				press("Save");
+				expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+			});
+
+			it("keeps the written note when Resolve is pressed again", async () => {
+				await openTwo();
+				press("Resolve");
+				const note = page.getByRole("textbox", { name: "Resolution note" });
+				await note.fill("Fuel is for tests");
+				press("Resolve");
+				await expect.element(note).toHaveValue("Fuel is for tests");
+				await expect.element(note).toHaveFocus();
+			});
+		});
+
 		it("offers no Resolve for a question the listing does not have", async () => {
 			await show(() => [listing()]);
 

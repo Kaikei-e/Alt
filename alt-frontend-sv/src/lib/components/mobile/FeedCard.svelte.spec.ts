@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
-import { formatPublishedDate } from "#lib/utils/feed.js";
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
 import FeedCard from "./FeedCard.svelte";
 
@@ -27,20 +26,12 @@ describe("FeedCard", () => {
 			.toBeInTheDocument();
 	});
 
-	it("shows when the article arrived", async () => {
+	it("names the source by the host of the link", async () => {
 		await render(FeedCard, {
-			props: {
-				feed: renderFeedFixture,
-				isReadStatus: false,
-				setIsReadStatus: vi.fn(),
-			},
+			props: { feed: renderFeedFixture, setIsReadStatus: vi.fn() },
 		});
 
-		await expect
-			.element(
-				page.getByText(formatPublishedDate(renderFeedFixture.created_at)),
-			)
-			.toBeInTheDocument();
+		await expect.element(page.getByText(/^alt\.ai/)).toBeInTheDocument();
 	});
 
 	it("calls setIsReadStatus with normalized URL when Mark as read is clicked", async () => {
@@ -63,7 +54,7 @@ describe("FeedCard", () => {
 		);
 	});
 
-	it("calls onSelect with the feed when Show Details is clicked", async () => {
+	it("calls onSelect with the feed when the row is pressed", async () => {
 		const onSelect = vi.fn();
 		await render(FeedCard, {
 			props: {
@@ -74,12 +65,28 @@ describe("FeedCard", () => {
 			},
 		});
 
-		const detailsButton = page.getByRole("button", {
-			name: /show details/i,
-		});
-		await detailsButton.click();
+		await page
+			.getByRole("button", { name: `Open ${renderFeedFixture.title}` })
+			.click();
 
 		expect(onSelect).toHaveBeenCalledWith(renderFeedFixture);
+	});
+
+	it("offers nothing to mark on a row that is already read", async () => {
+		await render(FeedCard, {
+			props: {
+				feed: renderFeedFixture,
+				isRead: true,
+				setIsReadStatus: vi.fn(),
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("feed-card-container"))
+			.toBeInTheDocument();
+		expect(
+			page.getByRole("button", { name: /mark as read/i }).query(),
+		).toBeNull();
 	});
 
 	it("renders nothing when feed is already read", async () => {
@@ -91,6 +98,8 @@ describe("FeedCard", () => {
 			},
 		});
 
-		await expect.element(page.getByTestId("feed-card")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("feed-card-container"))
+			.not.toBeInTheDocument();
 	});
 });

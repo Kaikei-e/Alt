@@ -178,11 +178,13 @@ test.describe("going back to a long list", () => {
 		await servePages(page, CONNECT_RPC_PATHS.getAllFeeds, feedPages);
 		await servePages(page, CONNECT_RPC_PATHS.getUnreadFeeds, feedPages);
 		await gotoMobileRoute(page, "feeds/visual-preview");
-		await page.getByLabel("Unread Only").check();
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
 		const y = await readDown(page);
 		await leaveAndComeBack(page);
 		await expectSamePlace(page, y);
-		await expect(page.getByLabel("Unread Only")).toBeChecked();
+		await expect(
+			page.getByRole("button", { name: "Unread", exact: true }),
+		).toHaveAttribute("aria-pressed", "true");
 	});
 
 	test("starts from page one when the list was left over 30 minutes ago", async ({
@@ -212,7 +214,7 @@ test.describe("going back to a long list", () => {
 		await leaveAndComeBack(page);
 
 		await page
-			.getByRole("button", { name: "Mark as Read: Dispatch 45", exact: true })
+			.getByRole("button", { name: "Mark as read: Dispatch 45", exact: true })
 			.click();
 		await expect(rowTitle(page, 45)).toHaveCount(0);
 		// Presses are dropped for a moment after a row leaves.
@@ -221,7 +223,7 @@ test.describe("going back to a long list", () => {
 			if (!(await overlay.isVisible())) {
 				await page
 					.getByRole("button", {
-						name: "Show details: Dispatch 46",
+						name: "Open Dispatch 46",
 						exact: true,
 					})
 					.click({ timeout: 1000 });

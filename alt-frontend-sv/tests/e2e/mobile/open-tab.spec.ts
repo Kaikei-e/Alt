@@ -117,7 +117,7 @@ test.describe("a tab that stays open across deploys", () => {
 		await deploy(page);
 		const documents = documentsRequested(page);
 
-		await page.getByRole("button", { name: "Remove from clippings" }).tap();
+		await page.getByRole("button", { name: /^Remove from Favorites/ }).tap();
 
 		await expect.poll(() => removed).toEqual(["https://example.com/clipping"]);
 		await expect(page.getByText("Example Clipping")).toBeHidden();

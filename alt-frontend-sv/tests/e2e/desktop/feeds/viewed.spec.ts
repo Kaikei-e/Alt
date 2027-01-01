@@ -7,7 +7,7 @@ import {
 import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillConnectError, fulfillJson } from "../../utils/mockHelpers";
 
-test.describe("Desktop Morgue Desk (Viewed Feeds)", () => {
+test.describe("Desktop Viewed", () => {
 	test.beforeEach(async ({ page }) => {
 		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
 			fulfillJson(route, CONNECT_ARTICLE_CONTENT_RESPONSE),

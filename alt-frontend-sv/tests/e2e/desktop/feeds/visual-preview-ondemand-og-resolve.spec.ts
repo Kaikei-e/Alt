@@ -82,7 +82,7 @@ async function stubFeedLists(page: import("@playwright/test").Page) {
 	);
 }
 
-test.describe("Visual Preview — on-demand OG image resolution", () => {
+test.describe("Gallery — on-demand OG image resolution", () => {
 	test("a card with no proxy URL resolves one on viewport entry and shows the image", async ({
 		page,
 	}) => {
@@ -108,10 +108,12 @@ test.describe("Visual Preview — on-demand OG image resolution", () => {
 
 		// The whole point: the image arrives even though the feed list carried no
 		// proxy URL, and it arrives without the card ever having an articleId.
-		await expect(card.locator('[data-testid="card-image"]')).toBeVisible({
+		await expect(card.locator('[data-testid="tile-image"]')).toBeVisible({
 			timeout: 15000,
 		});
-		await expect(card.locator('[data-testid="image-fallback"]')).toHaveCount(0);
+		await expect(
+			card.locator('[data-testid="tile-image-fallback"]'),
+		).toHaveCount(0);
 
 		expect(resolveRequests.length).toBeGreaterThan(0);
 		expect(resolveRequests.flat()).toContain("feed-1");
@@ -147,7 +149,9 @@ test.describe("Visual Preview — on-demand OG image resolution", () => {
 		const card = feedsPage.getFeedCardByTitle("AI Trends");
 		await expect(card).toBeVisible({ timeout: 15000 });
 
-		await expect(card.locator('[data-testid="image-fallback"]')).toBeVisible({
+		await expect(
+			card.locator('[data-testid="tile-image-fallback"]'),
+		).toBeVisible({
 			timeout: 15000,
 		});
 

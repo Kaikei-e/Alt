@@ -6,8 +6,8 @@ import {
 import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillJson } from "../../utils/mockHelpers";
 
-test.describe("mobile feeds routes - viewed (Morgue Desk)", () => {
-	test("viewed page shows empty morgue state", async ({
+test.describe("mobile feeds routes - viewed", () => {
+	test("viewed page shows its empty state", async ({
 		page,
 		mobileViewedPage,
 	}) => {

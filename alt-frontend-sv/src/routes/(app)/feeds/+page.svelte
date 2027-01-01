@@ -1,17 +1,18 @@
 <script lang="ts">
-import { getContext, onMount } from "svelte";
+import { getContext, onMount, tick } from "svelte";
 import {
 	listSubscriptionsClient,
 	updateFeedReadStatusClient,
 } from "#lib/api/client/feeds.js";
-import DesktopFeedCard from "#lib/components/desktop/feeds/DesktopFeedCard.svelte";
-import FeedFilters from "#lib/components/desktop/feeds/FeedFilters.svelte";
 import FeedGrid from "#lib/components/desktop/feeds/FeedGrid.svelte";
+import FeedSourceExcludeFilter from "#lib/components/desktop/feeds/FeedSourceExcludeFilter.svelte";
 import type { FeedGridApi } from "#lib/components/desktop/feeds/feed-grid-types.js";
 import EmptyFeedState from "#lib/components/mobile/EmptyFeedState.svelte";
 import FeedCard from "#lib/components/mobile/FeedCard.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
+import { createDispatchSession } from "#lib/components/mobile/feeds/swipe/dispatch-session.svelte.js";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
+import { dayLabel } from "#lib/feeds/list-labels.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
 import { rememberOnBack } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
@@ -28,7 +29,12 @@ import {
 } from "#lib/stores/connection-recovery.svelte.js";
 import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { isDesktop, isMobile } from "#lib/stores/viewport.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
 import Toast from "#lib/ui/Toast.svelte";
+import { getEffectiveDomain } from "#lib/utils/feed-source-filter.js";
 
 interface PageData {
 	initialFeeds?: RenderFeed[];
@@ -70,30 +76,10 @@ rememberOnBack(
 	},
 );
 let feedGridApi = $state<FeedGridApi | null>(null);
+let root = $state<HTMLDivElement>();
 let feedSources = $state<ConnectFeedSource[]>([]);
 let isProcessingMarkAsRead = $state(false);
 let isMarkingAsRead = $state(false);
-let revealed = $state(false);
-
-/**
- * What a screen reader hears when a dispatch leaves the wire.
- *
- * Marking read removes a card and changes nothing else on the page, so without
- * this the only feedback is visual. The phone list carried it; the desk grid
- * did not, and the desk grid has the same silent removal in its detail modal.
- * One region now serves both.
- */
-let liveRegionMessage = $state("");
-let liveRegionTimer: ReturnType<typeof setTimeout> | null = null;
-
-function announce(message: string, holdMs: number) {
-	if (liveRegionTimer) clearTimeout(liveRegionTimer);
-	liveRegionMessage = message;
-	liveRegionTimer = setTimeout(() => {
-		liveRegionMessage = "";
-		liveRegionTimer = null;
-	}, holdMs);
-}
 
 /**
  * The server-rendered first screen, handed to the grid so the reader sees
@@ -106,12 +92,25 @@ function announce(message: string, holdMs: number) {
  */
 const seededFeeds = $derived(arrivedOnPhone ? (data.initialFeeds ?? []) : []);
 
-const dateStr = new Date().toLocaleDateString("en-US", {
-	weekday: "long",
-	year: "numeric",
-	month: "long",
-	day: "numeric",
+const SHOWN = [
+	{ value: true, label: "Unread" },
+	{ value: false, label: "All" },
+];
+
+const hiddenDomain = $derived.by(() => {
+	const source = feedSources.find((s) =>
+		filters.excludedFeedLinkIds.includes(s.id),
+	);
+	return source ? getEffectiveDomain(source.url) : null;
 });
+
+function showUnread(unreadOnly: boolean) {
+	filters = { ...filters, unreadOnly };
+}
+
+function hideSources(excludedFeedLinkIds: string[]) {
+	filters = { ...filters, excludedFeedLinkIds };
+}
 
 async function loadFeedSources() {
 	try {
@@ -122,10 +121,25 @@ async function loadFeedSources() {
 }
 
 onMount(() => {
-	requestAnimationFrame(() => {
-		revealed = true;
-	});
 	void loadFeedSources();
+});
+
+// Nothing waits behind Undo once the reader can no longer press it.
+onMount(() => {
+	const flush = () => {
+		session.flush({ keepalive: true });
+		withdrawOffer();
+	};
+	const onVisibility = () => {
+		if (document.visibilityState === "hidden") flush();
+	};
+	window.addEventListener("pagehide", flush);
+	document.addEventListener("visibilitychange", onVisibility);
+	return () => {
+		window.removeEventListener("pagehide", flush);
+		document.removeEventListener("visibilitychange", onVisibility);
+		session.flush();
+	};
 });
 
 // Safari drops connections after a long spell in the background. One recovery
@@ -152,19 +166,18 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 		onMarkAsRead: handleMarkAsReadInOverlay,
 		isMarkingAsRead: () => isMarkingAsRead || isProcessingMarkAsRead,
 		onArticleIdResolved: (url, articleId) => {
+			articleIdOf.set(url, articleId);
 			feedGridApi?.setFeedArticleId(url, articleId);
 		},
 		onArticlesRead: (articleIds) => {
+			settle(
+				failedUrls.filter((url) =>
+					articleIds.includes(articleIdOf.get(url) ?? ""),
+				),
+			);
 			feedGridApi?.markFeedReadByArticleIds(articleIds);
 		},
 	});
-}
-
-function handleFilterChange(newFilters: {
-	unreadOnly: boolean;
-	excludedFeedLinkIds: string[];
-}) {
-	filters = newFilters;
 }
 
 async function handleMarkAsReadInOverlay(item: ReaderArticleItem) {
@@ -172,41 +185,130 @@ async function handleMarkAsReadInOverlay(item: ReaderArticleItem) {
 
 	try {
 		isMarkingAsRead = true;
+		// Its message takes the place of the one that offers Undo.
+		session.flush();
 		await updateFeedReadStatusClient(item.url);
 		handleMarkAsRead(item.url, true);
-		announce("Feed marked as read", 1000);
+		markedUrls = [...markedUrls, item.url];
+		settle([item.url]);
+		toast.push("Marked as read", "success");
 	} catch (error) {
 		console.error("Failed to mark feed as read:", error);
-		announce(MARK_AS_READ_FAILED_MESSAGE, 4000);
+		// The overlay covers the list, so a notice down there would not be seen.
 		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error");
 	} finally {
 		isMarkingAsRead = false;
 	}
 }
 
-/**
- * The card's own "Mark as Read".
- *
- * Optimistic, unlike the overlay's: a tap on a card in a list has to answer
- * instantly, and there is no open overlay whose contents would have to be walked
- * back. `restoreFeedByUrl` is the undo — before this the phone list rolled back
- * by deleting from its own read-set, and the grid had no equivalent, so the
- * only rollback available would have been a full refresh.
- */
-async function handleMarkAsReadFromCard(feedUrl: string) {
-	if (!feedGridApi) return;
+// The server cannot mark an article unread, so a row's mark waits here until Undo is gone.
+const session = createDispatchSession({
+	onPass: commitMarkAsRead,
+	onQueue: commitMarkAsRead,
+});
+let offer: { id: string; url: string } | null = null;
 
-	handleMarkAsRead(feedUrl, false);
-	announce("Feed marked as read", 1000);
+/** Marked on this visit: kept off the list while a fresh copy of it still says unread. */
+let markedUrls = $state<string[]>([]);
+let failedUrls = $state<string[]>([]);
 
+const hiddenUrls = $derived(new Set(markedUrls));
+
+const articleIdOf = new Map<string, string>();
+
+function settle(urls: string[]) {
+	failedUrls = failedUrls.filter((url) => !urls.includes(url));
+}
+
+function withdrawOffer() {
+	if (offer) toast.remove(offer.id);
+	offer = null;
+}
+
+// A failed row that the list no longer holds still has to be spoken of.
+const unplacedFailure = $derived(
+	failedUrls.find((url) => !feedGridApi?.getFeedByUrl(url)),
+);
+
+async function commitMarkAsRead(
+	feedUrl: string,
+	options?: { keepalive?: boolean },
+) {
 	try {
-		await updateFeedReadStatusClient(feedUrl);
+		await (options
+			? updateFeedReadStatusClient(feedUrl, options)
+			: updateFeedReadStatusClient(feedUrl));
 	} catch (e) {
 		console.error("Failed to mark feed as read:", e);
-		feedGridApi.restoreFeedByUrl(feedUrl);
-		announce(MARK_AS_READ_FAILED_MESSAGE, 4000);
-		toast.push(MARK_AS_READ_FAILED_MESSAGE, "error");
+		putBack(feedUrl);
+		if (offer?.url === feedUrl) withdrawOffer();
+		failedUrls = [...failedUrls, feedUrl];
 	}
+}
+
+function putBack(feedUrl: string) {
+	markedUrls = markedUrls.filter((url) => url !== feedUrl);
+	feedGridApi?.restoreFeedByUrl(feedUrl);
+}
+
+function takeOff(feedUrl: string) {
+	settle([feedUrl]);
+	const articleId = feedGridApi?.getFeedByUrl(feedUrl)?.articleId;
+	if (articleId) articleIdOf.set(feedUrl, articleId);
+	const place = focusedRow();
+	// In this order: a row already held back would not be found to remove.
+	handleMarkAsRead(feedUrl);
+	markedUrls = [...markedUrls, feedUrl];
+	if (place >= 0) void focusRow(place);
+}
+
+function rows() {
+	return Array.from(
+		root?.querySelectorAll<HTMLElement>(
+			'[data-testid="feed-card-container"]',
+		) ?? [],
+	);
+}
+
+function focusedRow() {
+	return rows().findIndex((row) => row.contains(document.activeElement));
+}
+
+// The button that had the focus leaves with its row.
+async function focusRow(place: number) {
+	await tick();
+	if (document.activeElement !== document.body) return;
+	const left = rows();
+	const row = left[place] ?? left[place - 1];
+	(row?.querySelector<HTMLElement>(".open") ?? root)?.focus({
+		preventScroll: true,
+	});
+}
+
+function handleMarkAsReadFromCard(feedUrl: string) {
+	if (!feedGridApi) return;
+
+	takeOff(feedUrl);
+	session.dismiss(feedUrl);
+	const id = toast.push("Marked as read", "success", {
+		action: { label: "Undo", run: undoMarkAsRead },
+	});
+	offer = { id, url: feedUrl };
+}
+
+function undoMarkAsRead() {
+	const restored = session.undo();
+	if (restored) putBack(restored.link);
+}
+
+function dismissToast(id: string) {
+	toast.remove(id);
+	if (id === offer?.id) session.flush();
+}
+
+function retryMarkAsRead(feedUrl: string) {
+	takeOff(feedUrl);
+	void commitMarkAsRead(feedUrl);
 }
 
 function handleMarkAsRead(feedUrl: string, fromOverlay = false) {
@@ -242,246 +344,109 @@ function handleMarkAsRead(feedUrl: string, fromOverlay = false) {
 function handleFeedGridReady(api: FeedGridApi) {
 	feedGridApi = api;
 }
-
-/**
- * A column of dispatches on a phone, a grid from `lg` up.
- *
- * Two class strings before this: the grid default (`grid-cols-2
- * md:grid-cols-3 lg:grid-cols-3 gap-4`, whose two-column narrow half was dead
- * code — that arm only ever rendered on a desktop) and the phone list's
- * `flex flex-col`. A single-column grid with no gap is that flex column, so one
- * breakpoint holds both, and `lg:grid-cols-3` stays spelled out because "three
- * across on a wide screen, not four" is a decision someone made on purpose.
- */
-const WIRE_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 </script>
 
 <svelte:head>
-	<title>Feeds - Alt</title>
+	<title>Library - Alt</title>
 </svelte:head>
 
-<Toast items={toast.items} onDismiss={toast.remove} />
+<Toast items={toast.items} onDismiss={dismissToast} />
 
-<div
-	aria-live="assertive"
-	aria-atomic="true"
-	class="sr-only"
->
-	{liveRegionMessage}
-</div>
+<!-- One list at every width: only the filter control differs, so a rotation keeps the list. -->
+<div class="a-page" bind:this={root} tabindex="-1">
+	<ScreenHeader title="Library">
+		{#snippet action()}
+			{#if isDesktop()}
+				<div class="tools">
+					<Segmented label="Show" options={SHOWN} value={filters.unreadOnly} onchange={showUnread} />
+					<FeedSourceExcludeFilter
+						sources={feedSources}
+						excludedFeedLinkIds={filters.excludedFeedLinkIds}
+						onExclude={hideSources}
+						onClearExclusion={() => hideSources([])}
+					/>
+				</div>
+			{:else}
+				<MobileFeedExcludeFilter
+					sources={feedSources}
+					excludedFeedLinkIds={filters.excludedFeedLinkIds}
+					unreadOnly={filters.unreadOnly}
+					onUnreadChange={showUnread}
+					onExclude={hideSources}
+					onClearExclusion={() => hideSources([])}
+				/>
+			{/if}
+		{/snippet}
+	</ScreenHeader>
 
-<!--
-	One header, one list.
-
-	This page used to be an `{#if isDesktop()}` with a `<FeedGrid>` on one side
-	and a 562-line `FeedsClient` on the other — two implementations of "the wire,
-	paginated by cursor", each holding its own feeds, cursor, read-set and
-	infinite-scroll sentinel. Rotating the phone flipped the branch, destroyed
-	the live one and mounted the other from nothing: page one fetched again,
-	every scrolled-to page gone, and articles the reader had marked read back on
-	the wire.
-
-	What is left inside a branch is what genuinely differs — the filter control,
-	and the card.
--->
-<div class="wire-page" class:revealed>
-	<header class="wire-header">
-		<span class="wire-date">{dateStr}</span>
-		<h1 class="wire-title">Feeds</h1>
-		<div class="wire-rule" aria-hidden="true"></div>
-	</header>
-
-	{#if isDesktop()}
-		<FeedFilters
-			unreadOnly={filters.unreadOnly}
-			excludedFeedLinkIds={filters.excludedFeedLinkIds}
-			{feedSources}
-			onFilterChange={handleFilterChange}
-		/>
-	{:else}
-		<!--
-			The phone gets the source exclusion only: it arrives on the unread wire already.
-			Both write the same `filters.excludedFeedLinkIds` the grid reads, so
-			an exclusion set on one side is still set after a rotation — it used to
-			be two separate arrays that never met.
-		-->
-		<MobileFeedExcludeFilter
-			sources={feedSources}
-			excludedFeedLinkIds={filters.excludedFeedLinkIds}
-			onExclude={(ids: string[]) =>
-				(filters = { ...filters, excludedFeedLinkIds: ids })}
-			onClearExclusion={() =>
-				(filters = { ...filters, excludedFeedLinkIds: [] })}
-		/>
+	{#if !isDesktop() && hiddenDomain}
+		<div class="hiding">
+			<span class="t-meta slate">Hiding {hiddenDomain}</span>
+			<Button
+				variant="quiet"
+				aria-label="Stop hiding {hiddenDomain}"
+				data-testid="exclude-chip-active"
+				onclick={() => hideSources([])}
+			>Show</Button>
+		</div>
 	{/if}
 
-	<div class="wire-body">
-		<FeedGrid
-			onSelectFeed={handleSelectFeed}
-			unreadOnly={filters.unreadOnly}
-			excludedFeedLinkIds={filters.excludedFeedLinkIds}
-			excludeQueued={filters.unreadOnly}
-			onReady={handleFeedGridReady}
-			initialFeeds={seededFeeds}
-			gridClass={WIRE_LIST_CLASS}
-			gridTestId="virtual-feed-list"
-			emptyText="No dispatches on the wire"
-			loadingText="Retrieving dispatches"
-		>
-			{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
-				{#if isDesktop()}
-					<DesktopFeedCard {feed} {isRead} {onSelect} />
-				{:else}
-					<FeedCard
-						{feed}
-						isReadStatus={false}
-						setIsReadStatus={(feedLink: string) =>
-							void handleMarkAsReadFromCard(feedLink)}
-						{onSelect}
-					/>
-				{/if}
+	{#if unplacedFailure}
+		<Notice tone="bad">
+			{MARK_AS_READ_FAILED_MESSAGE}
+			{#snippet action()}
+				<Button variant="quiet" onclick={() => retryMarkAsRead(unplacedFailure)}>Retry</Button>
 			{/snippet}
+		</Notice>
+	{/if}
 
-			<!--
-				The phone arm shipped a labelled empty region that says what to do
-				next; the desk grid had the sentence "No dispatches on the wire"
-				and no way forward. Keeping the better of the two at both widths.
-			-->
-			{#snippet emptyContent()}
-				<EmptyFeedState />
-			{/snippet}
+	<FeedGrid
+		onSelectFeed={handleSelectFeed}
+		unreadOnly={filters.unreadOnly}
+		excludedFeedLinkIds={filters.excludedFeedLinkIds}
+		excludeQueued={filters.unreadOnly}
+		onReady={handleFeedGridReady}
+		initialFeeds={seededFeeds}
+		gridClass=""
+		gridTestId="virtual-feed-list"
+		loadingText="Loading your library"
+		groupOf={(feed) => dayLabel(feed.created_at)}
+		{hiddenUrls}
+	>
+		{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
+			<FeedCard
+				{feed}
+				{isRead}
+				setIsReadStatus={handleMarkAsReadFromCard}
+				{onSelect}
+				failed={failedUrls.includes(feed.normalizedUrl)}
+				onRetry={() => retryMarkAsRead(feed.normalizedUrl)}
+			/>
+		{/snippet}
 
-			<!--
-				And the phone arm's skeleton, for the same reason: a shimmer that
-				is the shape of the answer reads better than a line of italics,
-				at either width.
-			-->
-			{#snippet loadingContent()}
-				<div class={WIRE_LIST_CLASS} aria-hidden="true">
-					{#each Array(5) as _, i}
-						<div class="skeleton-entry" style="animation-delay: {i * 80}ms;">
-							<div class="skeleton-line skeleton-line--title"></div>
-							<div class="skeleton-line skeleton-line--full"></div>
-							<div class="skeleton-line skeleton-line--short"></div>
-						</div>
-					{/each}
-				</div>
-			{/snippet}
-		</FeedGrid>
-	</div>
+		{#snippet emptyContent()}
+			<EmptyFeedState />
+		{/snippet}
+	</FeedGrid>
 </div>
 
 <style>
-	.sr-only {
-		position: absolute;
-		left: -10000px;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-	}
-
-	.wire-page {
-		opacity: 0;
-		transform: translateY(6px);
-		transition:
-			opacity 0.4s ease,
-			transform 0.4s ease;
-	}
-
-	.wire-page.revealed {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	/*
-		The two headers differed only in type size and padding — presentation, so
-		it belongs in a media query rather than in a branch that rebuilds the DOM.
-	*/
-	.wire-header {
-		padding: 1rem 1.25rem 0;
-	}
-
-	.wire-body {
-		/* The phone list held its dispatches to a readable measure; the desk grid runs the full column width. */
-		max-width: 42rem;
-		padding: 0 1.25rem 1.25rem;
-		width: 100%;
+	.tools {
+		display: grid;
+		grid-template-columns: 11rem 15rem;
+		gap: var(--space-3);
 	}
 
 	@media (width >= 64rem) {
-		.wire-header {
-			padding: 1.5rem 0 0;
-		}
-
-		.wire-body {
-			max-width: none;
-			margin: 0;
-			padding: 0;
+		.a-page :global(.a-screen) {
+			align-items: center;
 		}
 	}
 
-	.wire-date {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.06em;
-	}
-
-	.wire-title {
-		font-family: var(--font-display);
-		font-size: 1.3rem;
-		font-weight: 700;
-		color: var(--alt-charcoal);
-		margin: 0.1rem 0 0;
-		line-height: 1.2;
-	}
-
-	@media (width >= 64rem) {
-		.wire-title {
-			font-size: 1.6rem;
-			font-weight: 800;
-			letter-spacing: -0.01em;
-			margin: 0.15rem 0 0;
-		}
-	}
-
-	.wire-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-top: 0.75rem;
-	}
-
-	.skeleton-entry {
-		padding: 0.75rem 0;
-		border-bottom: 1px solid var(--surface-border);
+	.hiding {
 		display: flex;
-		flex-direction: column;
-		gap: 0.35rem;
-	}
-
-	.skeleton-line {
-		height: 0.75rem;
-		background: var(--surface-2);
-	}
-
-	.skeleton-line--title {
-		width: 75%;
-		height: 1rem;
-	}
-
-	.skeleton-line--full {
-		width: 100%;
-	}
-
-	.skeleton-line--short {
-		width: 60%;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.wire-page {
-			opacity: 1;
-			transform: none;
-			transition: none;
-		}
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-4);
 	}
 </style>
