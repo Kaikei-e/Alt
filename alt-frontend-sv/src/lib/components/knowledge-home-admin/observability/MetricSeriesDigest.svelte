@@ -63,38 +63,26 @@ function formatBytes(n: number): string {
 	.digest {
 		display: inline-flex;
 		flex-wrap: wrap;
-		gap: 0.4rem;
+		gap: var(--space-1) var(--space-2);
 		align-items: baseline;
-		font-size: 0.74rem;
+		font-size: var(--text-meta);
 		color: var(--alt-slate);
+		overflow-wrap: anywhere;
 	}
-
 	.row {
 		display: inline-flex;
-		gap: 0.35rem;
+		gap: var(--space-1);
 		align-items: baseline;
 	}
-
 	.label {
 		color: var(--alt-charcoal);
-		font-variant-numeric: tabular-nums;
 	}
-
 	.value {
-		color: var(--alt-slate);
 		font-variant-numeric: tabular-nums;
 	}
-
-	.sep {
-		color: var(--obs-rule-strong, #b4ab9b);
-	}
-
+	.sep,
+	.empty,
 	.overflow {
-		color: var(--obs-muted, var(--alt-ash));
-		font-style: italic;
-	}
-
-	.empty {
-		color: var(--alt-ash);
+		color: var(--alt-slate);
 	}
 </style>

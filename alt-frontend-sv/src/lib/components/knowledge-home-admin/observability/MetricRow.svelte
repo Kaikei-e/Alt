@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { MetricResult } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
+import Status from "#lib/ui/Status.svelte";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import SLISparkline from "../SLISparkline.svelte";
 import MetricSeriesDigest from "./MetricSeriesDigest.svelte";
@@ -8,6 +9,7 @@ import { computeDelta, type SimpleSeries } from "./util";
 type Threshold = {
 	warn?: (v: number) => boolean;
 	value?: number; // optional sparkline reference line
+	text?: string;
 };
 
 let {
@@ -63,6 +65,13 @@ const deltaText = $derived(() => {
 	return { glyph, abs, pct, direction };
 });
 
+// These values are formatted with their own unit.
+const unitWord = $derived(
+	["ratio", "bool", "seconds", "bytes"].includes(metric?.unit ?? "")
+		? ""
+		: (metric?.unit ?? ""),
+);
+
 function formatValue(v: number | null, unit: string | undefined): string {
 	if (v == null || !Number.isFinite(v)) return "—";
 	if (unit === "bytes") return formatBytes(v);
@@ -90,14 +99,19 @@ function formatBytes(n: number): string {
 	class="row"
 	class:warn={warn()}
 	class:degraded={metric?.degraded}
-	aria-label="{label} {valueText()}{metric?.unit ? ` ${metric.unit}` : ''}"
+	aria-label="{label} {valueText()}{unitWord ? ` ${unitWord}` : ''}"
 >
 	<header class="row-head">
 		<span class="label">{label}</span>
+		{#if warn()}
+			<Status tone="warn" label={threshold?.text ? `Over ${threshold.text.toLowerCase()}` : "Over its limit"} />
+		{:else if threshold?.text}
+			<span class="limit">{threshold.text}</span>
+		{/if}
 		{#if deltaText()}
 			<span class="delta" data-direction={deltaText()!.direction}>
 				<span class="glyph" aria-hidden="true">{deltaText()!.glyph}</span>
-				<span class="delta-abs">{deltaText()!.abs}{metric?.unit && metric.unit !== 'ratio' && metric.unit !== 'bool' ? ` ${metric.unit}` : ''}</span>
+				<span class="delta-abs">{deltaText()!.abs}{unitWord ? ` ${unitWord}` : ''}</span>
 				{#if deltaText()!.pct}
 					<span class="delta-pct">{deltaText()!.pct}</span>
 				{/if}
@@ -109,8 +123,8 @@ function formatBytes(n: number): string {
 	<div class="row-body">
 		<span class="value">
 			<span class="value-num">{valueText()}</span>
-			{#if metric?.unit && metric.unit !== 'bool'}
-				<span class="value-unit">{metric.unit}</span>
+			{#if unitWord}
+				<span class="value-unit">{unitWord}</span>
 			{/if}
 		</span>
 		<span class="spark" aria-hidden="true">
@@ -143,169 +157,116 @@ function formatBytes(n: number): string {
 			rel="noreferrer noopener"
 			aria-label="Open {label} in Grafana"
 		>
-			⋯ open in Grafana
+			Open in Grafana
 		</a>
 	{/if}
 
 	{#if metric?.degraded}
-		<div class="reason" title={metric.reason}>{metric.reason || "degraded"}</div>
+		<div class="reason">{metric.reason || "degraded"}</div>
 	{/if}
 </article>
 
 <style>
 	.row {
 		display: grid;
-		grid-template-columns: 1fr;
-		gap: 0.1rem;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-1);
 		min-width: 0;
-		padding: 0.55rem 0 0.6rem;
-		border-bottom: 0.5px solid var(--obs-rule, var(--surface-border));
+		padding: var(--space-3) 0;
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
-
-	.row.degraded {
-		color: var(--obs-muted, var(--alt-ash));
+	.row.degraded,
+	.row.degraded .value {
+		color: var(--alt-slate);
 	}
-
 	.row.warn .value-num {
-		color: var(--obs-warn, var(--alt-warning));
-		font-weight: 600;
+		color: var(--alt-warning);
 	}
-
 	.row-head {
 		display: flex;
 		flex-wrap: wrap;
-		justify-content: space-between;
 		align-items: baseline;
-		gap: 0.25rem 0.75rem;
+		gap: var(--space-1) var(--space-3);
 		min-width: 0;
 	}
-
 	.label {
-		font-family: var(--font-body);
-		font-size: 0.68rem;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
+		margin-right: auto;
+		font-size: var(--text-ui);
+		font-weight: 600;
+	}
+	.limit,
+	.delta,
+	.reason,
+	.value-unit,
+	.dim {
+		font-size: var(--text-meta);
 		color: var(--alt-slate);
 	}
-
 	.delta {
 		display: inline-flex;
 		align-items: baseline;
-		gap: 0.35rem;
-		font-size: 0.74rem;
-		color: var(--alt-slate);
+		gap: var(--space-1);
 		font-variant-numeric: tabular-nums;
 	}
-
 	.delta[data-direction="up"] .glyph,
 	.delta[data-direction="up"] .delta-pct {
-		color: var(--obs-warn, var(--alt-warning));
+		color: var(--alt-warning);
 	}
-
 	.delta[data-direction="down"] .glyph,
 	.delta[data-direction="down"] .delta-pct {
-		color: var(--obs-good, var(--alt-success));
+		color: var(--alt-success);
 	}
-
-	.delta[data-direction="flat"] .glyph {
-		color: var(--alt-ash);
-	}
-
-	.delta-window {
-		color: var(--alt-ash);
-		font-size: 0.66rem;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-	}
-
 	.row-body {
 		display: grid;
-		grid-template-columns: minmax(7rem, auto) 150px 1fr;
+		grid-template-columns: minmax(0, auto) minmax(0, 1fr);
 		align-items: center;
-		gap: 0.9rem;
-		padding-top: 0.1rem;
+		gap: var(--space-2) var(--space-3);
 	}
-
 	.value {
-		font-family: var(--font-body);
 		font-variant-numeric: tabular-nums;
-		color: var(--alt-charcoal);
 	}
-
 	.value-num {
-		font-size: 1.05rem;
-		font-weight: 500;
+		font-size: var(--text-row);
+		font-weight: 600;
 	}
-
 	.value-unit {
-		font-size: 0.72rem;
-		color: var(--alt-ash);
-		margin-left: 0.35ch;
+		margin-left: var(--space-1);
 	}
-
 	.spark {
 		display: inline-flex;
 		align-items: center;
+		justify-self: end;
 	}
-
 	.digest {
+		grid-column: 1 / -1;
 		min-width: 0;
 		overflow: hidden;
 	}
-
-	.dim {
-		color: var(--alt-ash);
-	}
-
 	.grafana {
-		justify-self: end;
-		font-size: 0.7rem;
-		color: var(--alt-slate);
-		text-decoration: none;
-		border-bottom: 1px dotted var(--alt-slate);
-		opacity: 0;
-		transition: opacity 0.15s ease;
+		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--target-min);
+		font-size: var(--text-meta);
+		color: var(--alt-primary);
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
-
-	.row:hover .grafana,
-	.row:focus-within .grafana,
-	.grafana:focus-visible {
-		opacity: 1;
-		color: var(--alt-charcoal);
-		border-color: var(--alt-charcoal);
-	}
-
 	.reason {
-		font-size: 0.72rem;
-		color: var(--obs-muted, var(--alt-ash));
-		font-style: italic;
 		overflow-wrap: anywhere;
 	}
-
-	@media (max-width: 48rem) {
+	@media (width >= 64rem) {
 		.row-body {
-			grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-			gap: 0.4rem 0.75rem;
+			grid-template-columns: minmax(7rem, auto) 10rem minmax(0, 1fr);
 		}
-
 		.spark {
-			justify-self: end;
+			justify-self: start;
 		}
-
 		.digest {
-			grid-column: 1 / -1;
+			grid-column: auto;
 		}
-	}
-
-	@media (hover: none) {
 		.grafana {
-			opacity: 0.85;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.grafana {
-			transition: none;
+			min-height: var(--target-wide);
 		}
 	}
 </style>
