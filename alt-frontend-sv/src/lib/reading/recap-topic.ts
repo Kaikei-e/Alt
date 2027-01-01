@@ -13,7 +13,9 @@ export function readRecapTopic({
 }: Pick<RecapGenre, "summary" | "bullets">) {
 	const lines = linesOf(summary);
 	const headline =
-		lines.length > 1 && lines[0] !== bullets[0]?.trim() ? lines[0] : null;
+		(lines.length > 1 || bullets.length > 0) && lines[0] !== bullets[0]?.trim()
+			? (lines[0] ?? null)
+			: null;
 	return {
 		headline,
 		points: bullets.length ? bullets : headline ? lines.slice(1) : lines,
