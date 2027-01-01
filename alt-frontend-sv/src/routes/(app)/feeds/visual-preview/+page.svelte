@@ -252,8 +252,13 @@ function handleFeedGridReady(api: FeedGridApi) {
 	.tools {
 		display: grid;
 		grid-template-columns: 11rem 15rem;
-		align-self: center;
 		gap: var(--space-3);
+	}
+
+	@media (width >= 64rem) {
+		.a-page :global(.a-screen) {
+			align-items: center;
+		}
 	}
 
 	.a-page :global(.a-tiles) {

@@ -2,7 +2,7 @@
 import { sourceHost } from "#lib/feeds/list-labels.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import Button from "#lib/ui/Button.svelte";
-import { formatDate, langOf } from "#lib/ui/format.js";
+import { langOf } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 
 interface Props {
@@ -19,7 +19,6 @@ const { feed, onRemove, onSelect, failed = false, onRetry }: Props = $props();
 const from = $derived(
 	[sourceHost(feed.link), feed.author].filter(Boolean).join(" · "),
 );
-const date = $derived(formatDate(feed.created_at || feed.published));
 </script>
 
 <article class="entry" aria-label="Favorite: {feed.title}">
@@ -30,17 +29,17 @@ const date = $derived(formatDate(feed.created_at || feed.published));
 		</Notice>
 	{/if}
 
-	<button
-		type="button"
-		class="open"
-		aria-label="Open {feed.title}"
-		onclick={() => onSelect?.(feed)}
-	>
-		<span class="t-row title" lang={langOf(feed.title)}>{feed.title}</span>
-		{#if date}<span class="t-meta slate date">{date}</span>{/if}
-	</button>
-
-	<div class="foot">
+	<!-- The button's hit area is stretched over the source line, so the whole row opens. -->
+	<div class="head">
+		<button
+			type="button"
+			class="open"
+			aria-label="Open {feed.title}"
+			onclick={() => onSelect?.(feed)}
+		>
+			<span class="t-row title" lang={langOf(feed.title)}>{feed.title}</span>
+		</button>
+		<div class="foot">
 		<span class="t-meta slate from">{from}</span>
 		{#if feed.isRead}<span class="t-meta slate">Read</span>{/if}
 		{#if onRemove}
@@ -50,12 +49,13 @@ const date = $derived(formatDate(feed.created_at || feed.published));
 				onclick={() => onRemove(feed.normalizedUrl)}
 			>Remove</Button>
 		{/if}
+		</div>
 	</div>
 </article>
 
 <style>
 	.entry {
-		padding: var(--space-4) 0 var(--space-1);
+		padding-top: var(--space-4);
 		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
@@ -63,42 +63,45 @@ const date = $derived(formatDate(feed.created_at || feed.published));
 		margin-bottom: var(--space-3);
 	}
 
-	.open {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: var(--space-4);
-		width: 100%;
-		min-height: var(--target-min);
+	.head {
+		position: relative;
 		color: var(--alt-charcoal);
+	}
+
+	.open {
+		display: block;
+		width: 100%;
 		text-align: left;
 		touch-action: manipulation;
 	}
 
-	.open:active {
+	.open::after {
+		position: absolute;
+		inset: 0;
+		content: "";
+	}
+
+	.head:active {
 		background: var(--surface-2);
 	}
 
 	@media (hover: hover) {
-		.open:hover {
+		.head:hover {
 			background: var(--surface-2);
 		}
 	}
 
 	.title {
-		min-width: 0;
+		display: block;
 		overflow-wrap: anywhere;
-	}
-
-	.date {
-		flex-shrink: 0;
 	}
 
 	.foot {
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);
-		min-height: var(--target-min);
+		margin-top: var(--space-2);
+		padding-bottom: var(--space-3);
 	}
 
 	.from {
@@ -107,7 +110,10 @@ const date = $derived(formatDate(feed.created_at || feed.published));
 		overflow-wrap: anywhere;
 	}
 
+	/* The button keeps its full height to press while taking a line's worth of room. */
 	.foot :global(.a-btn) {
+		position: relative;
 		flex-shrink: 0;
+		margin-block: calc(-1 * var(--space-3));
 	}
 </style>

@@ -9,7 +9,6 @@ import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import ArticleRow from "#lib/ui/ArticleRow.svelte";
-import { formatDate } from "#lib/ui/format.js";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 
 let feedGridApi = $state<FeedGridApi | null>(null);
@@ -48,7 +47,6 @@ function handleSelectFeed(feed: RenderFeed, index: number) {
 				<ArticleRow
 					title={feed.title}
 					source={[sourceHost(feed.link), feed.author].filter(Boolean).join(" · ")}
-					side={formatDate(feed.created_at || feed.published)}
 					aria-label="Open {feed.title}"
 					onclick={() => onSelect(feed)}
 				/>

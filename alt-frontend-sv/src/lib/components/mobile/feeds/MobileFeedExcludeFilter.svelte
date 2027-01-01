@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import * as Sheet from "#lib/components/ui/sheet/index.js";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { useKeyboardOffset } from "#lib/hooks/useKeyboardOffset.svelte.js";
@@ -61,15 +62,37 @@ function toggle(domain: string) {
 	else onExclude(collectFeedLinkIdsByDomain(sources, domain));
 }
 
+let closing: ReturnType<typeof setTimeout> | undefined;
+onDestroy(() => clearTimeout(closing));
+
+// Safari iOS freezes the viewport if the sheet closes (offset → 0) while the keyboard is still animating away.
+function setOpen(next: boolean) {
+	if (closing && !next) return;
+	clearTimeout(closing);
+	closing = undefined;
+	const field = document.activeElement;
+	if (next || !(field instanceof HTMLInputElement)) {
+		open = next;
+		return;
+	}
+	field.readOnly = true;
+	field.blur();
+	// Close the sheet after the keyboard's dismiss animation (~350ms).
+	closing = setTimeout(() => {
+		closing = undefined;
+		open = false;
+	}, 350);
+}
+
 function show() {
 	query = "";
-	open = true;
+	setOpen(true);
 }
 </script>
 
 <Button variant="quiet" data-testid="feed-filter-open" onclick={show}>Filter</Button>
 
-<Sheet.Root bind:open>
+<Sheet.Root bind:open={() => open, setOpen}>
 	<Sheet.Content side="bottom" class="flex h-dvh max-h-dvh flex-col gap-0 p-0" style={kb.style}>
 		<div class="head">
 			<Sheet.Title><span class="t-screen">Filter</span></Sheet.Title>
@@ -112,7 +135,7 @@ function show() {
 		</div>
 
 		<div class="done">
-			<Button class="w-full" onclick={() => { open = false; }}>Show articles</Button>
+			<Button class="w-full" onclick={() => setOpen(false)}>Show articles</Button>
 		</div>
 	</Sheet.Content>
 </Sheet.Root>

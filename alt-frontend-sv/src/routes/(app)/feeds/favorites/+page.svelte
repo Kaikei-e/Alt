@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onDestroy, tick } from "svelte";
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { getFavoriteFeedsWithCursorClient } from "#lib/api/client/feeds.js";
 import {
 	registerFavoriteFeedClient,
@@ -26,9 +26,32 @@ let feedGridApi = $state<FeedGridApi | null>(null);
 let root = $state<HTMLDivElement>();
 
 const notRemoved = new SvelteSet<string>();
-/** The article whose Undo the server refused; its row is gone again, so it is said above the list. */
-let notRestored = $state<string | null>(null);
+/** Titles by URL of refused Undos; their rows are gone again, so they are said above the list. */
+const notRestored = new SvelteMap<string, string>();
+const titles = new Map<string, string>();
 const offers = new Map<string, string>();
+const turns = new Map<string, Promise<unknown>>();
+const latest = new Map<string, symbol>();
+
+// One request per article at a time, and only the reader's latest press gets to report back.
+function inTurn(feedUrl: string, send: (url: string) => Promise<unknown>) {
+	const press = Symbol();
+	latest.set(feedUrl, press);
+	const sent = (turns.get(feedUrl) ?? Promise.resolve()).then(() =>
+		send(feedUrl),
+	);
+	turns.set(
+		feedUrl,
+		sent.catch(() => {}),
+	);
+	return sent.then(
+		() => undefined,
+		(error) => {
+			console.error("Failed to save the favorite:", error);
+			return latest.get(feedUrl) === press;
+		},
+	);
+}
 
 function handleSelectFeed(feed: RenderFeed, index: number) {
 	const visibleFeeds = feedGridApi?.getVisibleFeeds() ?? [feed];
@@ -66,45 +89,32 @@ async function remove(feedUrl: string) {
 	const index = feedGridApi
 		.getVisibleFeeds()
 		.findIndex((f) => f.normalizedUrl === feedUrl);
+	titles.set(feedUrl, feedGridApi.getFeedByUrl(feedUrl)?.title ?? feedUrl);
 	notRemoved.delete(feedUrl);
+	notRestored.delete(feedUrl);
 	feedGridApi.removeFeedByUrl(feedUrl);
 	void keepFocus(index);
 
-	const sent = removeFavoriteFeedClient(feedUrl).then(
-		() => true,
-		(error) => {
-			console.error("Failed to remove favorite:", error);
-			feedGridApi?.restoreFeedByUrl(feedUrl);
-			withdraw(feedUrl);
-			notRemoved.add(feedUrl);
-			return false;
-		},
-	);
 	offers.set(
 		feedUrl,
 		toast.push("Removed from Favorites", "success", {
-			action: { label: "Undo", run: () => void undo(feedUrl, sent) },
+			action: { label: "Undo", run: () => void addBack(feedUrl) },
 		}),
 	);
-}
 
-async function undo(feedUrl: string, sent: Promise<boolean>) {
-	offers.delete(feedUrl);
+	if (!(await inTurn(feedUrl, removeFavoriteFeedClient))) return;
 	feedGridApi?.restoreFeedByUrl(feedUrl);
-	// Adding back before the removal lands would leave the article removed.
-	if (await sent) await addBack(feedUrl);
+	withdraw(feedUrl);
+	notRemoved.add(feedUrl);
 }
 
 async function addBack(feedUrl: string) {
-	notRestored = null;
+	offers.delete(feedUrl);
+	notRestored.delete(feedUrl);
 	feedGridApi?.restoreFeedByUrl(feedUrl);
-	try {
-		await registerFavoriteFeedClient(feedUrl);
-	} catch (error) {
-		console.error("Failed to add the favorite back:", error);
-		feedGridApi?.removeFeedByUrl(feedUrl);
-		notRestored = feedUrl;
-	}
+	if (!(await inTurn(feedUrl, registerFavoriteFeedClient))) return;
+	feedGridApi?.removeFeedByUrl(feedUrl);
+	notRestored.set(feedUrl, titles.get(feedUrl) ?? feedUrl);
 }
 
 onDestroy(() => {
@@ -121,13 +131,12 @@ onDestroy(() => {
 <div class="a-page" data-role="clippings-file-page" bind:this={root} tabindex="-1">
 	<ScreenHeader title="Favorites" />
 
-	{#if notRestored}
-		{@const url = notRestored}
-		<Notice tone="bad">
-			Could not put the article back. It is no longer in Favorites.
+	{#each notRestored as [url, title] (url)}
+		<Notice tone="bad" class="lost">
+			Could not put “{title}” back. It is no longer in Favorites.
 			{#snippet action()}<Button variant="quiet" onclick={() => void addBack(url)}>Retry</Button>{/snippet}
 		</Notice>
-	{/if}
+	{/each}
 
 	<!-- No month headings: the list is ordered by when it was saved, which the response does not carry. -->
 	<div data-role="clippings-feed-list">
@@ -161,3 +170,9 @@ onDestroy(() => {
 		</FeedGrid>
 	</div>
 </div>
+
+<style>
+	.a-page :global(.lost) {
+		overflow-wrap: anywhere;
+	}
+</style>

@@ -49,7 +49,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		excludeQueued?: boolean;
 		/** The heading a row is filed under; one is drawn where it changes. */
 		groupOf?: (feed: RenderFeed) => string;
-		/** Rows the page holds back by URL, which a refresh does not bring back. */
+		/** Rows the page holds back by URL until the server itself says they are read. */
 		hiddenUrls?: ReadonlySet<string>;
 	}
 
@@ -89,7 +89,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	const visibleFeeds = $derived(
 		feeds.filter((feed) => {
 			if (removedUrls.has(feed.normalizedUrl)) return false;
-			if (hiddenUrls?.has(feed.normalizedUrl)) return false;
+			if (!feed.isRead && hiddenUrls?.has(feed.normalizedUrl)) return false;
 			if (unreadOnly && feed.isRead) return false;
 			if (
 				excludeQueued &&

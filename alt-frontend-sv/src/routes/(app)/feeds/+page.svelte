@@ -126,7 +126,10 @@ onMount(() => {
 
 // Nothing waits behind Undo once the reader can no longer press it.
 onMount(() => {
-	const flush = () => session.flush({ keepalive: true });
+	const flush = () => {
+		session.flush({ keepalive: true });
+		withdrawOffer();
+	};
 	const onVisibility = () => {
 		if (document.visibilityState === "hidden") flush();
 	};
@@ -166,6 +169,11 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 			feedGridApi?.setFeedArticleId(url, articleId);
 		},
 		onArticlesRead: (articleIds) => {
+			settle(
+				failedUrls.filter((url) =>
+					articleIds.includes(articleIdOf.get(url) ?? ""),
+				),
+			);
 			feedGridApi?.markFeedReadByArticleIds(articleIds);
 		},
 	});
@@ -180,6 +188,8 @@ async function handleMarkAsReadInOverlay(item: ReaderArticleItem) {
 		session.flush();
 		await updateFeedReadStatusClient(item.url);
 		handleMarkAsRead(item.url, true);
+		markedUrls = [...markedUrls, item.url];
+		settle([item.url]);
 		toast.push("Marked as read", "success");
 	} catch (error) {
 		console.error("Failed to mark feed as read:", error);
@@ -197,19 +207,22 @@ const session = createDispatchSession({
 });
 let offer: { id: string; url: string } | null = null;
 
-/** Marked on this visit: kept off the unread list even if it is asked for again. */
+/** Marked on this visit: kept off the list while a fresh copy of it still says unread. */
 let markedUrls = $state<string[]>([]);
 let failedUrls = $state<string[]>([]);
 
-const hiddenUrls = $derived(
-	new Set(
-		filters.unreadOnly
-			? markedUrls
-			: session.pending
-				? [session.pending.link]
-				: [],
-	),
-);
+const hiddenUrls = $derived(new Set(markedUrls));
+
+const articleIdOf = new Map<string, string>();
+
+function settle(urls: string[]) {
+	failedUrls = failedUrls.filter((url) => !urls.includes(url));
+}
+
+function withdrawOffer() {
+	if (offer) toast.remove(offer.id);
+	offer = null;
+}
 
 // A failed row that the list no longer holds still has to be spoken of.
 const unplacedFailure = $derived(
@@ -227,7 +240,7 @@ async function commitMarkAsRead(
 	} catch (e) {
 		console.error("Failed to mark feed as read:", e);
 		putBack(feedUrl);
-		if (offer?.url === feedUrl) toast.remove(offer.id);
+		if (offer?.url === feedUrl) withdrawOffer();
 		failedUrls = [...failedUrls, feedUrl];
 	}
 }
@@ -238,7 +251,9 @@ function putBack(feedUrl: string) {
 }
 
 function takeOff(feedUrl: string) {
-	failedUrls = failedUrls.filter((url) => url !== feedUrl);
+	settle([feedUrl]);
+	const articleId = feedGridApi?.getFeedByUrl(feedUrl)?.articleId;
+	if (articleId) articleIdOf.set(feedUrl, articleId);
 	const place = focusedRow();
 	// In this order: a row already held back would not be found to remove.
 	handleMarkAsRead(feedUrl);
@@ -418,8 +433,13 @@ function handleFeedGridReady(api: FeedGridApi) {
 	.tools {
 		display: grid;
 		grid-template-columns: 11rem 15rem;
-		align-self: center;
 		gap: var(--space-3);
+	}
+
+	@media (width >= 64rem) {
+		.a-page :global(.a-screen) {
+			align-items: center;
+		}
 	}
 
 	.hiding {
