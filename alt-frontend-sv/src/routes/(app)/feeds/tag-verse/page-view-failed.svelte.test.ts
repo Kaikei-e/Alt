@@ -31,5 +31,8 @@ describe("Tag Verse page when the 3D view cannot be fetched", () => {
 		await expect
 			.element(page.getByRole("button", { name: "Retry" }))
 			.toBeVisible();
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Tag Verse" }))
+			.toBeVisible();
 	});
 });

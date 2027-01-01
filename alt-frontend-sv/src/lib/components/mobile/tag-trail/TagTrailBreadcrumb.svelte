@@ -46,6 +46,8 @@ $effect(() => {
 		display: flex;
 		align-items: center;
 		overflow-x: auto;
+		/* Room for the focus ring, taken back outside so the names start where the heading does. */
+		margin-inline: calc(-1 * var(--space-2));
 		padding: var(--space-2);
 		scrollbar-width: none;
 		gap: 0 var(--space-2);

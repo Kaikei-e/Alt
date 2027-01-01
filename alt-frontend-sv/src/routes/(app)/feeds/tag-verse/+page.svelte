@@ -4,6 +4,7 @@ import TagList from "#lib/components/desktop/tag-verse/TagList.svelte";
 import { rememberList } from "#lib/lists/remember-list.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { TagCloud } from "#lib/tag-verse/tag-cloud.svelte.js";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 
 const cloud = new TagCloud();
@@ -39,20 +40,21 @@ rememberList(
 
 {#if !isDesktop()}
 	<TagList {cloud} />
-{:else if screenFailed}
-	<div class="a-page">
-		<!-- A deploy replaces the files an open tab was going to ask for, so only a reload helps. -->
-		<StateBlock
-			state="error"
-			title="Could not load the 3D view."
-			text="Alt may have been updated. Retry reloads the page."
-			onretry={() => location.reload()}
-		/>
-	</div>
 {:else if Screen}
 	<Screen {cloud} />
 {:else}
 	<div class="a-page">
-		<StateBlock state="loading" label="Loading the 3D view" />
+		<ScreenHeader title="Tag Verse" />
+		{#if screenFailed}
+			<!-- A deploy replaces the files an open tab was going to ask for, so only a reload helps. -->
+			<StateBlock
+				state="error"
+				title="Could not load the 3D view."
+				text="Alt may have been updated. Retry reloads the page."
+				onretry={() => location.reload()}
+			/>
+		{:else}
+			<StateBlock state="loading" label="Loading the 3D view" />
+		{/if}
 	</div>
 {/if}

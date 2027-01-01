@@ -83,6 +83,7 @@ $effect(() => {
 
 	if (
 		document.activeElement instanceof HTMLElement &&
+		document.activeElement !== document.body &&
 		!panelEl?.contains(document.activeElement)
 	) {
 		previouslyFocused = document.activeElement;

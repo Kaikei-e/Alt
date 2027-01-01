@@ -125,25 +125,25 @@ onMount(() => {
 					title="No tags yet."
 					text="Tags appear here once articles are tagged."
 				/>
+			{:else if !SceneComponent}
+				<StateBlock state="loading" label="Loading the 3D view" />
 			{:else}
-				{#if SceneComponent}
-					<SceneComponent
-						{tags}
-						{edges}
-						onTagSelect={(name) => {
-							selectionSource = "canvas";
-							focusedClusterId = null;
-							cloud.selectedTag = name;
-						}}
-						{selectedTag}
-						{selectionSource}
-						{focusedClusterId}
-						occludedRightPx={selectedTag !== null ? detailWidth : 0}
-						autoRotate={effectiveAutoRotate}
-						{reducedMotion}
-						{resetViewNonce}
-					/>
-				{/if}
+				<SceneComponent
+					{tags}
+					{edges}
+					onTagSelect={(name) => {
+						selectionSource = "canvas";
+						focusedClusterId = null;
+						cloud.selectedTag = name;
+					}}
+					{selectedTag}
+					{selectionSource}
+					{focusedClusterId}
+					occludedRightPx={selectedTag !== null ? detailWidth : 0}
+					autoRotate={effectiveAutoRotate}
+					{reducedMotion}
+					{resetViewNonce}
+				/>
 
 				{#if selectedTag === null}
 					<TopicsKey
