@@ -36,115 +36,96 @@ describe("Desktop Sidebar", () => {
 		pageState.data = { userRole: "user" };
 	});
 
-	it("renders unified primary navigation links (Today, Themes, Gallery, Search) and omits retired Home/Trail", async () => {
-		pageState.url = new URL("http://localhost/dashboard");
+	const links = () =>
+		[...document.querySelectorAll("aside a")].map((a) => a.textContent?.trim());
+	const link = (name: string) => page.getByRole("link", { name, exact: true });
+
+	it("is a flat list under the product name, with nothing to open by hand", async () => {
 		await render(Sidebar);
 
-		const todayLink = page.getByRole("link", { name: "Today" });
-		await expect.element(todayLink).toBeInTheDocument();
-		await expect.element(todayLink).toHaveAttribute("href", "/today");
-
-		await expect
-			.element(page.getByRole("link", { name: /Knowledge Home/i }))
-			.not.toBeInTheDocument();
-		await expect
-			.element(page.getByRole("link", { name: "Your Trail" }))
-			.not.toBeInTheDocument();
-
-		const recapToggle = page.getByRole("button", { name: "Recap" });
-		await recapToggle.click();
-		const morningLetterLink = page.getByRole("link", {
-			name: "Morning Letter",
-		});
-		await expect.element(morningLetterLink).toBeInTheDocument();
-		await expect
-			.element(page.getByRole("link", { name: "Evening Pulse" }))
-			.not.toBeInTheDocument();
-
-		const themesLink = page.getByRole("link", { name: "Themes" });
-		await expect.element(themesLink).toBeInTheDocument();
-		await expect.element(themesLink).toHaveAttribute("href", "/knowledge");
-
-		const galleryLink = page.getByRole("link", { name: "Gallery" });
-		await expect.element(galleryLink).toBeInTheDocument();
-		await expect
-			.element(galleryLink)
-			.toHaveAttribute("href", "/feeds/visual-preview");
-
-		const searchLink = page.getByRole("link", { name: "Search" });
-		await expect.element(searchLink).toBeInTheDocument();
-		await expect.element(searchLink).toHaveAttribute("href", "/search");
+		await expect.element(page.getByText("Alt", { exact: true })).toBeVisible();
+		expect(links()).toEqual([
+			"Today",
+			"Gallery",
+			"Library",
+			"Themes",
+			"Search",
+			"3-Day Recap",
+			"Ask Augur",
+			"Acolyte Reports",
+			"Statistics",
+			"Settings",
+		]);
+		expect(
+			page
+				.getByRole("button")
+				.elements()
+				.map((b) => b.textContent?.trim()),
+		).toEqual(["Log out"]);
+		await expect.element(link("Library")).toHaveAttribute("href", "/feeds");
+		await expect.element(link("Themes")).toHaveAttribute("href", "/knowledge");
 	});
 
-	it("marks Today active on /today", async () => {
-		pageState.url = new URL("http://localhost/today");
+	it("marks where the reader is", async () => {
+		await render(Sidebar);
+
+		await expect.element(link("Today")).toHaveAttribute("aria-current", "page");
+		await expect.element(link("Themes")).not.toHaveAttribute("aria-current");
+	});
+
+	it("shows under the current destination the screens that belong to it", async () => {
+		pageState.url = new URL("http://localhost/feeds/favorites");
 		await render(Sidebar);
 
 		await expect
-			.element(page.getByRole("link", { name: "Today" }))
+			.element(link("Favorites"))
 			.toHaveAttribute("aria-current", "page");
-		await expect
-			.element(page.getByRole("link", { name: "Themes" }))
-			.not.toHaveAttribute("aria-current", "page");
+		await expect.element(link("Library")).not.toHaveAttribute("aria-current");
+		expect(links()).toEqual(
+			expect.arrayContaining(["Viewed", "Tag Trail", "Tag Verse"]),
+		);
+		expect(links()).not.toContain("Takeaways");
 	});
 
-	it("marks Themes active on /knowledge and /knowledge/themes/*", async () => {
+	it("keeps Themes current on a theme", async () => {
 		pageState.url = new URL(
 			"http://localhost/knowledge/themes/01938e82-7c00-7a7b-9b10-000000000001",
 		);
 		await render(Sidebar);
 
 		await expect
-			.element(page.getByRole("link", { name: "Themes" }))
+			.element(link("Themes"))
 			.toHaveAttribute("aria-current", "page");
-		await expect
-			.element(page.getByRole("link", { name: "Today" }))
-			.not.toHaveAttribute("aria-current", "page");
+		await expect.element(link("Takeaways")).toBeVisible();
 	});
 
-	it("surfaces /settings/notifications inside the Settings section", async () => {
+	it("reaches both settings screens", async () => {
+		pageState.url = new URL("http://localhost/settings/notifications");
 		await render(Sidebar);
 
-		const settingsToggle = page.getByRole("button", { name: "Settings" });
-		await expect.element(settingsToggle).toBeInTheDocument();
-		await settingsToggle.click();
-
-		const feedsLink = page.getByRole("link", { name: "Manage Feed Links" });
-		await expect.element(feedsLink).toBeInTheDocument();
-		await expect.element(feedsLink).toHaveAttribute("href", "/settings/feeds");
-
-		const notificationsLink = page.getByRole("link", { name: "Notifications" });
-		await expect.element(notificationsLink).toBeInTheDocument();
 		await expect
-			.element(notificationsLink)
-			.toHaveAttribute("href", "/settings/notifications");
+			.element(link("Feeds"))
+			.toHaveAttribute("href", "/settings/feeds");
+		await expect
+			.element(link("Notifications"))
+			.toHaveAttribute("aria-current", "page");
 	});
 
-	it("hides admin-gated links when isAdmin is false", async () => {
-		await render(Sidebar, { props: { isAdmin: false } });
+	it.each([
+		[false, []],
+		[true, ["System Monitor", "Knowledge Home"]],
+	])(
+		"shows the operator screens when isAdmin is %s",
+		async (isAdmin, shown) => {
+			pageState.url = new URL("http://localhost/stats");
+			await render(Sidebar, { props: { isAdmin } });
 
-		await expect
-			.element(page.getByRole("button", { name: "Admin" }))
-			.not.toBeInTheDocument();
-	});
-
-	it("shows admin-gated links when isAdmin is true", async () => {
-		await render(Sidebar, { props: { isAdmin: true } });
-
-		const adminToggle = page.getByRole("button", { name: "Admin" });
-		await expect.element(adminToggle).toBeInTheDocument();
-		await adminToggle.click();
-
-		const opsLink = page.getByRole("link", { name: "Knowledge Home Ops" });
-		await expect.element(opsLink).toBeInTheDocument();
-		await expect
-			.element(opsLink)
-			.toHaveAttribute("href", "/admin/knowledge-home");
-
-		const monitorLink = page.getByRole("link", { name: "System Monitor" });
-		await expect.element(monitorLink).toBeInTheDocument();
-		await expect.element(monitorLink).toHaveAttribute("href", "/admin/monitor");
-	});
+			expect(
+				links().filter((l) => /System Monitor|Knowledge Home/.test(l ?? "")),
+			).toEqual(shown);
+			await expect.element(link("Job Status")).toBeVisible();
+		},
+	);
 
 	it("leaves out the screens of stacks that are not set up", async () => {
 		pageState.data = {
@@ -153,10 +134,7 @@ describe("Desktop Sidebar", () => {
 		};
 		const { container } = await render(Sidebar);
 
-		await expect
-			.element(page.getByRole("link", { name: "Today" }))
-			.toBeVisible();
-		await page.getByRole("button", { name: "Recap" }).click();
+		await expect.element(link("Today")).toBeVisible();
 		const hrefs = [...container.querySelectorAll("a")].map((a) =>
 			a.getAttribute("href"),
 		);
@@ -164,6 +142,5 @@ describe("Desktop Sidebar", () => {
 		expect(
 			hrefs.filter((href) => /^\/(augur|recap|acolyte)/.test(href ?? "")),
 		).toEqual([]);
-		expect(page.getByRole("button", { name: "Augur" }).elements()).toEqual([]);
 	});
 });

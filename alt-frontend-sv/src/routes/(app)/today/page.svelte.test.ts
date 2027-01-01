@@ -130,7 +130,7 @@ describe("/today page", () => {
 		vi.mocked(unqueueArticle).mockResolvedValue(undefined);
 	});
 
-	it("renders heading Today, Read today count, queue rows, and Articles read today: N when > 0", async () => {
+	it("leads with the first queued article, lists the rest, and says how many were read", async () => {
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
 			items: [
 				{
@@ -166,14 +166,21 @@ describe("/today page", () => {
 			.element(page.getByRole("heading", { level: 2, name: /Read today/i }))
 			.toBeInTheDocument();
 		await expect
+			.element(page.getByRole("heading", { name: "First Queued Story" }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Read First Queued Story" }))
+			.toBeVisible();
+		await expect
 			.element(page.getByTestId("today-queue-count"))
-			.toHaveTextContent("2 / 7");
+			.toHaveTextContent("2 of 7 articles");
+		expect(page.getByTestId("today-queue-row").elements()).toHaveLength(2);
 
-		await expect.element(page.getByText("News Daily")).toBeInTheDocument();
+		await expect.element(page.getByText(/News Daily/)).toBeInTheDocument();
 		await expect
 			.element(page.getByText("First Queued Story"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("41h left")).toBeInTheDocument();
+		await expect.element(page.getByText(/41h left/)).toBeInTheDocument();
 
 		await expect.element(page.getByText("Tech Weekly")).toBeInTheDocument();
 		await expect
@@ -198,7 +205,10 @@ describe("/today page", () => {
 
 		await expect.element(page.getByText("Nothing queued.")).toBeInTheDocument();
 		await expect
-			.element(page.getByRole("link", { name: "Swipe" }))
+			.element(page.getByText(/stay here for 48 hours/))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: "Open Swipe" }))
 			.toHaveAttribute("href", "/feeds/swipe/visual-preview");
 		await expect
 			.element(page.getByRole("link", { name: "Gallery" }))
@@ -238,7 +248,7 @@ describe("/today page", () => {
 		await render(ArticleReaderOverlay);
 		await settle();
 
-		await page.getByText("First Queued Story").click();
+		await page.getByRole("button", { name: "Read First Queued Story" }).click();
 
 		const overlay = page.getByTestId("reader-overlay");
 		await expect.element(overlay).toBeVisible();
@@ -418,15 +428,16 @@ describe("/today page", () => {
 			.element(section.getByText("saved 12 days ago"))
 			.toBeInTheDocument();
 		await expect
-			.element(section.getByText("open question"))
+			.element(section.getByText("Question", { exact: true }))
 			.toBeInTheDocument();
+		expect(section.getByText("open question").elements()).toHaveLength(0);
 		await expect
 			.element(section.getByText('related to "Chip supply"'))
 			.toBeInTheDocument();
 		await expect
 			.element(section.getByText("Arena allocators").first())
 			.toBeInTheDocument();
-		const count = page.getByRole("link", { name: "42" });
+		const count = page.getByRole("link", { name: "All 42" });
 		await expect.element(count).toHaveAttribute("href", "/knowledge/takeaways");
 	});
 
@@ -463,7 +474,7 @@ describe("/today page", () => {
 		const view = await render(Page);
 		await settle();
 		await expect
-			.element(page.getByRole("link", { name: "500+" }))
+			.element(page.getByRole("link", { name: "All 500+" }))
 			.toBeInTheDocument();
 		await view.unmount();
 
@@ -652,7 +663,7 @@ describe("/today page", () => {
 		await render(Page);
 		await render(ArticleReaderOverlay);
 		await settle();
-		await page.getByText("First Queued Story").click();
+		await page.getByRole("button", { name: "Read First Queued Story" }).click();
 		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_QUEUE);
 	});
 
@@ -766,7 +777,7 @@ describe("/today page", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toMatchTextContent("Could not remove article. Please try again.");
+			.toMatchTextContent("Could not remove the article. It is still queued.");
 		await expect.element(page.getByRole("alert")).toBeInViewport();
 		await expect.element(remove).toBeInViewport();
 	});
@@ -999,5 +1010,34 @@ describe("/today page", () => {
 		await settle();
 		const stance = page.getByTestId("takeaway-stance").element();
 		expect(stance.classList).toContain("yours");
+	});
+
+	it("keeps one primary action and moves the next article up when the first is removed", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: ["One", "Two"].map((title, i) => ({
+				articleId: `art-${i}`,
+				title,
+				url: `https://example.com/${i}`,
+				sourceName: "Example",
+				imageUrl: "",
+				queuedAt: new Date(),
+				expiresAt: new Date(Date.now() + 10 * 3600_000),
+			})),
+			cap: 7,
+			readCountSince: 0,
+		});
+		await render(Page);
+		await settle();
+
+		await page.getByRole("button", { name: "Remove One" }).click();
+
+		await expect
+			.element(page.getByRole("button", { name: "Read Two" }))
+			.toBeVisible();
+		expect(
+			document.querySelectorAll(
+				".a-btn:not(.a-btn--secondary, .a-btn--quiet, .a-btn--danger)",
+			),
+		).toHaveLength(1);
 	});
 });

@@ -1,140 +1,167 @@
 import { Layers } from "@lucide/svelte";
 import { describe, expect, it } from "vitest";
 import {
+	currentHref,
+	getSidebarEntries,
 	getVisibleMobileMenuSections,
 	MOBILE_MENU_SECTIONS,
 	NAV_TABS,
+	type SidebarEntry,
 } from "./navigation";
 
+const tree = (entries: SidebarEntry[]) =>
+	entries.map((e) => [e.label, (e.children ?? []).map((c) => c.label)]);
+
+const menu = (
+	isAdmin: boolean,
+	absent: Parameters<typeof getSidebarEntries>[1] = [],
+) =>
+	getVisibleMobileMenuSections(isAdmin, absent).map((s) => [
+		s.title,
+		s.items.map((i) => i.label),
+	]);
+
+const menuHrefs = MOBILE_MENU_SECTIONS.flatMap((s) =>
+	s.items.map((i) => i.href),
+);
+
 describe("NAV_TABS", () => {
-	it("has exactly 5 tabs", () => {
-		expect(NAV_TABS).toHaveLength(5);
-	});
-
-	it("has Today, Swipe, Gallery, Themes, Menu in order", () => {
-		expect(NAV_TABS.map((t) => t.label)).toEqual([
-			"Today",
-			"Swipe",
-			"Gallery",
-			"Themes",
-			"Menu",
+	it("has the five phone destinations in order", () => {
+		expect(NAV_TABS.map((t) => [t.label, t.href])).toEqual([
+			["Today", "/today"],
+			["Swipe", "/feeds/swipe/visual-preview"],
+			["Gallery", "/feeds/visual-preview"],
+			["Themes", "/knowledge"],
+			["Menu", "/menu"],
 		]);
-	});
-
-	it("maps labels to expected hrefs", () => {
-		expect(NAV_TABS.map((t) => t.href)).toEqual([
-			"/today",
-			"/feeds/swipe/visual-preview",
-			"/feeds/visual-preview",
-			"/knowledge",
-			"/menu",
-		]);
-	});
-
-	it("assigns an icon component to every tab", () => {
-		for (const tab of NAV_TABS) {
-			expect(tab.icon).toBeDefined();
-		}
-	});
-
-	it("uses Layers icon for Swipe tab", () => {
-		const swipeTab = NAV_TABS.find((t) => t.label === "Swipe");
-		expect(swipeTab?.icon).toBe(Layers);
+		expect(NAV_TABS[1]?.icon).toBe(Layers);
 	});
 });
 
-describe("MOBILE_MENU_SECTIONS", () => {
-	it.each(["/feeds/tag-verse", "/dashboard"])(
-		"says that %s, which sends a phone to Today, is for the desktop",
-		(href) => {
-			const item = MOBILE_MENU_SECTIONS.flatMap((s) => s.items).find(
-				(i) => i.href === href,
-			);
-			expect(item?.badge).toBe("Desktop");
-		},
-	);
+describe("getSidebarEntries", () => {
+	it("is a flat list of destinations, each with the screens under it", () => {
+		expect(tree(getSidebarEntries(true))).toEqual([
+			["Today", []],
+			["Gallery", []],
+			["Library", ["Favorites", "Viewed", "Tag Trail", "Tag Verse"]],
+			["Themes", ["Takeaways"]],
+			["Search", []],
+			["3-Day Recap", ["Topic Cards", "Morning Letter", "Daily Pulse"]],
+			["Ask Augur", ["History"]],
+			["Acolyte Reports", []],
+			["Statistics", ["Job Status", "System Monitor", "Knowledge Home"]],
+			["Settings", ["Feeds", "Notifications"]],
+		]);
+	});
 
-	it("exposes non-empty sections", () => {
-		expect(MOBILE_MENU_SECTIONS.length).toBeGreaterThan(0);
-		for (const section of MOBILE_MENU_SECTIONS) {
-			expect(section.items.length).toBeGreaterThan(0);
+	it("keeps the operator screens to admins", () => {
+		const statistics = getSidebarEntries(false).find(
+			(e) => e.label === "Statistics",
+		);
+		expect(statistics?.children?.map((c) => c.label)).toEqual(["Job Status"]);
+	});
+
+	it("lists on its own a screen whose parent stack is not set up", () => {
+		expect(
+			getSidebarEntries(false, ["rag", "recap", "acolyte"]).map((e) => e.label),
+		).toEqual([
+			"Today",
+			"Gallery",
+			"Library",
+			"Themes",
+			"Search",
+			"Daily Pulse",
+			"Statistics",
+			"Settings",
+		]);
+	});
+});
+
+describe("currentHref", () => {
+	it.each([
+		["/today", "/today"],
+		["/feeds", "/feeds"],
+		["/feeds/favorites", "/feeds/favorites"],
+		["/feeds/visual-preview", "/feeds/visual-preview"],
+		["/feeds/search", "/search"],
+		["/knowledge/themes/01938e82", "/knowledge"],
+		["/knowledge/takeaways", "/knowledge/takeaways"],
+		["/augur/01938e82", "/augur"],
+		["/augur/history", "/augur/history"],
+		["/acolyte/reports/1", "/acolyte"],
+		["/settings/feeds", "/settings/feeds"],
+		["/admin/monitor", "/admin/monitor"],
+		["/feeds/swipe/visual-preview", undefined],
+		["/articles/01938e82", undefined],
+	])("places %s", (pathname, href) => {
+		expect(currentHref(pathname)).toBe(href);
+	});
+});
+
+describe("mobile menu", () => {
+	it("is a list of destinations in four groups", () => {
+		expect(menu(true)).toEqual([
+			["", ["Search"]],
+			["Browse", ["Library", "Favorites", "Viewed", "Tag Trail", "Tag Verse"]],
+			[
+				"Digest and ask",
+				[
+					"3-Day Recap",
+					"Morning Letter",
+					"Daily Pulse",
+					"Ask Augur",
+					"History",
+					"Acolyte Reports",
+				],
+			],
+			[
+				"Alt",
+				[
+					"Feeds",
+					"Notifications",
+					"Statistics",
+					"Job Status",
+					"System Monitor",
+					"Knowledge Home",
+				],
+			],
+		]);
+	});
+
+	it("names each place as the sidebar does", () => {
+		const names = new Map(
+			getSidebarEntries(true)
+				.flatMap((e) => [...(e.children ?? []), e])
+				.map((d) => [d.href, d.label]),
+		);
+		for (const item of MOBILE_MENU_SECTIONS.flatMap((s) => s.items)) {
+			expect(item.label).toBe(names.get(item.href));
 		}
 	});
 
-	it("includes Search and Augur in Menu and omits primary tabs and retired Home/Trail", () => {
-		const hrefs = MOBILE_MENU_SECTIONS.flatMap((s) =>
-			s.items.map((i) => i.href),
-		);
-		expect(hrefs).toContain("/search");
-		expect(hrefs).toContain("/augur");
-		expect(hrefs).not.toContain("/home");
-		expect(hrefs).not.toContain("/knowledge");
-		expect(hrefs).not.toContain("/knowledge/trail");
-		expect(hrefs).not.toContain("/feeds/swipe/visual-preview");
-		expect(hrefs).not.toContain("/feeds/visual-preview");
-		expect(hrefs).not.toContain("/today");
-		expect(hrefs).not.toContain("/feeds/swipe");
-		expect(hrefs).toContain("/recap");
-		expect(hrefs).toContain("/recap/morning-letter");
-		expect(hrefs).not.toContain("/recap/evening-pulse");
-		expect(hrefs).toContain("/recap/job-status");
-		expect(hrefs).toContain("/feeds");
-		expect(hrefs).toContain("/feeds/favorites");
-		expect(hrefs).toContain("/feeds/viewed");
-		expect(hrefs).toContain("/feeds/tag-trail");
-		expect(hrefs).toContain("/acolyte");
-		expect(hrefs).toContain("/augur/history");
-		expect(hrefs).toContain("/stats");
-		expect(hrefs).toContain("/settings/feeds");
-		expect(hrefs).toContain("/admin/monitor");
-	});
-
-	it("does not duplicate primary tab destinations", () => {
-		const tabHrefs = new Set(NAV_TABS.map((t) => t.href));
-		const menuHrefs = MOBILE_MENU_SECTIONS.flatMap((s) =>
-			s.items.map((i) => i.href),
-		);
-		for (const href of menuHrefs) {
-			expect(tabHrefs.has(href)).toBe(false);
-		}
-	});
-
-	it("has no duplicate hrefs across all menu items", () => {
-		const menuHrefs = MOBILE_MENU_SECTIONS.flatMap((s) =>
-			s.items.map((i) => i.href),
-		);
+	it("repeats no bottom tab and no href", () => {
+		for (const tab of NAV_TABS) expect(menuHrefs).not.toContain(tab.href);
 		expect(new Set(menuHrefs).size).toBe(menuHrefs.length);
 	});
 
-	it("does not surface the retired Knowledge Loop route anywhere in the menu", () => {
-		const menuHrefs = MOBILE_MENU_SECTIONS.flatMap((s) =>
+	it("leaves retired screens and the tag list without a tag out", () => {
+		for (const href of [
+			"/home",
+			"/loop",
+			"/knowledge/trail",
+			"/articles/by-tag",
+		]) {
+			expect(menuHrefs).not.toContain(href);
+		}
+	});
+
+	it("keeps the operator screens to admins", () => {
+		const hrefs = getVisibleMobileMenuSections(false).flatMap((s) =>
 			s.items.map((i) => i.href),
 		);
-		expect(menuHrefs).not.toContain("/loop");
-	});
-});
-
-describe("getVisibleMobileMenuSections", () => {
-	it("hides requiresAdmin items when not admin", () => {
-		const sections = getVisibleMobileMenuSections(false);
-		const adminItems = sections
-			.flatMap((s) => s.items)
-			.filter((i) => i.requiresAdmin);
-		expect(adminItems).toHaveLength(0);
-	});
-
-	it("reveals requiresAdmin items when admin", () => {
-		const visible = getVisibleMobileMenuSections(true);
-		const all = MOBILE_MENU_SECTIONS.flatMap((s) => s.items);
-		const visibleAll = visible.flatMap((s) => s.items);
-		expect(visibleAll).toHaveLength(all.length);
-	});
-
-	it("drops sections that become empty after filtering", () => {
-		const nonAdmin = getVisibleMobileMenuSections(false);
-		for (const section of nonAdmin) {
-			expect(section.items.length).toBeGreaterThan(0);
-		}
+		expect(hrefs).not.toContain("/admin/monitor");
+		expect(hrefs).not.toContain("/admin/knowledge-home");
+		expect(hrefs).toContain("/recap/job-status");
 	});
 
 	it("leaves out the screens of stacks that are not set up, and nothing else", () => {
@@ -152,8 +179,5 @@ describe("getVisibleMobileMenuSections", () => {
 			"/recap/job-status",
 		]);
 		expect(hidden(["acolyte"])).toEqual(["/acolyte"]);
-		expect(
-			getVisibleMobileMenuSections(true, ["recap"]).map((s) => s.title),
-		).not.toContain("Recap");
 	});
 });

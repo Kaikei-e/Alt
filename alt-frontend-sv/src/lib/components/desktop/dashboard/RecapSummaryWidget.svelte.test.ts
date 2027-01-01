@@ -1,95 +1,77 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { MOCK_RECAP } from "./dashboard-fixtures";
 import RecapSummaryWidget from "./RecapSummaryWidget.svelte";
 
+const ready = { recapData: MOCK_RECAP, isLoading: false, error: null };
+
 describe("RecapSummaryWidget", () => {
-	it("renders THREE-DAY BRIEF heading", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
+	it("leads with the first genre and offers one way into the recap", async () => {
+		await render(RecapSummaryWidget, { props: ready });
 
-		await expect.element(page.getByText("THREE-DAY BRIEF")).toBeInTheDocument();
-	});
-
-	it("renders genre names", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
-
-		await expect.element(page.getByText("Technology")).toBeInTheDocument();
 		await expect
-			.element(page.getByText("Policy & Regulation"))
+			.element(page.getByRole("heading", { level: 2, name: "Technology" }))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("Research")).toBeInTheDocument();
-	});
-
-	it("renders genre summaries", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
-
+		await expect
+			.element(page.getByText("3-day recap · Apr 10 · 45 articles"))
+			.toBeInTheDocument();
 		await expect
 			.element(page.getByText(/AI infrastructure spending continues/))
 			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: "Open recap" }))
+			.toHaveAttribute("href", "/recap");
 	});
 
-	it("renders article counts", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
+	it("lists the other genres with their article counts", async () => {
+		await render(RecapSummaryWidget, { props: ready });
 
-		await expect.element(page.getByText(/45 articles/)).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("heading", { name: "Also in the recap" }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: /Policy & Regulation/ }))
+			.toHaveTextContent("28 articles");
+		await expect
+			.element(page.getByRole("link", { name: /Research/ }))
+			.toHaveAttribute("href", "/recap");
 	});
 
-	it("renders top terms inline", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
-
-		await expect.element(page.getByText(/GPU/)).toBeInTheDocument();
-	});
-
-	it("shows loading state", async () => {
+	it("says in words that it is loading", async () => {
 		await render(RecapSummaryWidget, {
 			props: { recapData: null, isLoading: true, error: null },
 		});
 
 		await expect
-			.element(page.getByText(/retrieving brief/i))
-			.toBeInTheDocument();
+			.element(page.getByRole("status"))
+			.toHaveTextContent("Loading the recap…");
 	});
 
-	it("shows empty state when no data", async () => {
+	it("says there is no recap yet", async () => {
 		await render(RecapSummaryWidget, {
 			props: { recapData: null, isLoading: false, error: null },
 		});
 
-		await expect
-			.element(page.getByText(/no briefing available/i))
-			.toBeInTheDocument();
+		await expect.element(page.getByText("No recap yet.")).toBeInTheDocument();
 	});
 
-	it("shows error state", async () => {
+	it("says it could not load the recap, without the server's words, and retries", async () => {
+		const onRetry = vi.fn();
 		await render(RecapSummaryWidget, {
 			props: {
 				recapData: null,
 				isLoading: false,
 				error: new Error("Service unavailable"),
+				onRetry,
 			},
 		});
 
 		await expect
-			.element(page.getByText("Service unavailable"))
-			.toBeInTheDocument();
-	});
-
-	it("renders updated timestamp", async () => {
-		await render(RecapSummaryWidget, {
-			props: { recapData: MOCK_RECAP, isLoading: false, error: null },
-		});
-
-		await expect.element(page.getByText(/updated/i)).toBeInTheDocument();
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Could not load the recap.");
+		expect(page.getByText("Service unavailable").elements()).toHaveLength(0);
+		await page.getByRole("button", { name: "Retry" }).click();
+		expect(onRetry).toHaveBeenCalledOnce();
 	});
 });
