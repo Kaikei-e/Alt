@@ -35,6 +35,7 @@ test("asks a saved question and resolves it", async ({ page }) => {
 		return fulfillJson(route, {});
 	});
 
+	await page.clock.install();
 	await page.goto("./augur");
 	await page.getByRole("link", { name: /Why both/ }).click();
 	await expect(page).toHaveURL(/\/augur\/conv-1\?takeaway=q-1$/);
@@ -46,6 +47,8 @@ test("asks a saved question and resolves it", async ({ page }) => {
 
 	await page.getByRole("button", { name: "Resolve question" }).click();
 	await page.getByRole("textbox", { name: "Resolution note" }).fill("Split.");
+	// Save ignores a press that may be the tail of the one that opened the form.
+	await page.clock.fastForward(600);
 	await page.getByRole("button", { name: "Save" }).click();
 
 	await expect(page.getByText("Question resolved.")).toBeVisible();

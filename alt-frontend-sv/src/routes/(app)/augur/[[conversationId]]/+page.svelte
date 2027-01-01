@@ -98,10 +98,10 @@ async function startNew() {
 	chatNumber++;
 }
 
-function showInUrl(id: string) {
+function showInUrl(id: string, afresh = false) {
 	shownId = id;
 	const params = new URLSearchParams();
-	if (takeawayId) params.set("takeaway", takeawayId);
+	if (takeawayId && !afresh) params.set("takeaway", takeawayId);
 	if (themeLink.themeId) {
 		params.set("themeId", themeLink.themeId);
 		if (themeLink.themeTitle) {

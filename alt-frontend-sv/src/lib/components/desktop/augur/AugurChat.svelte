@@ -79,7 +79,8 @@ interface Props {
 	themeTitle?: string | null;
 	/** The saved question this conversation was opened from. */
 	resolvesId?: string | null;
-	onConversationIdChange?: (id: string) => void;
+	/** `afresh` when it leaves behind what the address was opened from. */
+	onConversationIdChange?: (id: string, afresh?: boolean) => void;
 	/** Clears the screen when the address alone would not. */
 	onNew?: () => void;
 }
@@ -116,6 +117,9 @@ let takeaways = $state<TakeawayView[] | null>(null);
 let takeawaysFailed = $state(false);
 let olderTakeaways = $state(false);
 let resolved = $state(false);
+// A stopped answer is saved when the server finishes it, which would file it under whatever was asked next.
+let stopped = false;
+let afresh = $state(false);
 let stopTurn: (() => void) | null = null;
 let inputEl = $state<HTMLTextAreaElement | null>(null);
 let stopEl = $state<HTMLElement | null>(null);
@@ -310,9 +314,37 @@ async function handleSubmit() {
 	await handleSend(typed);
 }
 
+const isEnvelope = (text: string) =>
+	/^(Regarding the article:|Context:\n)/.test(text);
+
+// The sources land under a finished answer, so following the foot of the thread would scroll the answer away.
+async function showAnswerEnd(takeFocus: boolean) {
+	await tick();
+	const ends = threadContainer?.querySelectorAll(".entry-prose, .turn-note");
+	if (!userScrolledUp)
+		ends?.[ends.length - 1]?.scrollIntoView({ block: "end" });
+	if (!takeFocus || document.activeElement !== document.body) return;
+	const answers = threadContainer?.querySelectorAll<HTMLElement>(
+		'[data-role="assistant"]',
+	);
+	const answer = answers?.[answers.length - 1];
+	if (!answer) return;
+	answer.tabIndex = -1;
+	answer.focus({ preventScroll: true });
+}
+
 async function handleSend(messageText: string) {
 	const text = messageText.trim();
 	if (!text || isLoading) return;
+
+	if (stopped) {
+		stopped = false;
+		afresh = true;
+		messages = [];
+		conversationId = "";
+		resolved = false;
+		promoteError = null;
+	}
 
 	// Add user message
 	const userMessage: Message = {
@@ -358,6 +390,7 @@ async function handleSend(messageText: string) {
 	};
 
 	const endTurn = (patch: Partial<Message>) => {
+		const heldStop = stopEl !== null && document.activeElement === stopEl;
 		patchAssistantMessage(() => patch);
 		isLoading = false;
 		progressStage = "";
@@ -365,7 +398,7 @@ async function handleSend(messageText: string) {
 		isProvisional = false;
 		currentAbortController = null;
 		stopTurn = null;
-		void scrollToBottom().catch((err) => console.error("Scroll error:", err));
+		void showAnswerEnd(heldStop);
 	};
 
 	// Kept out of the history as well, or the model would read the question twice.
@@ -373,7 +406,8 @@ async function handleSend(messageText: string) {
 		const question = messages[questionIndex];
 		if (bufferedContent || !question) return;
 		messages[questionIndex] = { ...question, failed: true };
-		inputValue ||= text;
+		// Only what was typed goes back; an envelope built around an article or a passage is for Retry.
+		if (!isEnvelope(text)) inputValue ||= text;
 	};
 
 	// Whatever had arrived stays on screen; only an empty turn hands the question back.
@@ -481,9 +515,9 @@ async function handleSend(messageText: string) {
 				if (!id || id === conversationId) return;
 				const wasNewChat = conversationId === "";
 				conversationId = id;
-				if (wasNewChat) {
-					onConversationIdChange?.(id);
-				}
+				if (!wasNewChat) return;
+				if (afresh) onConversationIdChange?.(id, true);
+				else onConversationIdChange?.(id);
 			},
 		);
 
@@ -491,13 +525,15 @@ async function handleSend(messageText: string) {
 		stopTurn = () => {
 			currentAbortController?.abort();
 			reveal?.stop();
+			stopped = true;
 			returnQuestion();
 			endTurn({
 				message: bufferedContent,
 				failed: !bufferedContent,
 				note: {
 					tone: "warn",
-					text: "Stopped. Augur keeps writing; look in History for the answer.",
+					text: "Stopped. Your next question starts a new conversation; this one stays in History.",
+					retry: isEnvelope(text),
 				},
 			});
 			void tick().then(() => inputEl?.focus());
@@ -575,7 +611,7 @@ $effect(() => {
 		<div class="augur-back">
 			<BackHeader label="Ask Augur" href="/augur" onback={leave}>
 				{#snippet aside()}
-					{#if sourceCount > 0}
+					{#if sourceCount > 0 && !isLoading}
 						<span class="t-meta slate">
 							{formatCount(sourceCount)} {sourceCount === 1 ? "source" : "sources"}
 						</span>
@@ -631,8 +667,28 @@ $effect(() => {
 						isPromotingToTheme={promotingMessageId === msg.id}
 						onPromoteToTheme={() => void handlePromoteInsight(msg, idx)}
 					>
+						{#snippet after()}
+							{#if msg.note}
+								<div class="turn-note">
+									<Notice tone={msg.note.tone} role="status">
+										{msg.note.text}
+										{#snippet action()}
+											{#if isLast && msg.note?.retry}
+												<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
+											{/if}
+										{/snippet}
+									</Notice>
+									{#if msg.note.detail}
+										<details class="t-meta slate">
+											<summary>Details</summary>
+											<p>{msg.note.detail}</p>
+										</details>
+									{/if}
+								</div>
+							{/if}
+						{/snippet}
 						{#snippet actions()}
-							{#if resolvable && msg.id === latestAnswer?.id && !isLoading && !msg.failed}
+							{#if resolvable && !afresh && msg.id === latestAnswer?.id && !isLoading && !msg.failed}
 								<ResolveQuestion
 									annotationId={resolvable.annotationId}
 									onresolved={markResolved}
@@ -640,24 +696,6 @@ $effect(() => {
 							{/if}
 						{/snippet}
 					</ThreadEntry>
-					{#if msg.note}
-						<div class="turn-note">
-							<Notice tone={msg.note.tone} role="status">
-								{msg.note.text}
-								{#snippet action()}
-									{#if isLast && msg.note?.retry}
-										<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
-									{/if}
-								{/snippet}
-							</Notice>
-							{#if msg.note.detail}
-								<details class="t-meta slate">
-									<summary>Details</summary>
-									<p>{msg.note.detail}</p>
-								</details>
-							{/if}
-						</div>
-					{/if}
 					{#if isTurnStreaming && isProvisional && statusText}
 						<div class="stage-hint t-meta slate" role="status">{statusText}</div>
 					{/if}

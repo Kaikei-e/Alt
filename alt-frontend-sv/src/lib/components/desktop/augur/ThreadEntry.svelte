@@ -26,6 +26,8 @@ type Props = {
 	isPromotedToTheme?: boolean;
 	isPromotingToTheme?: boolean;
 	onPromoteToTheme?: () => void;
+	/** What became of the answer, said right under it. */
+	after?: Snippet;
 	/** What else can be done with this answer. */
 	actions?: Snippet;
 };
@@ -42,6 +44,7 @@ let {
 	isPromotedToTheme = false,
 	isPromotingToTheme = false,
 	onPromoteToTheme,
+	after,
 	actions,
 }: Props = $props();
 
@@ -122,7 +125,9 @@ function citeLinks(node: HTMLElement) {
 		>
 			{@html html(parts.settled)}{#if parts.tail}{@html html(parts.tail)}{/if}
 		</div>
-		{#if grouped.sources.length > 0}
+		{@render after?.()}
+		<!-- Until it is finished these are only what was searched, and would push the answer off a phone. -->
+		{#if !streaming && grouped.sources.length > 0}
 			<div class={["entry-sources", sourcesInRail && "is-railed"]}>
 				<h3 class="t-section">Sources</h3>
 				<SourceList sources={grouped.sources} idPrefix={prefix} />

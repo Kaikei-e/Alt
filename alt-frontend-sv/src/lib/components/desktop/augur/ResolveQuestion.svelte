@@ -2,6 +2,7 @@
 import { tick } from "svelte";
 import { resolveTakeawayQuestion } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { MAX_CURATION_TEXT_LENGTH } from "#lib/reading/curation-helpers.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import Button from "#lib/ui/Button.svelte";
@@ -11,6 +12,9 @@ import TextField from "#lib/ui/TextField.svelte";
 type Props = { annotationId: string; onresolved: () => void };
 
 const { annotationId, onresolved }: Props = $props();
+
+// Save opens where "Resolve question" was pressed, and nothing takes a resolution back.
+const moved = createPressHold();
 
 let writing = $state(false);
 let note = $state("");
@@ -29,6 +33,7 @@ keepDraft(
 );
 
 async function start() {
+	moved.start();
 	writing = true;
 	await tick();
 	fieldEl?.focus();
@@ -47,7 +52,7 @@ async function cancel() {
 
 async function submit(event: SubmitEvent) {
 	event.preventDefault();
-	if (saving) return;
+	if (saving || moved.held()) return;
 	saving = true;
 	failed = false;
 	try {
