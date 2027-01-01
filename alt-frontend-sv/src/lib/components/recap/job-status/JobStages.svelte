@@ -4,7 +4,7 @@ import { pluralize } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
 import Status from "#lib/ui/Status.svelte";
 import { filterGenreProgress } from "#lib/utils/genreProgress.js";
-import { stageRows, stateOf, words } from "./jobView";
+import { genreName, stageRows, stateOf } from "./jobView";
 
 interface Props {
 	job: ActiveJobInfo;
@@ -16,6 +16,8 @@ const { job, history }: Props = $props();
 
 const rows = $derived(stageRows(job, history));
 const genres = $derived(filterGenreProgress(job.genre_progress));
+const failed = $derived(genres.filter(([, info]) => info.status === "failed"));
+const rest = $derived(genres.filter(([, info]) => info.status !== "failed"));
 </script>
 
 <ol class="stages" data-testid="pipeline-progress" aria-label="Pipeline stages">
@@ -28,19 +30,29 @@ const genres = $derived(filterGenreProgress(job.genre_progress));
 	{/each}
 </ol>
 
+{#snippet list(shown: typeof genres)}
+	<ul class="genres">
+		{#each shown as [genre, info] (genre)}
+			<li>
+				<Status {...stateOf(info.status)} />
+				<span class="t-ui">{genreName(genre)}</span>
+				{#if info.cluster_count !== null}
+					<span class="t-meta slate num">{pluralize(info.cluster_count, "cluster")}</span>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 {#if genres.length > 0}
 	<Section title="By genre" data-testid="genre-progress">
-		<ul class="genres">
-			{#each genres as [genre, info] (genre)}
-				<li>
-					<Status {...stateOf(info.status)} />
-					<span class="t-ui">{words(genre)}</span>
-					{#if info.cluster_count !== null}
-						<span class="t-meta slate num">{pluralize(info.cluster_count, "cluster")}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+		{@render list(failed)}
+		{#if rest.length > 0}
+			<details>
+				<summary class="t-ui">{pluralize(rest.length, failed.length ? "other genre" : "genre")}</summary>
+				{@render list(rest)}
+			</details>
+		{/if}
 	</Section>
 {/if}
 
@@ -67,6 +79,12 @@ const genres = $derived(filterGenreProgress(job.genre_progress));
 	.detail {
 		grid-area: detail;
 	}
+	summary {
+		min-height: var(--target-min);
+		align-content: center;
+		color: var(--alt-primary);
+		cursor: pointer;
+	}
 	.genres li {
 		display: grid;
 		grid-template-columns: 6rem minmax(0, 1fr) auto;
@@ -81,9 +99,9 @@ const genres = $derived(filterGenreProgress(job.genre_progress));
 	@media (width >= 64rem) {
 		.stages {
 			display: grid;
-			grid-template-columns: repeat(8, minmax(0, 1fr));
+			grid-template-columns: repeat(8, minmax(min-content, 1fr));
 			align-items: start;
-			gap: var(--space-3);
+			gap: var(--space-2);
 			border-top: 0;
 		}
 		.stages li {

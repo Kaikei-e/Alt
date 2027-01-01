@@ -7,9 +7,11 @@ import StateBlock from "#lib/ui/StateBlock.svelte";
 import Status from "#lib/ui/Status.svelte";
 import JobDetail from "./JobDetail.svelte";
 import {
+	doneCount,
+	KINDS,
+	kindOf,
 	span,
 	stageName,
-	stagesDone,
 	startedBy,
 	stateOf,
 	words,
@@ -33,9 +35,12 @@ function toggle(job: RecentJobSummary) {
 }
 
 function stages(job: RecentJobSummary): string {
-	return job.status === "failed" && job.last_stage
-		? `stopped at ${stageName(job.last_stage)}`
-		: `${stagesDone(job)} of 8`;
+	const kind = kindOf(job);
+	if (kind !== "recap") return KINDS[kind];
+	if (job.status !== "failed") return `${doneCount(job)} of 8`;
+	return job.last_stage
+		? `stopped after ${stageName(job.last_stage)}`
+		: "stopped";
 }
 </script>
 
@@ -109,6 +114,8 @@ function stages(job: RecentJobSummary): string {
 		column-gap: var(--space-2);
 		padding: var(--space-2) 0;
 		min-height: var(--target);
+		/* The fixed actions would otherwise cover a row brought into view. */
+		scroll-margin-bottom: calc(var(--bottom-nav) + var(--space-16));
 		text-align: left;
 		touch-action: manipulation;
 	}
@@ -154,9 +161,9 @@ function stages(job: RecentJobSummary): string {
 		.head,
 		.row {
 			display: grid;
-			grid-template-columns: 7rem 12rem 6rem minmax(0, 1fr) 7rem 8rem;
+			grid-template-columns: 5.5rem minmax(0, 11rem) 5rem minmax(8rem, 1fr) 4.5rem 6.5rem;
 			grid-template-areas: "state when time stages by id";
-			column-gap: var(--space-3);
+			column-gap: var(--space-2);
 		}
 		.head {
 			padding-bottom: var(--space-2);
@@ -164,6 +171,8 @@ function stages(job: RecentJobSummary): string {
 		}
 		.row {
 			min-height: var(--target-wide);
+			font-weight: 400;
+			scroll-margin-bottom: var(--space-16);
 		}
 		.by,
 		.stages {

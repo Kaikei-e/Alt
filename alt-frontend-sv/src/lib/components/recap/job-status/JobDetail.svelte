@@ -7,9 +7,11 @@ import {
 	getPerformanceLabel,
 } from "#lib/utils/stageMetrics.js";
 import {
+	doneCount,
+	KINDS,
+	kindOf,
 	span,
 	stageName,
-	stagesDone,
 	startedBy,
 	stateOf,
 	words,
@@ -31,6 +33,7 @@ const metrics = $derived(
 		stats.avg_duration_secs,
 	),
 );
+const kind = $derived(kindOf(job));
 const performance = $derived(
 	getPerformanceLabel(metrics.performanceRatio).label,
 );
@@ -39,6 +42,11 @@ const delta = $derived(
 		? metrics.totalDurationSecs - stats.avg_duration_secs
 		: null,
 );
+const against = $derived.by(() => {
+	if (delta === null) return "–";
+	if (delta === 0) return "the same";
+	return `${span(Math.abs(delta))} ${delta > 0 ? "slower" : "faster"}`;
+});
 const longest = $derived(
 	Math.max(1, ...metrics.stageDurations.map((s) => s.durationSecs)),
 );
@@ -62,11 +70,16 @@ function clock(iso: string): string {
 		<div><dt>Performance</dt><dd>{performance === "-" ? "–" : performance}</dd></div>
 		<div>
 			<dt>Against average</dt>
-			<dd>{delta === null ? "–" : `${span(Math.abs(delta))} ${delta > 0 ? "slower" : "faster"}`}</dd>
+			<dd>{against}</dd>
 		</div>
-		<div><dt>Stages</dt><dd>{stagesDone(job)} of {metrics.stageDurations.length}</dd></div>
+		{#if kind === "recap"}
+			<div><dt>Stages</dt><dd>{doneCount(job)} of {metrics.stageDurations.length}</dd></div>
+		{:else}
+			<div><dt>Kind</dt><dd>{KINDS[kind]}</dd></div>
+		{/if}
 	</dl>
 
+	{#if kind === "recap"}
 	<h3 class="t-section">Stage duration</h3>
 	<ul>
 		{#each metrics.stageDurations as stage (stage.stage)}
@@ -78,6 +91,7 @@ function clock(iso: string): string {
 		{/each}
 		<li class="took"><b>Total</b><span></span><b class="num">{span(total)}</b></li>
 	</ul>
+	{/if}
 
 	<h3 class="t-section">Status history</h3>
 	{#if job.status_history.length === 0}

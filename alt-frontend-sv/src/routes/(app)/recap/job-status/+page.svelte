@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, tick } from "svelte";
 import {
 	triggerRecapJob,
 	triggerTopicCardsJob,
@@ -7,9 +7,10 @@ import {
 import JobHistory from "#lib/components/recap/job-status/JobHistory.svelte";
 import JobStages from "#lib/components/recap/job-status/JobStages.svelte";
 import {
+	activeDone,
+	kindOf,
 	span,
 	stageName,
-	stageRows,
 	startedBy,
 } from "#lib/components/recap/job-status/jobView.js";
 import { useJobProgress } from "#lib/hooks/useJobProgress.svelte.js";
@@ -70,7 +71,22 @@ onMount(async () => {
 	jobProgress.startPolling();
 });
 
+// Polling starts after the first answer, so "not polling" alone is no pause.
+let paused = $state(false);
+let retrying = $state(false);
+let headlineElement = $state<HTMLElement>();
+
+async function retry() {
+	retrying = true;
+	await jobProgress.refresh();
+	retrying = false;
+	await tick();
+	// The button goes with the failure; leave the focus somewhere.
+	if (document.activeElement === document.body) headlineElement?.focus();
+}
+
 function togglePolling() {
+	paused = jobProgress.isPolling;
 	if (jobProgress.isPolling) {
 		jobProgress.stopPolling();
 	} else {
@@ -113,7 +129,10 @@ async function handleTriggerJob() {
 		}, 5000);
 	} catch (e) {
 		console.error("Could not start the job", e);
-		triggerError = "Could not start the job.";
+		triggerError =
+			(e as { status?: number }).status === 409
+				? "A recap job is already running."
+				: "Could not start the job.";
 		justStartedJobId = null;
 	} finally {
 		triggering = false;
@@ -195,29 +214,38 @@ const newestFirst = $derived(
 	),
 );
 
+const live = $derived(!jobProgress.stale && !paused);
+const kind = $derived(active && kindOf({ ...active, status_history: history }));
+
 const headline = $derived.by(() => {
 	if (!data) return "";
 	if (active) {
-		const done = stageRows(active, history).filter(
-			(row) => row.status === "completed",
-		).length;
-		const kind =
-			active.trigger_source === "morning" ? "morning update" : "recap";
-		return `A ${kind} is running, ${done} of 8 stages done`;
+		const what =
+			kind === "morning"
+				? "A morning update"
+				: kind === "cards"
+					? "A topic cards job"
+					: "A recap";
+		const is = live
+			? "is running"
+			: `was running at ${formatTime(new Date(received))}`;
+		return kind === "recap"
+			? `${what} ${is}, ${activeDone(active)} of 8 stages done`
+			: `${what} ${is}.`;
 	}
-	const last = newestFirst[0];
+	const last = newestFirst.find((j) => kindOf(j) === "recap");
+	if (last?.status === "pending") return "A recap is starting.";
 	const idle = "No recap is running.";
 	if (last?.status === "failed") {
-		const at = last.last_stage ? ` at ${stageName(last.last_stage)}` : "";
-		return `${idle} The last one failed${at}.`;
+		const after = last.last_stage ? ` after ${stageName(last.last_stage)}` : "";
+		return `${idle} The last one failed${after}.`;
 	}
-	return last?.status === "completed" || last?.status === "morning_completed"
-		? `${idle} The last one finished.`
-		: idle;
+	return last?.status === "completed" ? `${idle} The last one finished.` : idle;
 });
 
-const stoppedAt = $derived(
-	newestFirst.find((j) => j.status === "failed")?.last_stage,
+const stoppedAfter = $derived(
+	newestFirst.find((j) => j.status === "failed" && kindOf(j) === "recap")
+		?.last_stage,
 );
 
 // The rate is also 0 on a day without jobs, so the job count decides.
@@ -240,14 +268,25 @@ onMount(() => {
 });
 const age = $derived(Math.max(0, Math.round((now - received) / 1000)));
 
+const elapsed = $derived(
+	active
+		? Math.max(
+				0,
+				Math.floor(
+					((live ? now : received) - Date.parse(active.kicked_at)) / 1000,
+				),
+			)
+		: 0,
+);
+
 const connection = $derived.by(() => {
 	if (jobProgress.stale || (!data && jobProgress.error)) {
 		return { tone: "warn" as const, label: "Offline" };
 	}
 	if (!data) return { tone: "none" as const, label: "Connecting" };
-	return jobProgress.isPolling
-		? { tone: "ok" as const, label: "Live" }
-		: { tone: "none" as const, label: "Paused" };
+	return paused
+		? { tone: "none" as const, label: "Paused" }
+		: { tone: "ok" as const, label: "Live" };
 });
 </script>
 
@@ -261,9 +300,9 @@ const connection = $derived.by(() => {
 		{#if !isDesktop() && data}
 			<span class="t-meta slate num">{age} s ago</span>
 		{/if}
-		{#if isDesktop() || !jobProgress.isPolling}
+		{#if isDesktop() || paused}
 			<Button variant="quiet" onclick={togglePolling} data-role="auto-refresh">
-				{jobProgress.isPolling ? "Stop live updates" : "Start live updates"}
+				{paused ? "Start live updates" : "Stop live updates"}
 			</Button>
 		{/if}
 	</span>
@@ -288,7 +327,12 @@ const connection = $derived.by(() => {
 	{/if}
 
 	{#if headline || !isDesktop()}
-		<svelte:element this={isDesktop() ? "h2" : "h1"} class="headline t-title">
+		<svelte:element
+			this={isDesktop() ? "h2" : "h1"}
+			bind:this={headlineElement}
+			class="headline t-title"
+			tabindex="-1"
+		>
 			{headline || "Job Status"}
 		</svelte:element>
 	{/if}
@@ -311,10 +355,12 @@ const connection = $derived.by(() => {
 					{#if active.user_article_count !== null}
 						<span>{active.user_article_count} yours</span>
 					{/if}
-					<span>{span(Math.max(0, Math.floor((now - Date.parse(active.kicked_at)) / 1000)))} so far</span>
+					<span>{span(elapsed)} {live ? "so far" : "by then"}</span>
 					<span class="t-code" data-role="active-job-id">{active.job_id}</span>
 				</p>
-				<JobStages job={active} {history} />
+				{#if kind === "recap"}
+					<JobStages job={active} {history} />
+				{/if}
 			</div>
 		{/if}
 
@@ -337,8 +383,8 @@ const connection = $derived.by(() => {
 				<Figure
 					label="Failed"
 					value={String(data.stats.failed_jobs_24h)}
-					compare={data.stats.failed_jobs_24h && stoppedAt
-						? `Stopped at ${stageName(stoppedAt)}`
+					compare={data.stats.failed_jobs_24h && stoppedAfter
+						? `Stopped after ${stageName(stoppedAfter)}`
 						: undefined}
 				/>
 			</div>
@@ -352,11 +398,12 @@ const connection = $derived.by(() => {
 			{#if !isDesktop()}{@render windows()}{/if}
 			<JobHistory jobs={data.recent_jobs} stats={data.stats} />
 		</Section>
-	{:else if jobProgress.error}
+	{:else if jobProgress.error || retrying}
 		<StateBlock
 			state="error"
 			title="Could not load the job status."
-			onretry={() => jobProgress.refresh()}
+			busy={retrying}
+			onretry={retry}
 		/>
 	{:else}
 		<StateBlock state="loading" label="Loading job status" />
@@ -410,6 +457,9 @@ const connection = $derived.by(() => {
 		align-items: center;
 		gap: var(--space-3);
 	}
+	.a-page :global(.a-notice) {
+		margin: var(--space-3) 0;
+	}
 	.headline {
 		margin-top: var(--space-5);
 		font-family: var(--font-body);
@@ -444,10 +494,12 @@ const connection = $derived.by(() => {
 	}
 	.buttons {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--space-2);
 	}
 	.buttons > :global(*) {
 		flex: 1 1 auto;
+		white-space: nowrap;
 		padding-inline: var(--space-2);
 		font-size: var(--text-ui);
 	}

@@ -204,7 +204,7 @@ test.describe("Mobile Recap Job Status", () => {
 		await expect(mobileJobStatusPage.startJobButton).toBeEnabled();
 		await mobileJobStatusPage.startJobButton.click();
 
-		await expect(page.getByText(/Job.*started/i)).toBeVisible({
+		await expect(page.getByText(/^Job new-job- started/)).toBeVisible({
 			timeout: 5000,
 		});
 	});
@@ -354,6 +354,10 @@ test.describe("Mobile Recap Job Status", () => {
 		await page.goto("./recap/job-status");
 
 		await expect(mobileJobStatusPage.genreProgressGrid).toBeVisible();
+		await page
+			.getByText("1 other genre")
+			.or(page.getByText("2 other genres"))
+			.click();
 		await expect(page.getByText("Tech", { exact: true })).toBeVisible();
 	});
 });

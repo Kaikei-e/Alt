@@ -300,7 +300,7 @@ test.describe("Desktop Job Status - Job Trigger", () => {
 		await expect(desktopJobStatusPage.startJobButton).toBeEnabled();
 		await desktopJobStatusPage.startJobButton.click();
 
-		await expect(page.getByText(/Job.*started/i)).toBeVisible({
+		await expect(page.getByText(/^Job new-job- started/)).toBeVisible({
 			timeout: 5000,
 		});
 	});
