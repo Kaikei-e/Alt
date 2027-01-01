@@ -9,10 +9,10 @@
  */
 
 export const NOTIFICATION_KINDS = [
-	"summary_ready",
-	"acolyte_report_ready",
-	"recap_ready",
 	"today_entrance_ready",
+	"summary_ready",
+	"recap_ready",
+	"acolyte_report_ready",
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

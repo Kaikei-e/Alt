@@ -26,6 +26,7 @@ import {
 	decideAction,
 	KIND_DESCRIPTIONS,
 	KIND_LABELS,
+	NOTIFICATION_KINDS,
 	type NotificationKind,
 	noPreferences,
 	type Preferences,
@@ -52,14 +53,6 @@ let failure = $state<{
 	next: boolean;
 	text: string;
 } | null>(null);
-
-// Today first: it is the one that brings a reader back.
-const SHOWN = [
-	"today_entrance_ready",
-	"summary_ready",
-	"recap_ready",
-	"acolyte_report_ready",
-] as const;
 
 function testId(kind: NotificationKind): string {
 	return `notification-toggle-${kind.replace(/_/g, "-")}`;
@@ -137,11 +130,17 @@ async function setKind(kind: NotificationKind, next: boolean) {
 		failure = {
 			kind,
 			next,
-			text: `${unchanged} It is still ${next ? "off" : "on"}.`,
+			// The request may have landed even though its answer did not.
+			text: `Could not confirm that ${KIND_LABELS[kind]} was turned ${way}. The switch shows what was last confirmed.`,
 		};
 	} finally {
 		busyKind = null;
 	}
+}
+
+// The tab bar of a phone would cover a message at the foot of the list.
+function reveal(node: HTMLElement) {
+	node.scrollIntoView({ block: "nearest" });
 }
 
 async function retry() {
@@ -199,7 +198,7 @@ async function retry() {
 		/>
 	{:else}
 		<ul class="kinds">
-			{#each SHOWN as kind (kind)}
+			{#each NOTIFICATION_KINDS as kind (kind)}
 				<li>
 					<div class="copy">
 						<p class="t-section">{KIND_LABELS[kind]}</p>
@@ -213,17 +212,19 @@ async function retry() {
 						data-testid={testId(kind)}
 						onchange={(next) => setKind(kind, next)}
 					/>
+					{#if failure?.kind === kind}
+						<div class="failed" {@attach reveal}>
+							<Notice tone="bad" data-testid="notification-settings-error">
+								{failure.text}
+								{#snippet action()}
+									<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
+								{/snippet}
+							</Notice>
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
-		{#if failure}
-			<Notice tone="bad" data-testid="notification-settings-error">
-				{failure.text}
-				{#snippet action()}
-					<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
-				{/snippet}
-			</Notice>
-		{/if}
 	{/if}
 </div>
 
@@ -251,7 +252,12 @@ async function retry() {
 		border-top: var(--rule-head) solid var(--alt-charcoal);
 		margin-bottom: var(--space-5);
 	}
+	.failed {
+		flex-basis: 100%;
+		scroll-margin-bottom: var(--bottom-nav);
+	}
 	li {
+		flex-wrap: wrap;
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);

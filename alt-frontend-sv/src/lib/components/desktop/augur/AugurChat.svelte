@@ -138,7 +138,7 @@ const unanswered =
 		: Date.now() - (lastStored.createdAt?.getTime() ?? 0) <= ANSWER_DEADLINE_MS
 			? "writing"
 			: "lost";
-const storedCount = untrack(() => initialMessages.length);
+let askedSinceLoad = $state(false);
 // Its answer would be filed after anything asked now.
 if (unanswered === "writing") stopped = true;
 let afresh = $state(false);
@@ -385,6 +385,8 @@ async function handleSend(messageText: string, again = false) {
 		resolved = false;
 		promoteError = null;
 	}
+
+	askedSinceLoad = true;
 
 	// Add user message
 	const userMessage: Message = {
@@ -747,7 +749,7 @@ $effect(() => {
 					{/if}
 				{/each}
 
-				{#if unanswered && messages.length === storedCount && !isLoading}
+				{#if unanswered && !askedSinceLoad}
 					<div class="turn-note">
 						<Notice tone="warn">
 							{#if unanswered === "writing"}

@@ -100,6 +100,8 @@ async function startNew() {
 }
 
 function dropQuestion() {
+	// An address that names a conversation holds no question to ask again.
+	if (conversationId) return;
 	const params = new URLSearchParams(page.url.search);
 	for (const key of ["q", "context", "articleId"]) params.delete(key);
 	const qs = params.toString();
