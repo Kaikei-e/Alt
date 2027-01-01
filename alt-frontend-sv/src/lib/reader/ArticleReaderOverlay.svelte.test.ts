@@ -1216,18 +1216,79 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 				},
 			);
 
+		// The row under the title is off screen here, so the back row offers the same actions.
+		async function pressFromBackRow(name: string) {
+			await testPage.getByRole("button", { name: "More actions" }).click();
+			await testPage
+				.getByRole("group", { name: "All article actions" })
+				.getByRole("button", { name, exact: true })
+				.click();
+		}
+
+		it("reaches every action from the back row once the row has scrolled away", async () => {
+			const scroller = await openMidArticle();
+
+			await testPage.getByRole("button", { name: "More actions" }).click();
+			const panel = testPage.getByRole("group", {
+				name: "All article actions",
+			});
+			for (const name of [
+				"Summarize",
+				"Translate",
+				"Read today",
+				"Fetch again",
+			]) {
+				await expect
+					.element(panel.getByRole("button", { name, exact: true }))
+					.toBeVisible();
+			}
+			await expect
+				.element(panel.getByRole("link", { name: "Open original" }))
+				.toBeVisible();
+
+			await userEvent.keyboard("{Escape}");
+			await expect.element(panel).not.toBeInTheDocument();
+			expect(testPage.getByTestId("reader-overlay").query()).not.toBeNull();
+
+			scroller.scrollTop = 0;
+			await expect
+				.element(testPage.getByRole("button", { name: "More actions" }))
+				.not.toBeInTheDocument();
+		});
+
+		it("does not swallow Escape after More was left open through a rotation", async () => {
+			await openMidArticle(0);
+			await openMore();
+
+			await testPage.viewport(1280, 800);
+			await expect
+				.element(testPage.getByTestId("article-rail"))
+				.toBeInTheDocument();
+			await userEvent.keyboard("{Escape}");
+
+			await expect
+				.element(testPage.getByTestId("reader-overlay"))
+				.not.toBeInTheDocument();
+		});
+
+		it("leaves room for the focus ring in the side column", async () => {
+			await openMidArticle(0);
+			await testPage.viewport(1280, 800);
+			const rail = testPage.getByTestId("article-rail");
+			await expect.element(rail).toBeInTheDocument();
+			const control = rail.getByRole("button", { name: "Surprise" }).element();
+
+			const gap =
+				control.getBoundingClientRect().left -
+				rail.element().getBoundingClientRect().left;
+			expect(gap).toBeGreaterThanOrEqual(3);
+		});
+
 		it("shows a failed Read today add where the reader is", async () => {
 			vi.mocked(queueArticle).mockRejectedValueOnce(new Error("down"));
 			await openMidArticle();
 
-			await openMore();
-			const scroller = testPage.getByTestId("reader-overlay-body").element();
-			scroller.scrollTop = 2000;
-			(
-				testPage
-					.getByTestId("read-today-toggle-button")
-					.element() as HTMLElement
-			).click();
+			await pressFromBackRow("Read today");
 
 			const error = testPage.getByText("Could not add to Read today.");
 			await expect.element(error).toBeInTheDocument();
@@ -1241,9 +1302,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			});
 			await openMidArticle();
 
-			(
-				testPage.getByTestId("summarize-button").element() as HTMLElement
-			).click();
+			await pressFromBackRow("Summarize");
 
 			const goThere = testPage.getByRole("button", { name: "Show summary" });
 			await expect.element(goThere).toBeInTheDocument();
@@ -1262,9 +1321,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			streamsSummary(({ fail }) => fail(new Error("Model refused")));
 			await openMidArticle();
 
-			(
-				testPage.getByTestId("summarize-button").element() as HTMLElement
-			).click();
+			await pressFromBackRow("Summarize");
 
 			const notice = testPage.getByTestId("reader-summary-notice");
 			await expect
@@ -1309,19 +1366,13 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			);
 			const scroller = await openMidArticle();
 
-			(
-				testPage.getByTestId("translate-button").element() as HTMLElement
-			).click();
+			await pressFromBackRow("Translate");
 			await expect
 				.element(testPage.getByTestId("article-translation-body"))
 				.toBeInTheDocument();
 			expect(scroller.scrollTop).toBeLessThan(500);
 
-			(
-				testPage
-					.getByTestId("translation-show-original")
-					.element() as HTMLElement
-			).click();
+			await testPage.getByTestId("translation-show-original").click();
 			await vi.waitFor(() => expect(scroller.scrollTop).toBe(2000));
 		});
 	});

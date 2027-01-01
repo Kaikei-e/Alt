@@ -883,3 +883,87 @@ describe("Article page reading session recording", () => {
 		expect(mockSummarize).not.toHaveBeenCalled();
 	});
 });
+
+describe("Article page next article", () => {
+	const ids = ["a", "b", "c"].map(
+		(tail) => `01938e82-7c00-7a7b-9b10-00000000000${tail}`,
+	);
+
+	const queued = (articleId: string, index: number) => ({
+		articleId,
+		title: `Queued ${index + 1}`,
+		url: `https://example.com/q${index + 1}`,
+		sourceName: "example.com",
+		imageUrl: "",
+		queuedAt: new Date(),
+		expiresAt: new Date(Date.now() + 3600_000),
+	});
+
+	const visit = (articleId: string, path: string) => {
+		currentArticleId = articleId;
+		currentPageURL = new URL(
+			`http://localhost/articles/${articleId}?url=https%3A%2F%2Fexample.com%2F${path}&title=${path}`,
+		);
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: ids.map(queued),
+			cap: 7,
+			readCountSince: 0,
+		});
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Body.</p>",
+			article_id: "",
+		});
+	});
+
+	const next = () => testPage.getByTestId("reader-next-article");
+
+	it("offers the article after this one, not the one before", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+
+		await expect.element(next()).toMatchTextContent("Queued 3");
+	});
+
+	it("offers nothing after the last article", async () => {
+		visit(ids[2], "q3");
+		await renderPage();
+		await expect
+			.element(testPage.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("q3");
+		await expect.poll(() => readTodayQueue.items.length).toBe(3);
+
+		await expect.element(next()).not.toBeInTheDocument();
+	});
+
+	it("starts from the first when this article is not in the queue", async () => {
+		visit("01938e82-7c00-7a7b-9b10-00000000000f", "elsewhere");
+		await renderPage();
+
+		await expect.element(next()).toMatchTextContent("Queued 1");
+	});
+
+	it("puts the focus on the new title after Read next", async () => {
+		visit(ids[1], "q2");
+		vi.mocked(goto).mockImplementationOnce(async () => {
+			visit(ids[2], "q3");
+		});
+		await renderPage();
+
+		await next().getByRole("button", { name: "Read next" }).click();
+
+		const title = testPage.getByRole("heading", { level: 1, name: "q3" });
+		await expect.element(title).toHaveFocus();
+	});
+
+	it("sets the next title large beside a body", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+
+		const title = next().getByText("Queued 3");
+		await expect.element(title).toHaveClass("t-title");
+	});
+});
