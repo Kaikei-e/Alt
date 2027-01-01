@@ -20,15 +20,6 @@ lib/components/desktop/recap/job-status/PipelineProgress.svelte
 lib/components/desktop/recap/job-status/StageDurationBar.svelte
 lib/components/desktop/recap/job-status/StatusBadge.svelte
 lib/components/desktop/recap/job-status/StatusTransitionTimeline.svelte
-lib/components/mobile/recap/job-status/MobileActiveJobPanel.svelte
-lib/components/mobile/recap/job-status/MobileControlBar.svelte
-lib/components/mobile/recap/job-status/MobileGenreProgressGrid.svelte
-lib/components/mobile/recap/job-status/MobileJobCard.svelte
-lib/components/mobile/recap/job-status/MobileJobDetailSheet.svelte
-lib/components/mobile/recap/job-status/MobileJobHistoryList.svelte
-lib/components/mobile/recap/job-status/MobileJobStatusHeader.svelte
-lib/components/mobile/recap/job-status/MobilePipelineProgress.svelte
-lib/components/mobile/recap/job-status/MobileStageDurationList.svelte
 lib/components/recap/job-status/LedgerFigure.svelte
 lib/components/recap/job-status/PageKicker.svelte
 lib/components/recap/job-status/StatusGlyph.svelte
