@@ -254,7 +254,7 @@ describe.each([
 		} else {
 			await expect.element(contents).not.toBeInTheDocument();
 			await picker.selectOptions("market_trends");
-			await expect.element(picker).toHaveTextContent(/Market trends, 2 of/);
+			await expect.element(picker).toMatchTextContent(/Market trends, 2 of 3/);
 		}
 		await expect.element(heading).toHaveTextContent("Market trends");
 	});

@@ -43,6 +43,14 @@ test("a cited article opens from the report, and back returns to the report", as
 		fulfillJson(route, { versions: [] }),
 	);
 
+	// The overlay takes its address from the article the server finds for the cited page.
+	await page.route("**/*ArticleService/FetchArticleContent", (route) =>
+		fulfillJson(route, {
+			url: "https://factory.example/output",
+			content: "<p>Factory output.</p>",
+			articleId: ARTICLE_ID,
+		}),
+	);
 	await page.goto("./acolyte/reports/rpt-1");
 	const source = page.getByRole("link", { name: "Factory output report" });
 	const box = await source.boundingBox();
