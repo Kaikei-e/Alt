@@ -25,7 +25,6 @@ import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
-import { useToastStore } from "#lib/stores/toast.svelte.js";
 import ArticleRow from "#lib/ui/ArticleRow.svelte";
 import Button from "#lib/ui/Button.svelte";
 import {
@@ -38,13 +37,12 @@ import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import TextField from "#lib/ui/TextField.svelte";
-import Toast from "#lib/ui/Toast.svelte";
 import { page } from "$app/state";
 
 const presses = createPressHold();
 
-const toast = useToastStore();
 let queueNotice = $state<string | null>(null);
+let removeFailedId = $state<string | null>(null);
 let liveMessage = $state("");
 let revisitItems = $state<RevisitTakeawayView[]>([]);
 let revisitTotal = $state(0);
@@ -258,11 +256,12 @@ function revisitAugurHref(item: RevisitTakeawayView): string {
 
 async function handleRemove(item: ReadTodayQueueItem) {
 	presses.start();
+	removeFailedId = null;
 	try {
 		await readTodayQueue.unqueue(item.articleId);
 		liveMessage = `Removed ${item.title}`;
 	} catch {
-		toast.push("Could not remove the article. It is still queued.", "error");
+		removeFailedId = item.articleId;
 	}
 }
 </script>
@@ -275,7 +274,11 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	{liveMessage}
 </div>
 
-<Toast items={toast.items} onDismiss={toast.remove} />
+{#snippet removeError(articleId: string)}
+	{#if removeFailedId === articleId}
+		<Notice tone="bad">Could not remove the article. It is still queued.</Notice>
+	{/if}
+{/snippet}
 
 <div class="a-page" onclickcapture={presses.drop}>
 	<ScreenHeader title="Today">
@@ -328,7 +331,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				<!-- Keyed so that a second press on Remove cannot land on the article that moves up. -->
 				{#key lead.articleId}
 					<div class="lead" data-testid="today-queue-row">
-						<Lead title={lead.title} source={originOf(lead)}>
+						<Lead title={lead.title} source={originOf(lead)} wide>
 							{#snippet actions()}
 								<div class="a-btnrow lead-actions">
 									<Button
@@ -348,6 +351,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 								</div>
 							{/snippet}
 						</Lead>
+						{@render removeError(lead.articleId)}
 					</div>
 				{/key}
 				{#if rest.length > 0}
@@ -370,6 +374,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 										Remove
 									</Button>
 								</div>
+								{@render removeError(item.articleId)}
 							</li>
 						{/each}
 					</ul>
@@ -508,8 +513,9 @@ async function handleRemove(item: ReadTodayQueueItem) {
 
 	.queued {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-start;
-		gap: var(--space-4);
+		column-gap: var(--space-4);
 		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
@@ -521,6 +527,10 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		flex: 1;
 		min-width: 0;
 		border-bottom: 0;
+	}
+
+	.queued > :global(.a-notice) {
+		flex-basis: 100%;
 	}
 
 	.queued__side {
@@ -563,11 +573,6 @@ async function handleRemove(item: ReadTodayQueueItem) {
 
 		.lead {
 			padding-top: var(--space-5);
-		}
-
-		.lead :global(.t-lead) {
-			font-size: var(--text-lead-wide);
-			line-height: var(--text-lead-wide--line-height);
 		}
 
 		.lead-actions {

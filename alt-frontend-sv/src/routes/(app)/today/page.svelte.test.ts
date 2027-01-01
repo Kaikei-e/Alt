@@ -711,6 +711,7 @@ describe("/today page", () => {
 
 	/** Two presses on one spot of the screen, 120 ms apart, whatever is under it by then. */
 	async function pressTwice(button: Element) {
+		button.scrollIntoView({ block: "center" });
 		const box = button.getBoundingClientRect();
 		const press = () =>
 			document
@@ -781,6 +782,23 @@ describe("/today page", () => {
 			.toMatchTextContent("Could not remove the article. It is still queued.");
 		await expect.element(page.getByRole("alert")).toBeInViewport();
 		await expect.element(remove).toBeInViewport();
+		expect(
+			page
+				.getByRole("alert")
+				.element()
+				.closest('[data-testid="today-queue-row"]')
+				?.contains(remove.element()),
+		).toBe(true);
+	});
+
+	it("sets the lead across a desktop screen", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		await render(Page);
+		await settle();
+
+		await expect
+			.element(page.getByRole("heading", { name: "Queued story 1" }))
+			.toHaveClass("t-lead--wide");
 	});
 
 	it("hides one takeaway when Hide is pressed twice", async () => {
