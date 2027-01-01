@@ -96,6 +96,37 @@ describe("Toast", () => {
 		expect(onDismiss).toHaveBeenCalledExactlyOnceWith("t-1");
 	});
 
+	it("hands the focus back when it leaves or is replaced", async () => {
+		const before = document.createElement("button");
+		document.body.append(before);
+		const view = await render(Toast, {
+			props: { items: [undo], onDismiss: vi.fn() },
+		});
+		const enter = () => {
+			before.focus();
+			const button = page.getByRole("button", { name: "Undo" }).element();
+			(button as HTMLElement).focus();
+		};
+		enter();
+		await view.rerender({ items: [{ ...undo, id: "t-2" }] });
+		await expect.poll(() => document.activeElement).toBe(before);
+		enter();
+		await view.rerender({ items: [] });
+		await expect.poll(() => document.activeElement).toBe(before);
+		before.remove();
+	});
+
+	it("keeps its action beside Close for a failure", async () => {
+		await render(Toast, {
+			props: { items: [{ ...undo, kind: "error" }], onDismiss: vi.fn() },
+		});
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
+			.toBeVisible();
+		const close = page.getByRole("button", { name: "Close" }).element();
+		expect(close.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+	});
+
 	it("speaks up at once for a failure, and stays until it is closed", async () => {
 		vi.useFakeTimers();
 		const onDismiss = vi.fn();

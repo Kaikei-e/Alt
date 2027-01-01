@@ -36,6 +36,13 @@ describe("BackHeader", () => {
 			.toHaveAttribute("href", "/feeds");
 	});
 
+	it("carries the name a screen gives it", async () => {
+		await render(BackHeader, {
+			props: { label: "Library", "data-testid": "reader-header" },
+		});
+		await expect.element(page.getByTestId("reader-header")).toBeVisible();
+	});
+
 	it("can close instead of leading somewhere", async () => {
 		const onback = vi.fn();
 		await render(BackHeader, { props: { label: "Back", onback } });
@@ -61,5 +68,16 @@ describe("Section", () => {
 		await expect
 			.element(page.getByRole("heading", { level: 2 }))
 			.toHaveTextContent("Related reading");
+	});
+});
+
+describe("Section heading", () => {
+	it("can take the focus when what was focused is gone", async () => {
+		await render(Section, {
+			props: { title: "From what you kept", children: html("<p>x</p>") },
+		});
+		const heading = page.getByRole("heading").element() as HTMLElement;
+		heading.focus();
+		expect(document.activeElement).toBe(heading);
 	});
 });

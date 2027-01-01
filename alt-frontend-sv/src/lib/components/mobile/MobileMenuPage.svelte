@@ -53,7 +53,7 @@ const sections = $derived(getVisibleSections(isAdmin, absentStacks));
 							</span>
 							{#if item.badge}
 								<span
-									class="rounded-full bg-[var(--badge-gray-bg)] border border-[var(--badge-gray-border)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--badge-gray-text)]"
+									class="rounded-full border border-current px-1.5 py-0.5 text-[10px] leading-none text-alt-slate"
 								>
 									{item.badge}
 								</span>

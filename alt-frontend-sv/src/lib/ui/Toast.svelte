@@ -1,4 +1,5 @@
 <script lang="ts">
+import { tick } from "svelte";
 import type { ToastItem } from "#lib/stores/toast.svelte.js";
 
 interface Props {
@@ -12,6 +13,8 @@ const SHOWN_MS = 6000;
 
 const latest = $derived(items.at(-1));
 let heldId = $state<string>();
+let place = $state<HTMLElement>();
+let cameFrom: EventTarget | null = null;
 
 $effect(() => {
 	if (!latest || latest.kind === "error" || latest.id === heldId) return;
@@ -19,6 +22,25 @@ $effect(() => {
 	const timer = setTimeout(() => onDismiss(id), SHOWN_MS);
 	return () => clearTimeout(timer);
 });
+
+// A button that leaves takes the focus with it, so it goes back to where the reader was.
+$effect.pre(() => {
+	void latest?.id;
+	if (!place?.contains(document.activeElement)) return;
+	void tick().then(() => {
+		if (document.activeElement !== document.body) return;
+		const back =
+			cameFrom instanceof HTMLElement && cameFrom.isConnected
+				? cameFrom
+				: document.getElementById("main");
+		back?.focus({ preventScroll: true });
+	});
+});
+
+function remember(event: FocusEvent) {
+	if (!place?.contains(event.relatedTarget as Node | null))
+		cameFrom = event.relatedTarget;
+}
 
 function act(item: ToastItem) {
 	item.action?.run();
@@ -37,14 +59,15 @@ function act(item: ToastItem) {
 					onfocus={() => { heldId = item.id; }}
 					onblur={() => { heldId = undefined; }}
 				>{item.action.label}</button>
-			{:else if item.kind === "error"}
+			{/if}
+			{#if item.kind === "error"}
 				<button type="button" onclick={() => onDismiss(item.id)}>Close</button>
 			{/if}
 		</div>
 	{/key}
 {/snippet}
 
-<div class="place">
+<div class="place" bind:this={place} onfocusin={remember}>
 	<!-- It has to be there before the words are, or a screen reader may not say them. -->
 	<div role="status">{#if latest && latest.kind !== "error"}{@render message(latest)}{/if}</div>
 	{#if latest?.kind === "error"}<div role="alert">{@render message(latest)}</div>{/if}

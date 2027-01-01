@@ -10,7 +10,7 @@ import { Calendar } from "@lucide/svelte";
 	<div class="flex flex-col gap-8 max-w-[400px]">
 		<div
 			class="w-[120px] h-[120px] flex items-center justify-center rounded-full border-2 mx-auto"
-			style="background: var(--alt-glass); border-color: var(--alt-glass-border);"
+			style="background: var(--surface-bg); border-color: var(--surface-border);"
 		>
 			<Calendar size={56} style="color: var(--alt-text-secondary);" stroke-width={1.5} />
 		</div>

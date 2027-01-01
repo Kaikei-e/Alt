@@ -26,7 +26,7 @@ export class MobileFeedsPage extends BasePage {
 			"[data-testid='virtual-feed-list'], [data-testid='feeds-scroll-container']",
 		);
 		this.loadingSpinner = page
-			.locator(".loading-pulse, .animate-spin, .animate-shimmer-warm")
+			.locator(".loading-pulse, .animate-spin, .skeleton-line")
 			.first();
 		this.emptyState = page.getByText(/no feeds yet/i);
 		this.errorMessage = page.getByText(/error loading feeds/i);

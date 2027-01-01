@@ -37,6 +37,7 @@ let keep = $state<HTMLElement | null>(null);
 onMount(() => keep?.focus());
 
 async function cancel() {
+	if (busy) return;
 	oncancel();
 	await tick();
 	returnTo()?.focus();
@@ -44,7 +45,7 @@ async function cancel() {
 
 function cancelOnEscape(node: HTMLElement) {
 	return on(node, "keydown", (event) => {
-		if (event.key !== "Escape" || busy) return;
+		if (event.key !== "Escape") return;
 		event.stopPropagation();
 		void cancel();
 	});
@@ -64,6 +65,6 @@ function cancelOnEscape(node: HTMLElement) {
 	</p>
 	<div class="a-btnrow">
 		<Button variant="danger" {busy} {busyLabel} onclick={onconfirm}>{confirmLabel}</Button>
-		<Button variant="secondary" bind:element={keep} onclick={cancel}>{cancelLabel}</Button>
+		<Button variant="secondary" bind:element={keep} aria-disabled={busy || undefined} onclick={cancel}>{cancelLabel}</Button>
 	</div>
 </div>

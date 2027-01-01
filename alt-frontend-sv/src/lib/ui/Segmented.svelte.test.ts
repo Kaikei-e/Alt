@@ -34,6 +34,20 @@ describe("Segmented", () => {
 		expect(onchange).toHaveBeenCalledExactlyOnceWith("apart");
 	});
 
+	it("keeps the focus and ignores a press while it saves", async () => {
+		const onchange = vi.fn();
+		await render(Segmented, {
+			props: { label: "View", options, value: "apart", busy: true, onchange },
+		});
+		const other = page.getByRole("button", { name: "Connected", exact: true });
+		await expect.element(other).toHaveAttribute("aria-disabled", "true");
+		const button = other.element() as HTMLButtonElement;
+		button.focus();
+		button.click();
+		expect(document.activeElement).toBe(button);
+		expect(onchange).not.toHaveBeenCalled();
+	});
+
 	it("does not answer the pointer while it is disabled", async () => {
 		const view = await render(Segmented, {
 			props: { label: "View", options, value: "connected" },

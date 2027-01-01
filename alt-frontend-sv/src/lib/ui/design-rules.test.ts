@@ -99,6 +99,30 @@ describe("findViolations", () => {
 		["the spoken failure wording", "<p>Couldn't mark it as read.</p>"],
 		["a date format of its own", "<p>{d.toLocaleDateString()}</p>"],
 		["a date and time of its own", "<p>{d.toLocaleString()}</p>"],
+		[
+			"a hex color before an expression",
+			'<p class="text-[#dc2626]" title={t}>x</p>',
+		],
+		["a hex color passed down", '<Icon color="#1a1a1a" size={20} />'],
+		["a hex color in the script", '<script>draw("#1a1a1a", { on });</script>'],
+		[
+			"a class after a comparison",
+			'<p class={n > 0 ? "rounded-lg" : ""}>x</p>',
+		],
+		[
+			"a class joined after a comparison",
+			'<p class={cn("p-2", n > 0 && "uppercase")}>x</p>',
+		],
+		[
+			"a class in a child selector",
+			'<p class="[&[data-state=open]>svg]:p-2 rounded-lg">x</p>',
+		],
+		[
+			"a class kept in the script",
+			'<script>const look = "p-2 rounded-lg";</script>',
+		],
+		["capitals in a directive", '<p style:text-transform="uppercase">x</p>'],
+		["a drop shadow class", '<p class="drop-shadow-md">x</p>'],
 	])("finds %s", (_, source) => {
 		expect(rules(source)).toHaveLength(1);
 	});
@@ -151,6 +175,22 @@ describe("findViolations", () => {
 			"a long log line",
 			'<script>console.error(\n\t"Failed to load",\n\te,\n);</script>',
 		],
+		[
+			"a link kept in the script",
+			'<script>const link = { href: "#add" };</script>',
+		],
+		["a name of a type", '<script lang="ts">type Shape = "rounded";</script>'],
+		["the dot", '<i class="p-2 rounded-dot"></i>'],
+		["no drop shadow", '<p class="drop-shadow-none">x</p>'],
+		[
+			"a height",
+			"<style>@media (width >= 64rem) and (height < 500px) { .a { margin: 0; } }</style>",
+		],
+		["prose about style", "<p>Write color: red and a drop-shadow.</p>"],
+		[
+			"a log line with a semicolon",
+			'<script>console.error("x; Failed to load");</script>',
+		],
 	])("accepts %s", (_, source) => {
 		expect(findViolations(source)).toEqual([]);
 	});
@@ -175,6 +215,14 @@ describe("findUndeclared", () => {
 		[
 			"one with a value to fall back on",
 			"<style>.a { order: var(--bits-n, 1); }</style>",
+		],
+		[
+			"one set by script",
+			'<script>el.style.setProperty("--n", "1");</script><style>p { order: var(--n); }</style>',
+		],
+		[
+			"one of the framework or of bits-ui",
+			'<p class="min-w-(--bits-select-anchor-width)"></p><style>p { gap: var(--spacing); }</style>',
 		],
 	])("accepts %s", (_, source) => {
 		expect(findUndeclared(source, tokens)).toEqual([]);
