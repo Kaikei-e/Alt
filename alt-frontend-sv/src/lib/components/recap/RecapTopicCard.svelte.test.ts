@@ -123,7 +123,7 @@ describe("RecapTopicCard", () => {
 		await expect.element(page.getByText("example.jp")).toBeInTheDocument();
 	});
 
-	it("keeps a safe address as a link when a sibling cannot be opened", async () => {
+	it("keeps only the row the reader cannot take as an outside link", async () => {
 		const card = makeCard({
 			sources: [
 				{
@@ -136,20 +136,29 @@ describe("RecapTopicCard", () => {
 				{
 					n: 2,
 					feedId: "feed-2",
-					url: "javascript:alert(1)",
-					host: "example.com",
-					title: "Malicious XSS Link",
+					url: "http://localhost/notes",
+					host: "localhost",
+					title: "Notes On This Machine",
 				},
 			],
 		});
 		await render(RecapTopicCard, { props: { card } });
 
-		const link = page.getByRole("link", { name: "Safe Article Link" });
+		await expect
+			.element(page.getByRole("button", { name: "Safe Article Link" }))
+			.toBeVisible();
+		const link = page.getByRole("link", { name: "Notes On This Machine" });
 		expect(link.element().getAttribute("target")).toBe("_blank");
 		expect(link.element().getAttribute("rel")).toContain("noopener");
-		expect(
-			page.getByRole("button", { name: "Malicious XSS Link" }).elements(),
-		).toEqual([]);
+		await page.getByRole("button", { name: "Safe Article Link" }).click();
+		expect(openReaderOverlay).toHaveBeenCalledWith(
+			expect.objectContaining({
+				currentIndex: 0,
+				items: [
+					expect.objectContaining({ url: "https://example.com/safe-link" }),
+				],
+			}),
+		);
 	});
 
 	it("rejects javascript: URL and renders source as plain text without anchor", async () => {

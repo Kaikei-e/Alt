@@ -339,7 +339,12 @@ describe("Recap page", () => {
 		vi.mocked(getThreeDayRecap).mockResolvedValue({
 			...RECAP,
 			genres: [
-				{ ...first, genre: "software_dev_001", summary: "Compilers\nA." },
+				{
+					...first,
+					genre: "software_dev_001",
+					summary: `${"A very long headline about compilers ".repeat(3)}\nA.`,
+					articleCount: 12,
+				},
 				{ ...first, genre: "software_dev_002", summary: "Databases\nB." },
 				{ ...first, genre: "science", summary: "Towers\nC." },
 			],
@@ -348,7 +353,11 @@ describe("Recap page", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByRole("button", { name: /^Software dev Compilers/ }))
+			.element(
+				page.getByRole("button", {
+					name: /^Software dev A very long headline/,
+				}),
+			)
 			.toBeVisible();
 		await expect
 			.element(page.getByRole("button", { name: /^Software dev Databases/ }))
@@ -356,6 +365,13 @@ describe("Recap page", () => {
 		await expect
 			.element(page.getByRole("button", { name: /^Science/ }))
 			.not.toHaveTextContent("Towers");
+		for (const row of page
+			.getByRole("button", { name: /article/ })
+			.elements()) {
+			const count = row.lastElementChild as HTMLElement;
+			const line = Number.parseFloat(getComputedStyle(count).lineHeight);
+			expect(count.getBoundingClientRect().height).toBeLessThan(line * 1.5);
+		}
 	});
 
 	it("leaves the focus ring room inside the topic list", async () => {
