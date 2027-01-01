@@ -45,10 +45,6 @@ export function formatArticleCount(count: number): string {
 	return count === 1 ? "1 article" : `${count} articles`;
 }
 
-export function formatSourceCount(count: number): string {
-	return count === 1 ? "1 source" : `${count} sources`;
-}
-
 export function formatThemeListMeta(
 	articleCount: number,
 	updatedAt: Date | null | undefined,
@@ -68,35 +64,6 @@ export function formatThemeStatusLabel(
 		return "Updated since you read it";
 	}
 	return null;
-}
-
-export function formatThemePageMeta(
-	version: number,
-	latestVersion: number,
-	createdAt: Date | null | undefined,
-	sourceCount: number,
-): string {
-	const parts = [`Version ${version} of ${latestVersion}`];
-	const datePart = formatCompactDate(createdAt);
-	if (datePart) {
-		parts.push(datePart);
-	}
-	parts.push(formatSourceCount(sourceCount));
-	return parts.join(" · ");
-}
-
-export function formatThemeVersionRow(
-	version: number,
-	createdAt: Date | null | undefined,
-	articleCount: number,
-): string {
-	const parts = [`Version ${version}`];
-	const datePart = formatCompactDate(createdAt);
-	if (datePart) {
-		parts.push(datePart);
-	}
-	parts.push(formatArticleCount(articleCount));
-	return parts.join(" · ");
 }
 
 export function sourceHostOf(url: string | null | undefined): string {

@@ -210,7 +210,7 @@ test.describe("Mobile Pages Accessibility", () => {
 			await expect(page.getByTestId("visual-preview-card")).toBeVisible();
 
 			const externalLink = page.getByRole("link", {
-				name: /open article|external/i,
+				name: "Open original",
 			});
 			await expect(externalLink).toHaveAttribute("target", "_blank");
 			await expect(externalLink).toHaveAttribute("rel", "noopener noreferrer");
@@ -472,6 +472,6 @@ test.describe("Keyboard Navigation", () => {
 		// Activate with Enter to pass the first card and advance to the next
 		await page.keyboard.press("Enter");
 
-		await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+		await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
 	});
 });

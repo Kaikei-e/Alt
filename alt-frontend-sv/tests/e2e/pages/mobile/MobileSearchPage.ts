@@ -10,7 +10,6 @@ export class MobileSearchPage extends BasePage {
 	readonly searchButton: Locator;
 	readonly resultItems: Locator;
 	readonly emptyState: Locator;
-	readonly validationError: Locator;
 	readonly resultCount: Locator;
 	readonly infiniteScrollSentinel: Locator;
 	readonly noMoreResults: Locator;
@@ -22,9 +21,6 @@ export class MobileSearchPage extends BasePage {
 		this.searchButton = page.getByRole("button", { name: "Search" });
 		this.resultItems = page.getByTestId("search-result-item");
 		this.emptyState = page.getByText(/no results/i);
-		this.validationError = page.getByText(
-			"Search query must be at least 2 characters",
-		);
 		this.resultCount = page.getByText(/search results/i);
 		this.infiniteScrollSentinel = page.getByTestId("infinite-scroll-sentinel");
 		this.noMoreResults = page.getByText("No more results to load");

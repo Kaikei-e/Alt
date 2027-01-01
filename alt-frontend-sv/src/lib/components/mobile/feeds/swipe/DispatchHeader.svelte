@@ -1,171 +1,60 @@
 <script lang="ts">
-import { ArrowLeft, SlidersHorizontal, Undo2 } from "@lucide/svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount } from "#lib/ui/format.js";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 
 interface Props {
-	mode: "default" | "visual-preview";
-	readCount: number;
-	canUndo: boolean;
-	onUndo: () => void;
+	/** Articles that counted as read since midnight, as the server says. */
+	readToday: number;
+	swiped: number;
 	onOpenFilter: () => void;
 	filterActive?: boolean;
 }
 
 const {
-	mode,
-	readCount,
-	canUndo,
-	onUndo,
+	readToday,
+	swiped,
 	onOpenFilter,
 	filterActive = false,
 }: Props = $props();
-
-const kicker = $derived(
-	mode === "visual-preview" ? "Photo Wire" : "Wire Dispatch",
-);
 </script>
 
-<header class="dispatch-header" data-testid="dispatch-header">
-  <a
-    href="/today"
-    class="header-action"
-    aria-label="Back to Today"
-    data-testid="dispatch-back"
-  >
-    <ArrowLeft size={16} />
-    <span class="header-action-label">Today</span>
-  </a>
-
-  <div class="dispatch-masthead" aria-hidden="false">
-    <span class="dispatch-kicker" data-testid="dispatch-kicker">{kicker}</span>
-    <span class="dispatch-counter" data-testid="dispatch-counter"
-      >№ {readCount}</span
-    >
-  </div>
-
-  <div class="header-actions-right">
-    <button
-      type="button"
-      class="header-action"
-      disabled={!canUndo}
-      onclick={onUndo}
-      aria-label="Undo last read"
-      data-testid="dispatch-undo"
-    >
-      <Undo2 size={16} />
-      <span class="header-action-label">Undo</span>
-    </button>
-    <button
-      type="button"
-      class="header-action"
-      onclick={onOpenFilter}
-      aria-label="Filter and sort"
-      data-testid="swipe-filter-trigger"
-    >
-      <span class="filter-icon-wrap">
-        <SlidersHorizontal size={16} />
-        {#if filterActive}
-          <span class="filter-badge" data-testid="filter-active-badge"></span>
-        {/if}
-      </span>
-      <span class="header-action-label">Filter</span>
-    </button>
-  </div>
-</header>
+<div class="dispatch-header" data-testid="dispatch-header">
+	<ScreenHeader title="Swipe">
+		{#snippet action()}
+			<div class="a-acts">
+				<!-- The screen has no bottom tabs, so this is the way out. -->
+				<Button variant="quiet" href="/today" aria-label="Back to Today" data-testid="dispatch-back">Today</Button>
+				<Button
+					variant="quiet"
+					onclick={onOpenFilter}
+					aria-label={filterActive ? "Filter, on" : "Filter"}
+					data-testid="swipe-filter-trigger"
+				>
+					Filter{#if filterActive}<span data-testid="filter-active-badge">(on)</span>{/if}
+				</Button>
+			</div>
+		{/snippet}
+	</ScreenHeader>
+	<p class="counts t-meta slate">
+		{#if readToday > 0}<span data-testid="swipe-read-today">{formatCount(readToday)} read today</span>{/if}
+		{#if swiped > 0}<span data-testid="dispatch-counter">{formatCount(swiped)} swiped</span>{/if}
+	</p>
+</div>
 
 <style>
-  .dispatch-header {
-    position: relative;
-    display: flex;
-    align-items: stretch;
-    justify-content: space-between;
-    width: 100%;
-    padding-top: env(safe-area-inset-top, 0px);
-    background: var(--surface-bg);
-    border-bottom: 1px solid var(--surface-border);
-    flex-shrink: 0;
-  }
+	.dispatch-header {
+		width: 100%;
+		padding-top: env(safe-area-inset-top, 0px);
+		flex-shrink: 0;
+	}
 
-  .dispatch-masthead {
-    position: absolute;
-    left: 50%;
-    top: env(safe-area-inset-top, 0px);
-    transform: translateX(-50%);
-    height: 48px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.05rem;
-    pointer-events: none;
-  }
-
-  .dispatch-kicker {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--alt-charcoal);
-  }
-
-  .dispatch-counter {
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
-    color: var(--alt-ash);
-  }
-
-  .header-actions-right {
-    display: flex;
-    align-items: stretch;
-  }
-
-  .header-action {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.1rem;
-    min-width: 52px;
-    min-height: 48px;
-    padding: 0.25rem 0.5rem;
-    background: transparent;
-    border: none;
-    color: var(--alt-charcoal);
-    text-decoration: none;
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-
-  .header-action:active:not(:disabled) {
-    background: var(--alt-charcoal);
-    color: var(--surface-bg);
-  }
-
-  .header-action:disabled {
-    color: var(--alt-ash);
-    cursor: not-allowed;
-  }
-
-  .header-action-label {
-    font-family: var(--font-mono);
-    font-size: 0.55rem;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
-  .filter-icon-wrap {
-    position: relative;
-    display: inline-flex;
-  }
-
-  .filter-badge {
-    position: absolute;
-    top: -2px;
-    right: -4px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--alt-primary);
-  }
+	/* The line is kept while empty, so a count arriving moves nothing. */
+	.counts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-4);
+		min-height: 1lh;
+		margin: var(--space-2) 0;
+	}
 </style>
