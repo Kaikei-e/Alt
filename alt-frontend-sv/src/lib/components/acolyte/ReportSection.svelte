@@ -98,7 +98,7 @@ function openArticle(event: MouseEvent, source: ReportSource) {
 {#if sources.length > 0}
 	<Section title="Sources">
 		<ol class="a-src">
-			{#each sources as source (source.articleId ?? source.title)}
+			{#each sources as source (source.key)}
 				<li id={source.n ? `source-${source.n}` : undefined} tabindex="-1">
 					<span class="a-src__n">{source.n}</span>
 					<div>

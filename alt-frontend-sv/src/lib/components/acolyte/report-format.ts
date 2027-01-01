@@ -31,6 +31,7 @@ export function stripFooter(
 }
 
 export interface ReportSource {
+	key: string;
 	/** Only a source the text marks has one; older reports stored no marker. */
 	n: number | undefined;
 	shortId: string | undefined;
@@ -58,6 +59,7 @@ export function reportSources(
 			const href = citationArticleHref(cite);
 			const original = sanitizeHrefUrl(cite.url) || undefined;
 			source = {
+				key,
 				n: marked ? Number(marked) : undefined,
 				shortId: cite.short_id,
 				title: cite.title || (href ? "Open article" : key),

@@ -89,7 +89,11 @@ const scopeEntries = $derived.by<Array<[string, string]>>(() => {
 	return [...known, ...extras];
 });
 
+// Checks are sent without waiting for the last, so an old watch can still answer.
+let watch = 0;
+
 function stopPolling() {
+	watch++;
 	if (pollTimer !== null) {
 		clearInterval(pollTimer);
 		pollTimer = null;
@@ -100,9 +104,11 @@ function startPolling(runId: string) {
 	stopPolling();
 	activeRunId = runId;
 	runStatus = "pending";
+	const mine = watch;
 	pollTimer = setInterval(async () => {
 		try {
 			const { run } = await getRunStatus(runId);
+			if (mine !== watch) return;
 			runStatus = run.runStatus as RunStatus;
 			if (isTerminalStatus(run.runStatus)) {
 				stopPolling();
@@ -121,6 +127,7 @@ function startPolling(runId: string) {
 				stripAutostartParamsFromUrl();
 			}
 		} catch (e) {
+			if (mine !== watch) return;
 			stopPolling();
 			activeRunId = null;
 			runStatus = null;
@@ -132,6 +139,7 @@ function startPolling(runId: string) {
 						retry: () => {
 							failure = null;
 							startPolling(runId);
+							void focusTitle();
 						},
 					};
 		}

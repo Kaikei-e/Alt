@@ -428,6 +428,12 @@ async function commitRemoval(keepalive = false) {
 	} catch {
 		forgetRemoval(curationId);
 		hiddenIds = hiddenIds.filter((hidden) => hidden !== curationId);
+		// A version opened meanwhile read its list without this row.
+		if (
+			owner === themeId &&
+			!curations.some((c) => c.curationId === curationId)
+		)
+			curations = [pending.item, ...curations];
 		failCuration(
 			owner,
 			pending.where,
