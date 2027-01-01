@@ -1,7 +1,3 @@
-lib/components/dashboard/AdminJobsTab.svelte
-lib/components/dashboard/LogAnalysisTab.svelte
-lib/components/dashboard/RecapJobsTab.svelte
-lib/components/dashboard/SystemMonitorTab.svelte
 lib/components/knowledge-home-admin/AdminMetricCard.svelte
 lib/components/knowledge-home-admin/AdminTabNavigation.svelte
 lib/components/knowledge-home-admin/AlertStatusPanel.svelte

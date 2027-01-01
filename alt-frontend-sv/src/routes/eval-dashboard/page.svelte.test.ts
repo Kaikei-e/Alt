@@ -47,4 +47,14 @@ describe("Recap Evaluation page", () => {
 			.element(page.getByRole("button", { name: "24h" }))
 			.toHaveAttribute("aria-pressed", "true");
 	});
+
+	it("offers no time range where it changes nothing", async () => {
+		await render(Page);
+
+		await page.getByRole("combobox", { name: "Section" }).selectOptions("4");
+
+		await expect
+			.element(page.getByRole("group", { name: "Time range" }))
+			.not.toBeInTheDocument();
+	});
 });
