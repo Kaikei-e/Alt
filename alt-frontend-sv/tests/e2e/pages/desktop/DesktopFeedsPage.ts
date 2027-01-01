@@ -111,11 +111,15 @@ export class DesktopFeedsPage extends BasePage {
 	}
 
 	/**
-	 * Click on a feed card to open the detail modal
+	 * Press a row, then Read in the panel beside the list, to open the reader
 	 */
 	async selectFeed(title: string): Promise<void> {
 		const card = this.getFeedCardByTitle(title);
 		await card.click();
+		const panel = this.page.getByRole("region", { name: "Selected article" });
+		await expect(panel.getByRole("heading", { level: 2 })).toContainText(title);
+		await expect(this.feedDetailModal).toHaveCount(0);
+		await panel.getByRole("button", { name: "Read", exact: true }).click();
 		await expect(this.feedDetailModal).toBeVisible();
 	}
 

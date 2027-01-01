@@ -9,7 +9,21 @@ vi.mock("./core", () => ({
 	getClientCSRFToken: () => getClientCSRFToken(),
 }));
 
-import { triggerTopicCardsJob } from "./dashboard";
+import { triggerRecapJob, triggerTopicCardsJob } from "./dashboard";
+
+describe("triggerRecapJob", () => {
+	it("says which status refused it", async () => {
+		const refused = vi.fn().mockResolvedValue({
+			ok: false,
+			status: 409,
+			text: async () => "busy",
+		});
+
+		await expect(triggerRecapJob(refused)).rejects.toMatchObject({
+			status: 409,
+		});
+	});
+});
 
 describe("triggerTopicCardsJob", () => {
 	beforeEach(() => {

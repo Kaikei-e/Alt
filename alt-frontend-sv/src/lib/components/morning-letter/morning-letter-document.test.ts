@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as morningLetterDoc from "./morning-letter-document";
 import {
+	civilDate,
 	deriveWithinHours,
-	formatEditionDateline,
-	formatLetterDate,
 	getSectionDisplayTitle,
 	orderSections,
+	stripMarkers,
 } from "./morning-letter-document";
 
 describe("orderSections", () => {
@@ -43,65 +43,18 @@ describe("orderSections", () => {
 	});
 });
 
-describe("formatLetterDate", () => {
-	it("formats a civil date string for display", () => {
-		const result = formatLetterDate("2026-04-07", "Asia/Tokyo");
+describe("civilDate", () => {
+	it("is that calendar day wherever the reader is", () => {
+		const day = civilDate("2026-04-07");
 
-		// Should contain year, month, day in some human-readable form
-		expect(result).toContain("2026");
-		expect(result).toContain("4");
-		expect(result).toContain("7");
+		expect([day?.getFullYear(), day?.getMonth(), day?.getDate()]).toEqual([
+			2026, 3, 7,
+		]);
 	});
 
-	it("handles undefined timezone with fallback", () => {
-		const result = formatLetterDate("2026-04-07");
-
-		expect(result).toContain("2026");
-	});
-
-	it("does not use Date constructor for civil date (no off-by-one)", () => {
-		// Decompose string directly, not via new Date()
-		const result = formatLetterDate("2026-01-01", "Asia/Tokyo");
-
-		expect(result).toContain("1"); // month
-		expect(result).toContain("1"); // day
-	});
-});
-
-describe("formatEditionDateline", () => {
-	it("shows Today's Edition alongside the target date when isCurrent is true", () => {
-		expect(
-			formatEditionDateline({
-				targetDate: "2026-04-07",
-				editionTimezone: "Asia/Tokyo",
-				isCurrent: true,
-			}),
-		).toBe("Today's Edition · 2026-4-7");
-		expect(
-			formatEditionDateline({
-				targetDate: undefined,
-				isCurrent: true,
-			}),
-		).toBe("Today's Edition");
-	});
-
-	it("returns formatted date without 'Today' when isCurrent is false and targetDate is present", () => {
-		const result = formatEditionDateline({
-			targetDate: "2026-04-07",
-			editionTimezone: "Asia/Tokyo",
-			isCurrent: false,
-		});
-		expect(result).toBe("2026-4-7");
-		expect(result.toLowerCase()).not.toContain("today");
-	});
-
-	it("returns non-today fallback when isCurrent is false and targetDate is absent", () => {
-		const result = formatEditionDateline({
-			targetDate: undefined,
-			isCurrent: false,
-		});
-		expect(result).toBe("Latest Edition");
-		expect(result.toLowerCase()).not.toContain("today");
+	it("is nothing for a date that is not one", () => {
+		expect(civilDate("soon")).toBeUndefined();
+		expect(civilDate(undefined)).toBeUndefined();
 	});
 });
 
@@ -149,7 +102,7 @@ describe("getSectionDisplayTitle", () => {
 			bullets: [],
 		};
 
-		expect(getSectionDisplayTitle(section)).toBe("Ai");
+		expect(getSectionDisplayTitle(section)).toBe("AI");
 	});
 
 	it("derives title from by_theme:slug keys with hyphen/underscore splitting", () => {
@@ -214,5 +167,30 @@ describe("deriveWithinHours", () => {
 
 	it("caps at 168 hours (7 days)", () => {
 		expect(deriveWithinHours("2020-01-01")).toBe(168);
+	});
+});
+
+describe("getSectionDisplayTitle and identifiers", () => {
+	it("reads a genre identifier as words", () => {
+		expect(
+			getSectionDisplayTitle({ key: "by_genre:software_dev", title: "" }),
+		).toBe("Software dev");
+	});
+});
+
+describe("stripMarkers", () => {
+	it.each([
+		"配列 [1, 2, 3] を返す関数",
+		"tensor[0] を返す",
+		"int[10] の長さ",
+		"[2026] 年度版を公開",
+		"ISO [9001] を取得",
+	])("leaves %s as it is", (text) => {
+		expect(stripMarkers(text)).toBe(text);
+	});
+
+	it("takes the markers out and nothing else", () => {
+		expect(stripMarkers("…と報じた[1][3]。")).toBe("…と報じた。");
+		expect(stripMarkers("Ships return [2].")).toBe("Ships return.");
 	});
 });

@@ -287,14 +287,14 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	 * Refresh the feed list from scratch.
 	 * Used after a long time in the background (Safari drops the connection) and when the filters change.
 	 */
-	function refresh(): void {
+	function refresh(): Promise<void> {
 		seedFeeds = [];
 		feeds = [];
 		nextCursor = undefined;
 		hasNextPage = true;
 		autoRefillStopped = false;
 		removedUrls = new Set();
-		void loadFirstPage();
+		return loadFirstPage();
 	}
 
 	// Track if onReady has been called
@@ -398,7 +398,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	$effect(() => {
 		if (filterKey === loadedFilterKey) return;
 		loadedFilterKey = filterKey;
-		untrack(refresh);
+		untrack(() => void refresh());
 	});
 
 	rememberList(

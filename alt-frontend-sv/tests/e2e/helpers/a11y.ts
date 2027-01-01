@@ -138,9 +138,16 @@ export async function textContrast(locator: Locator): Promise<number> {
 			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 		};
 		const style = getComputedStyle(element);
+		// A see-through control is read against whatever is painted behind it.
+		let painted: Element = element;
+		let background = style.backgroundColor;
+		while (background === "rgba(0, 0, 0, 0)" && painted.parentElement) {
+			painted = painted.parentElement;
+			background = getComputedStyle(painted).backgroundColor;
+		}
 		const [dark = 0, light = 0] = [
 			luminance(style.color),
-			luminance(style.backgroundColor),
+			luminance(background),
 		].sort((a, b) => a - b);
 		return (light + 0.05) / (dark + 0.05);
 	});

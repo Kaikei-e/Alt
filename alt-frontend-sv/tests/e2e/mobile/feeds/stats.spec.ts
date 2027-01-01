@@ -41,9 +41,10 @@ test.describe("mobile feeds routes - stats", () => {
 		await expect(mobileStatsPage.pageTitle).toBeVisible();
 		await mobileStatsPage.waitForStatsLoaded();
 
-		await expect(page.getByText("Total Feeds")).toBeVisible();
-		await expect(page.getByText("Total Articles")).toBeVisible();
-		await expect(page.getByText("Unsummarized")).toBeVisible();
-		await expect(page.getByText("Today's Unread")).toBeVisible();
+		await expect(mobileStatsPage.totalFeeds).toContainText("12");
+		await expect(mobileStatsPage.totalArticles).toContainText("345");
+		await expect(mobileStatsPage.unsummarized).toContainText("7");
+		await expect(mobileStatsPage.unreadCount).toContainText("Unread today");
+		await expect(mobileStatsPage.unreadCount).toContainText("42");
 	});
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatDate, formatTime } from "#lib/ui/format.js";
 import {
 	buildMockDegradedRecapCardsResponse,
 	buildMockEmptyRecapCardsResponse,
@@ -6,7 +7,6 @@ import {
 } from "../../../../../tests/e2e/fixtures/factories";
 import * as cardsState from "./cards-state";
 import {
-	computeWindowLabel,
 	determineCardsPageState,
 	formatJobWindow,
 	getCardsEmptyMessage,
@@ -83,62 +83,27 @@ describe("Topic Cards Page State Machine", () => {
 });
 
 describe("formatJobWindow", () => {
-	it("formats from and to into a readable date range", () => {
+	it("says from when to when, with the time", () => {
 		const from = "2026-09-19T17:00:00Z";
 		const to = "2026-09-22T17:00:00Z";
-		const expectedFrom = new Date(from).toLocaleDateString("en-US", {
-			month: "short",
-			day: "numeric",
-			year: "numeric",
-		});
-		const expectedTo = new Date(to).toLocaleDateString("en-US", {
-			month: "short",
-			day: "numeric",
-			year: "numeric",
-		});
-		const formatted = formatJobWindow(from, to);
-		expect(formatted).toBe(`${expectedFrom} – ${expectedTo}`);
+
+		expect(formatJobWindow(from, to)).toBe(
+			`${formatDate(from)}, ${formatTime(from)} to ${formatDate(to)}, ${formatTime(to)}`,
+		);
 	});
 
-	it("handles same year or cross-year dates gracefully", () => {
+	it("names the year of a day that is not in this one", () => {
 		const formatted = formatJobWindow(
-			"2025-12-30T00:00:00Z",
-			"2026-01-02T00:00:00Z",
+			"2001-06-10T12:00:00Z",
+			"2001-06-11T12:00:00Z",
 		);
-		expect(formatted).toContain("Dec 30");
-		expect(formatted).toContain("Jan 2");
+		expect(formatted).toContain("Jun 10, 2001");
+		expect(formatted).toContain("Jun 11, 2001");
 	});
 
 	it("returns empty string if invalid dates are passed", () => {
 		expect(formatJobWindow("", "")).toBe("");
-	});
-});
-
-describe("computeWindowLabel", () => {
-	it("returns '72-hour window' for a 72-hour window", () => {
-		const from = "2026-09-19T17:00:00Z";
-		const to = "2026-09-22T17:00:00Z";
-		expect(computeWindowLabel(from, to)).toBe("72-hour window");
-	});
-
-	it("returns '24-hour window' for a 24-hour window", () => {
-		const from = "2026-09-21T17:00:00Z";
-		const to = "2026-09-22T17:00:00Z";
-		expect(computeWindowLabel(from, to)).toBe("24-hour window");
-	});
-
-	it("returns '1-hour window' for a 1-hour window", () => {
-		const from = "2026-09-22T16:00:00Z";
-		const to = "2026-09-22T17:00:00Z";
-		expect(computeWindowLabel(from, to)).toBe("1-hour window");
-	});
-
-	it("returns empty string when dates are invalid or missing", () => {
-		expect(computeWindowLabel("", "")).toBe("");
-		expect(computeWindowLabel("invalid", "dates")).toBe("");
-		expect(
-			computeWindowLabel("2026-09-22T00:00:00Z", "2026-09-20T00:00:00Z"),
-		).toBe("");
+		expect(formatJobWindow("invalid", "dates")).toBe("");
 	});
 });
 

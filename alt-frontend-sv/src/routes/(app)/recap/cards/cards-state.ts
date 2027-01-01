@@ -3,6 +3,7 @@ import type {
 	RecapCardsJob,
 	SurfaceStatus,
 } from "#lib/connect/index.js";
+import { formatDate, formatTime } from "#lib/ui/format.js";
 
 export type CardsPageState =
 	"loading" | "error" | "empty" | "degraded" | "populated";
@@ -32,53 +33,12 @@ export function determineCardsPageState({
 	return "populated";
 }
 
-/**
- * Formats the recap job window (from → to) in local US date format.
- * Example: "Sep 19, 2026 – Sep 22, 2026"
- */
+/** `Sep 19, 06:00 to Sep 22, 06:00` */
 export function formatJobWindow(from: string, to: string): string {
-	if (!from || !to) return "";
-
-	const fromDate = new Date(from);
-	const toDate = new Date(to);
-
-	if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
-		return "";
-	}
-
-	const fromStr = fromDate.toLocaleDateString("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-	});
-	const toStr = toDate.toLocaleDateString("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-	});
-
-	return `${fromStr} – ${toStr}`;
-}
-
-/**
- * Computes window label from job.from and job.to.
- * Example: "72-hour window"
- */
-export function computeWindowLabel(from: string, to: string): string {
-	if (!from || !to) return "";
-
-	const fromDate = new Date(from);
-	const toDate = new Date(to);
-
-	const fromTime = fromDate.getTime();
-	const toTime = toDate.getTime();
-
-	if (Number.isNaN(fromTime) || Number.isNaN(toTime) || toTime <= fromTime) {
-		return "";
-	}
-
-	const diffHours = Math.round((toTime - fromTime) / (1000 * 60 * 60));
-	return diffHours === 1 ? "1-hour window" : `${diffHours}-hour window`;
+	const moment = (at: string) =>
+		[formatDate(at), formatTime(at)].filter(Boolean).join(", ");
+	const [start, end] = [moment(from), moment(to)];
+	return start && end ? `${start} to ${end}` : "";
 }
 
 /**

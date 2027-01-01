@@ -138,4 +138,24 @@ describe("SurfaceStatusBanner", () => {
 				"9 of 19 genres are extractive excerpts, not AI summaries.",
 			);
 	});
+
+	it("takes the shape of a notice: a mark and words between two rules", async () => {
+		await render(SurfaceStatusBanner, {
+			props: {
+				surfaceStatus: {
+					generatedAt: "2026-09-20T12:00:00Z",
+					windowStart: "2026-09-17T12:00:00Z",
+					windowEnd: "2026-09-20T12:00:00Z",
+					isStale: true,
+					staleAfter: "2026-09-21T18:00:00Z",
+					degradationReasons: [],
+				},
+			},
+		});
+
+		const alert = page.getByRole("alert").element();
+		expect(alert.classList).toContain("a-notice");
+		expect(alert.classList).toContain("is-warn");
+		expect(alert.querySelector(".a-mark")).not.toBeNull();
+	});
 });

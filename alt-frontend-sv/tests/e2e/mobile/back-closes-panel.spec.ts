@@ -75,7 +75,7 @@ const PANELS: Panel[] = [
 			page.route(JOB_DASHBOARD_PATHS.jobProgress, (route) =>
 				fulfillJson(route, JOB_PROGRESS_RESPONSE),
 			),
-		open: (page) => page.getByTestId("mobile-job-card").first().click(),
+		open: (page) => page.getByTestId("job-row-toggle").first().click(),
 		panel: (page) => page.getByTestId("mobile-job-detail-sheet"),
 		close: (page) => dialogClose(page).click(),
 	},
@@ -100,7 +100,7 @@ const PANELS: Panel[] = [
 				fulfillJson(route, { versions: [], nextCursor: "", hasMore: false }),
 			);
 		},
-		open: (page) => page.getByRole("button", { name: "Show History" }).click(),
+		open: (page) => page.getByRole("button", { name: /^History/ }).click(),
 		panel: (page) => page.getByTestId("history-sheet"),
 		close: (page) => dialogClose(page).click(),
 	},
@@ -224,7 +224,7 @@ test.describe("back with a panel open", () => {
 		await arrive(page, details);
 		const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
 		await page
-			.getByTestId("mobile-job-card")
+			.getByTestId("job-row-toggle")
 			.first()
 			.evaluate((card) => card.scrollIntoView({ block: "center" }));
 		const y = await scrollY();

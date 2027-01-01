@@ -80,12 +80,10 @@ const initialFog = $derived(
 	fogWindow(model.cloudRadius * 1.5, model.cloudRadius),
 );
 
-const hemiLight = new THREE.HemisphereLight(
-	"#ffffff",
-	"#faf9f7",
-	HEMI_LIGHT_INTENSITY,
-);
-const dirLight = new THREE.DirectionalLight("#ffffff", DIR_LIGHT_INTENSITY);
+// The ground colour is set from the palette before the first draw.
+const white = new THREE.Color(1, 1, 1);
+const hemiLight = new THREE.HemisphereLight(white, white, HEMI_LIGHT_INTENSITY);
+const dirLight = new THREE.DirectionalLight(white, DIR_LIGHT_INTENSITY);
 dirLight.position.set(
 	KEY_LIGHT_DIRECTION[0],
 	KEY_LIGHT_DIRECTION[1],

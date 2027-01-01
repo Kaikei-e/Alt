@@ -24,6 +24,8 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 	let error = $state<string | null>(null);
 	let currentWindow = $state<TimeWindow>(initialWindow);
 	let isPolling = $state(false);
+	// The last answer stays on screen when a later request fails.
+	let stale = $state(false);
 	let pollTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
 	async function fetchData(window?: TimeWindow) {
@@ -38,10 +40,12 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 				limit: 50,
 			});
 			data = response;
+			stale = false;
 			currentWindow = targetWindow;
 		} catch (err) {
 			error =
 				err instanceof Error ? err.message : "Failed to fetch job progress";
+			stale = data !== null;
 			console.error("useJobProgress error:", err);
 		} finally {
 			loading = false;
@@ -70,7 +74,9 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 				});
 				data = response;
 				error = null;
+				stale = false;
 			} catch (err) {
+				stale = true;
 				console.error("useJobProgress polling error:", err);
 			}
 
@@ -111,6 +117,9 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 		},
 		get currentWindow() {
 			return currentWindow;
+		},
+		get stale() {
+			return stale;
 		},
 		get isPolling() {
 			return isPolling;

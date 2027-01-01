@@ -193,7 +193,9 @@ export async function triggerRecapJob(
 	});
 	if (!res.ok) {
 		const error = await res.text();
-		throw new Error(`Failed to trigger job: ${error}`);
+		throw Object.assign(new Error(`Failed to trigger job: ${error}`), {
+			status: res.status,
+		});
 	}
 	return res.json();
 }

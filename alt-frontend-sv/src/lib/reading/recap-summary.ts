@@ -1,5 +1,5 @@
 /** recap-worker writes a summary as its headline and then one point per line. */
-const linesOf = (summary: string) =>
+export const linesOf = (summary: string) =>
 	summary
 		.split("\n")
 		.map((line) => line.trim())

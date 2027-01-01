@@ -76,9 +76,9 @@ test.describe("Desktop Acolyte: auto-chain create → start run", () => {
 			new RegExp(`/acolyte/reports/${REPORT_ID}\\?run=${RUN_ID}`),
 		);
 		expect(calls).toEqual(["CreateReport", "StartReportRun"]);
-		// Detail page picks up ?run= and shows the Generating pill without
+		// Detail page picks up ?run= and says which edition is being written without
 		// the user having to press the Generate button.
-		await expect(reportPage.generatingPill).toBeVisible();
+		await expect(reportPage.generatingStatus).toBeVisible();
 	});
 
 	test("polling reaches succeeded and the URL strips ?run=", async ({

@@ -210,6 +210,29 @@ describe("morning_letter read service client", () => {
 			});
 		});
 
+		it("reports a stream that closes with neither an answer nor an end", async () => {
+			mockChatClient.streamChat.mockReturnValue(
+				makeAsyncStream([
+					{ payload: { case: "meta", value: { citations: [] } } },
+				]),
+			);
+			const onError = vi.fn();
+			const onComplete = vi.fn();
+
+			streamMorningLetterChat(
+				mockTransport,
+				{ messages: [{ role: "user", content: "hi" }] },
+				undefined,
+				undefined,
+				onComplete,
+				undefined,
+				onError,
+			);
+
+			await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+			expect(onComplete).not.toHaveBeenCalled();
+		});
+
 		it("calls onComplete once when stream ends without a done event", async () => {
 			mockChatClient.streamChat.mockReturnValue(
 				makeAsyncStream([
