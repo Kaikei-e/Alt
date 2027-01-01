@@ -16,6 +16,10 @@ interface Props {
 	/** The last mark did not reach the server. */
 	failed?: boolean;
 	onRetry?: () => void;
+	/** Title and source only, beside a panel that holds the excerpt and the actions. */
+	compact?: boolean;
+	/** This row is the one the panel shows. */
+	current?: boolean;
 }
 
 const {
@@ -26,6 +30,8 @@ const {
 	onSelect,
 	failed = false,
 	onRetry,
+	compact = false,
+	current = false,
 }: Props = $props();
 
 const uid = $props.id();
@@ -36,7 +42,7 @@ const from = $derived(
 
 {#if !isReadStatus}
 	<article
-		class={["entry", isRead && "is-read"]}
+		class={["entry", isRead && "is-read", compact && "is-compact", current && "is-current"]}
 		data-testid="feed-card-container"
 		aria-label="Feed: {feed.title}"
 	>
@@ -53,12 +59,13 @@ const from = $derived(
 				type="button"
 				class="open"
 				aria-label="Open {feed.title}"
-				aria-describedby={feed.excerpt ? uid : undefined}
+				aria-describedby={feed.excerpt && !compact ? uid : undefined}
+				aria-current={current ? "true" : undefined}
 				onclick={() => onSelect?.(feed)}
 			>
 				<span class="t-row title" lang={langOf(feed.title)}>{feed.title}</span>
 			</button>
-			{#if feed.excerpt}
+			{#if feed.excerpt && !compact}
 				<p id={uid} class="excerpt" lang={langOf(feed.excerpt)}>{feed.excerpt}</p>
 			{/if}
 		</div>
@@ -67,7 +74,7 @@ const from = $derived(
 			<span class="t-meta slate from">{from}</span>
 			{#if isRead}
 				<span class="t-meta slate done">Read</span>
-			{:else}
+			{:else if !compact}
 				<Button
 					variant="quiet"
 					aria-label="Mark as read: {feed.title}"
@@ -149,6 +156,19 @@ const from = $derived(
 		justify-content: space-between;
 		gap: var(--space-4);
 		min-height: var(--target-min);
+	}
+
+	.is-compact {
+		padding: var(--space-4);
+	}
+
+	.is-compact .foot {
+		min-height: 0;
+		margin-top: var(--space-1);
+	}
+
+	.is-current {
+		background: var(--surface-2);
 	}
 
 	.from {

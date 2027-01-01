@@ -12,9 +12,6 @@ import { page } from "$app/state";
 let { children, class: className = "" }: { children: Snippet; class?: string } =
 	$props();
 
-const FULL_BLEED_PATHS = ["/feeds/tag-verse"];
-
-const isFullBleed = $derived(FULL_BLEED_PATHS.includes(page.url.pathname));
 const isImmersive = $derived(
 	isImmersiveRoute(page.url.pathname) ||
 		page.state.reader?.surface === ReadingSurface.SWIPE,
@@ -65,7 +62,7 @@ afterNavigate(({ shallow }) => {
 		class={cn(
 			"min-w-0 lg:flex-1",
 			// On a phone each screen brings its own margins (`.a-page`); an explicit `class` replaces these.
-			!className && !isFullBleed && !isImmersive && "lg:px-10 lg:pt-2 lg:pb-10",
+			!className && !isImmersive && "lg:px-10 lg:pt-2 lg:pb-10",
 			// Mobile clearance for the fixed bottom nav; immersive routes drop
 			// the bar, so they drop the reservation with it.
 			!isImmersive && "max-lg:pb-(--bottom-nav)",

@@ -687,6 +687,21 @@ describe("TagTrailScreen with the article it starts from", () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
+	it("leaves room inside the trail for the focus ring and the underline", async () => {
+		await open();
+		await button("TagA").click();
+
+		const trail = page.getByRole("navigation", { name: "Trail" });
+		const list = trail.element().querySelector("ol") as HTMLElement;
+		expect(
+			Number.parseFloat(getComputedStyle(list).paddingTop),
+		).toBeGreaterThanOrEqual(4);
+		const name = list.querySelector(".name") as HTMLElement;
+		expect(
+			Number.parseFloat(getComputedStyle(name).paddingBottom),
+		).toBeGreaterThanOrEqual(4);
+	});
+
 	it("draws a rule over Its tags on a wide screen", async () => {
 		await open({ initialFeed: INITIAL_FEED }, 1280);
 

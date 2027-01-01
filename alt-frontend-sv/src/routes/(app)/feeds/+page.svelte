@@ -1,5 +1,6 @@
 <script lang="ts">
-import { getContext, onMount, tick } from "svelte";
+import { getContext, onMount, tick, untrack } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import {
 	listSubscriptionsClient,
 	updateFeedReadStatusClient,
@@ -7,13 +8,16 @@ import {
 import FeedGrid from "#lib/components/desktop/feeds/FeedGrid.svelte";
 import FeedSourceExcludeFilter from "#lib/components/desktop/feeds/FeedSourceExcludeFilter.svelte";
 import type { FeedGridApi } from "#lib/components/desktop/feeds/feed-grid-types.js";
+import LibraryDetail from "#lib/components/desktop/feeds/LibraryDetail.svelte";
 import EmptyFeedState from "#lib/components/mobile/EmptyFeedState.svelte";
 import FeedCard from "#lib/components/mobile/FeedCard.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
 import { createDispatchSession } from "#lib/components/mobile/feeds/swipe/dispatch-session.svelte.js";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
+import { keepRowInPlace } from "#lib/feeds/keep-row-in-place.js";
 import { dayLabel } from "#lib/feeds/list-labels.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { rememberOnBack } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import {
@@ -22,6 +26,7 @@ import {
 } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import {
 	CONNECTION_RECOVERY_KEY,
@@ -35,6 +40,7 @@ import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import Segmented from "#lib/ui/Segmented.svelte";
 import Toast from "#lib/ui/Toast.svelte";
 import { getEffectiveDomain } from "#lib/utils/feed-source-filter.js";
+import { page } from "$app/state";
 
 interface PageData {
 	initialFeeds?: RenderFeed[];
@@ -105,10 +111,13 @@ const hiddenDomain = $derived.by(() => {
 });
 
 function showUnread(unreadOnly: boolean) {
+	// What was kept through a reload belongs to the list being left.
+	kept = undefined;
 	filters = { ...filters, unreadOnly };
 }
 
 function hideSources(excludedFeedLinkIds: string[]) {
+	kept = undefined;
 	filters = { ...filters, excludedFeedLinkIds };
 }
 
@@ -149,20 +158,22 @@ $effect(() => {
 	const unsubscribe = connectionRecovery.subscribe((info) => {
 		console.info("[Feeds] Connection recovery triggered:", info.reason);
 		void loadFeedSources();
-		feedGridApi?.refresh();
+		void reload();
 	});
 	return unsubscribe;
 });
 
-function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
-	const visibleFeeds = feedGridApi?.getVisibleFeeds() ?? [feed];
-	const resolvedIndex = visibleFeeds.findIndex(
+function handleSelectFeed(feed: RenderFeed) {
+	const visibleFeeds = feedGridApi?.getVisibleFeeds() ?? [];
+	const index = visibleFeeds.findIndex(
 		(f) => f.normalizedUrl === feed.normalizedUrl,
 	);
+	// A list being reloaded no longer holds it: open it alone, not whatever is first.
+	const shown = index >= 0 ? visibleFeeds : [feed];
 	openReaderOverlay({
 		surface: ReadingSurface.OTHER,
-		items: visibleFeeds.map(renderFeedToReaderItem),
-		currentIndex: resolvedIndex >= 0 ? resolvedIndex : index,
+		items: shown.map(renderFeedToReaderItem),
+		currentIndex: Math.max(index, 0),
 		onMarkAsRead: handleMarkAsReadInOverlay,
 		isMarkingAsRead: () => isMarkingAsRead || isProcessingMarkAsRead,
 		onArticleIdResolved: (url, articleId) => {
@@ -341,6 +352,142 @@ function handleMarkAsRead(feedUrl: string, fromOverlay = false) {
 	isProcessingMarkAsRead = false;
 }
 
+// The desk reads one article beside the list. It is held by URL, so a rotation keeps it.
+let selectedUrl = $state<string | null>(null);
+let side = $state<HTMLDivElement>();
+const favorites = new SvelteMap<string, "saving" | "saved">();
+const presses = createPressHold();
+
+/** The panel stays once the desk has been seen, hidden on a narrower screen, so nothing is asked for twice. */
+let wideSeen = $state(isDesktop());
+$effect(() => {
+	if (isDesktop()) wideSeen = true;
+});
+
+const listed = $derived(feedGridApi?.getVisibleFeeds() ?? []);
+const found = $derived(listed.find((f) => f.normalizedUrl === selectedUrl));
+
+// A recovered connection empties the list for a moment; the panel keeps its article through it.
+let kept = $state<RenderFeed>();
+const selected = $derived(found ?? kept);
+
+let reloads = 0;
+async function reload() {
+	kept = found ?? kept;
+	const turn = ++reloads;
+	await feedGridApi?.refresh();
+	// An earlier reload gives up early; only the latest one has the list.
+	if (turn === reloads) kept = undefined;
+}
+
+rememberOnBack(
+	"library-selection",
+	() => selectedUrl,
+	(saved) => {
+		selectedUrl = saved;
+	},
+);
+
+// The reader takes the focus with it when it closes over an article that has since left the list.
+let readerOpen = false;
+$effect(() => {
+	const open = Boolean(page.state.reader);
+	const closed = readerOpen && !open;
+	readerOpen = open;
+	if (closed && isDesktop()) {
+		void tick().then(() => {
+			if (document.activeElement === document.body) void focusSide();
+		});
+	}
+});
+
+// The browser drops the focus as the panel is hidden, so where it was is noted on the way in.
+let focusWasInSide = false;
+function noteFocus(event: FocusEvent) {
+	focusWasInSide = Boolean(side?.contains(event.target as Node));
+}
+
+// Focus that left for nowhere while the panel still showed was not taken by a narrower window.
+function noteBlur(event: FocusEvent) {
+	if (!event.relatedTarget && side?.checkVisibility()) focusWasInSide = false;
+}
+
+$effect.pre(() => {
+	if (isDesktop() || !focusWasInSide) return;
+	focusWasInSide = false;
+	const row = root?.querySelector<HTMLElement>("[aria-current]");
+	void tick().then(() => row?.focus({ preventScroll: true }));
+});
+
+onMount(() => keepRowInPlace(rows));
+
+// A selected row that leaves hands over to the one that took its place.
+let place = 0;
+$effect.pre(() => {
+	const index = listed.findIndex((f) => f.normalizedUrl === selectedUrl);
+	if (index >= 0) {
+		place = index;
+		return;
+	}
+	if (kept) return;
+	const next = listed[place] ?? listed.at(-1);
+	const hadFocus = side?.contains(document.activeElement);
+	if (next) {
+		if (untrack(() => selectedUrl) !== null) presses.start();
+		selectedUrl = next.normalizedUrl;
+	}
+	if (hadFocus) void focusSide();
+});
+
+async function focusSide() {
+	await tick();
+	(side?.querySelector<HTMLElement>("h2") ?? root)?.focus();
+}
+
+function pressRow(feed: RenderFeed) {
+	if (!isDesktop()) {
+		handleSelectFeed(feed);
+		return;
+	}
+	// A press from the keyboard goes on to the article; a pointer stays on the list.
+	const byKey = document.activeElement?.matches(":focus-visible");
+	selectedUrl = feed.normalizedUrl;
+	if (byKey) void focusSide();
+}
+
+function leaveSide(event: KeyboardEvent) {
+	// Escape belongs to the reader while it covers the list.
+	if (page.state.reader || event.defaultPrevented) return;
+	if (event.key !== "Escape" || !side?.contains(document.activeElement)) return;
+	root?.querySelector<HTMLElement>("[aria-current]")?.focus();
+}
+
+// Only the unread list drops a queued row, which then needs a way back.
+function offerUnqueue(feed: RenderFeed) {
+	const articleId = feed.articleId;
+	if (!filters.unreadOnly || !articleId) return;
+	session.flush();
+	offer = null;
+	toast.push("Added to Read today", "success", {
+		action: {
+			label: "Undo",
+			run: () => {
+				readTodayQueue.unqueue(articleId).catch((error) => {
+					console.error("Failed to undo Read today:", error);
+					toast.push("Could not remove from Read today.", "error");
+				});
+			},
+		},
+	});
+}
+
+// A message takes the place of the one before it, so nothing is left waiting behind an Undo.
+function sayFailed(message: string) {
+	session.flush();
+	offer = null;
+	toast.push(message, "error");
+}
+
 function handleFeedGridReady(api: FeedGridApi) {
 	feedGridApi = api;
 }
@@ -349,6 +496,8 @@ function handleFeedGridReady(api: FeedGridApi) {
 <svelte:head>
 	<title>Library - Alt</title>
 </svelte:head>
+
+<svelte:window onkeydown={leaveSide} onfocusin={noteFocus} onfocusout={noteBlur} />
 
 <Toast items={toast.items} onDismiss={dismissToast} />
 
@@ -400,34 +549,58 @@ function handleFeedGridReady(api: FeedGridApi) {
 		</Notice>
 	{/if}
 
-	<FeedGrid
-		onSelectFeed={handleSelectFeed}
-		unreadOnly={filters.unreadOnly}
-		excludedFeedLinkIds={filters.excludedFeedLinkIds}
-		excludeQueued={filters.unreadOnly}
-		onReady={handleFeedGridReady}
-		initialFeeds={seededFeeds}
-		gridClass=""
-		gridTestId="virtual-feed-list"
-		loadingText="Loading your library"
-		groupOf={(feed) => dayLabel(feed.created_at)}
-		{hiddenUrls}
-	>
-		{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
-			<FeedCard
-				{feed}
-				{isRead}
-				setIsReadStatus={handleMarkAsReadFromCard}
-				{onSelect}
-				failed={failedUrls.includes(feed.normalizedUrl)}
-				onRetry={() => retryMarkAsRead(feed.normalizedUrl)}
-			/>
-		{/snippet}
+	<!-- One grid at every width; the panel is a sibling, so the list never remounts. -->
+	<div class={["library", selected && "has-side"]}>
+		<div class="list">
+			<FeedGrid
+				onSelectFeed={pressRow}
+				unreadOnly={filters.unreadOnly}
+				excludedFeedLinkIds={filters.excludedFeedLinkIds}
+				excludeQueued={filters.unreadOnly}
+				onReady={handleFeedGridReady}
+				initialFeeds={seededFeeds}
+				gridClass=""
+				gridTestId="virtual-feed-list"
+				loadingText="Loading your library"
+				groupOf={(feed) => dayLabel(feed.created_at)}
+				{hiddenUrls}
+			>
+				{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
+					<FeedCard
+						{feed}
+						{isRead}
+						setIsReadStatus={handleMarkAsReadFromCard}
+						{onSelect}
+						failed={failedUrls.includes(feed.normalizedUrl)}
+						onRetry={() => retryMarkAsRead(feed.normalizedUrl)}
+						compact={isDesktop()}
+						current={isDesktop() && feed.normalizedUrl === selectedUrl}
+					/>
+				{/snippet}
 
-		{#snippet emptyContent()}
-			<EmptyFeedState />
-		{/snippet}
-	</FeedGrid>
+				{#snippet emptyContent()}
+					<EmptyFeedState />
+				{/snippet}
+			</FeedGrid>
+		</div>
+
+		{#if wideSeen && selected}
+			<div class="side" bind:this={side}>
+				{#key selected.normalizedUrl}
+					<LibraryDetail
+						feed={selected}
+						{favorites}
+						held={presses.held}
+						onRead={() => handleSelectFeed(selected)}
+						onMarkAsRead={() => handleMarkAsReadFromCard(selected.normalizedUrl)}
+						onQueued={offerUnqueue}
+						onFailed={sayFailed}
+						visible={isDesktop()}
+					/>
+				{/key}
+			</div>
+		{/if}
+	</div>
 </div>
 
 <style>
@@ -440,6 +613,36 @@ function handleFeedGridReady(api: FeedGridApi) {
 	@media (width >= 64rem) {
 		.a-page :global(.a-screen) {
 			align-items: center;
+		}
+	}
+
+	.side {
+		display: none;
+	}
+
+	@media (width >= 64rem) {
+		.has-side {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.has-side .list {
+			border-right: var(--rule-row) solid var(--surface-border);
+		}
+
+		.list :global(.group) {
+			padding-inline: var(--space-4);
+		}
+
+		/* Stays with the reader down a long list, and scrolls by itself past a long excerpt. */
+		.side {
+			position: sticky;
+			top: 0;
+			display: block;
+			align-self: start;
+			max-height: 100dvh;
+			overflow-y: auto;
+			padding-left: var(--space-7);
 		}
 	}
 

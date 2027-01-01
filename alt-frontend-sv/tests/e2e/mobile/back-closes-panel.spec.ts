@@ -103,7 +103,7 @@ const PANELS: Panel[] = [
 				fulfillJson(route, { versions: [], nextCursor: "", hasMore: false }),
 			);
 		},
-		open: (page) => page.getByRole("button", { name: "Show History" }).click(),
+		open: (page) => page.getByRole("button", { name: /^History/ }).click(),
 		panel: (page) => page.getByTestId("history-sheet"),
 		close: (page) => dialogClose(page).click(),
 	},
