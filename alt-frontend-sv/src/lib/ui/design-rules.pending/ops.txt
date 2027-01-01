@@ -10,13 +10,10 @@ lib/components/knowledge-home-admin/AdminMetricCard.svelte
 lib/components/knowledge-home-admin/AuditActions.svelte
 lib/components/knowledge-home-admin/AuditResultPanel.svelte
 lib/components/knowledge-home-admin/BackfillJobsTable.svelte
-lib/components/knowledge-home-admin/DiffSummaryPanel.svelte
 lib/components/knowledge-home-admin/FeatureFlagPanel.svelte
 lib/components/knowledge-home-admin/InteractionFunnelPanel.svelte
 lib/components/knowledge-home-admin/ReasonDistributionChart.svelte
 lib/components/knowledge-home-admin/RecallPipelinePanel.svelte
-lib/components/knowledge-home-admin/ReprojectActions.svelte
-lib/components/knowledge-home-admin/ReprojectRunsTable.svelte
 lib/components/knowledge-home-admin/RetentionRunResultPanel.svelte
 lib/components/knowledge-home-admin/RetentionStatusPanel.svelte
 lib/components/knowledge-home-admin/SLISparkline.svelte

@@ -461,7 +461,7 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		// Reproject tab (including Time Range inputs + Compare diff summary)
 		await section.selectOption("reproject");
 		await expect(
-			page.getByRole("heading", { name: "Start New Reproject" }),
+			page.getByRole("heading", { name: "Start a reprojection" }),
 		).toBeVisible();
 		await page.getByLabel("Mode").selectOption("time_range");
 		await expect(page.getByLabel("Range Start (RFC3339)")).toBeVisible();

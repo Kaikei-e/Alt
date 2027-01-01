@@ -1,3 +1,4 @@
+import "../../../routes/layout.css";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
