@@ -18,7 +18,8 @@ const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
 
 const title = () => page.getByLabelText("Title", { exact: true });
-const topic = () => page.getByLabelText("Topic / Scope", { exact: true });
+const topic = () =>
+	page.getByLabelText("What should it cover?", { exact: true });
 const techReview = () => page.getByRole("radio", { name: /Technology Review/ });
 
 async function turnTo(size: { width: number; height: number }) {
@@ -69,7 +70,7 @@ describe("/acolyte/new", () => {
 
 			const second = await render(Page);
 			await expect.element(title()).toHaveValue("Chips");
-			await page.getByRole("button", { name: "Create Report" }).click();
+			await page.getByRole("button", { name: "Create report" }).click();
 			await expect.poll(() => goto.mock.calls.length).toBe(1);
 			expect(createReport).toHaveBeenCalledWith("Chips", "weekly_briefing", {
 				topic: "Semiconductor supply chain",
@@ -81,4 +82,55 @@ describe("/acolyte/new", () => {
 			await expect.element(topic()).toHaveValue("");
 		},
 	);
+
+	it("is one form under a way back, with the four types", async () => {
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "New report" }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: "Acolyte Reports" }))
+			.toHaveAttribute("href", "/acolyte");
+		await expect
+			.element(page.getByRole("link", { name: "Cancel" }))
+			.toHaveAttribute("href", "/acolyte");
+		expect(
+			page
+				.getByRole("radio")
+				.elements()
+				.map((e) => (e as HTMLInputElement).value),
+		).toEqual(["weekly_briefing", "market_analysis", "tech_review", "custom"]);
+		expect(document.title).toBe("New report - Alt");
+	});
+
+	it("says under the title that it is missing, and sends nothing", async () => {
+		await render(Page);
+
+		await page.getByRole("button", { name: "Create report" }).click();
+
+		await expect.element(title()).toHaveFocus();
+		await expect
+			.element(title())
+			.toHaveAccessibleDescription(
+				expect.stringContaining("Give the report a title."),
+			);
+		expect(createReport).not.toHaveBeenCalled();
+	});
+
+	it("says the report was not created and keeps what was written", async () => {
+		createReport.mockRejectedValue(new Error("[internal] boom"));
+		await render(Page);
+		await title().fill("Chips");
+
+		await page.getByRole("button", { name: "Create report" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent(
+				"Could not create the report. What you wrote is still here.",
+			);
+		await expect.element(title()).toHaveValue("Chips");
+		expect(goto).not.toHaveBeenCalled();
+	});
 });
