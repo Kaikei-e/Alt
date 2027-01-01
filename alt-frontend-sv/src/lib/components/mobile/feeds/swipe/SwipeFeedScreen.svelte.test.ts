@@ -5,6 +5,7 @@ import { render } from "vitest-browser-svelte";
 import type { ReaderOverlayRouteState } from "#lib/reader/types.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { assertDefined } from "#lib/test-utils/assert.js";
+import "../../../../../routes/layout.css";
 
 let currentPageState = $state<{ reader?: ReaderOverlayRouteState }>({});
 let currentPageURL = $state(
@@ -311,10 +312,10 @@ describe("SwipeFeedScreen", () => {
 		await settle(250);
 
 		await expect
-			.element(page.getByText("Error loading feeds"))
+			.element(page.getByText("Could not load feeds."))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load feeds"))
+			.element(page.getByText("What you sorted is kept."))
 			.toBeInTheDocument();
 
 		const retryBtn = page.getByRole("button", { name: "Retry" });
@@ -433,7 +434,7 @@ describe("SwipeFeedScreen", () => {
 			.toBeVisible();
 		await expect
 			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 1");
+			.toHaveTextContent("1 swiped");
 		expect(queueArticle).not.toHaveBeenCalled();
 		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
@@ -444,7 +445,7 @@ describe("SwipeFeedScreen", () => {
 			.toBeVisible();
 		await expect
 			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 0");
+			.not.toBeInTheDocument();
 
 		// Tap Read today on Card One, then Pass on Card Two -> flushes Card One as queue (no mark read)
 		await press("queue");
@@ -454,7 +455,7 @@ describe("SwipeFeedScreen", () => {
 			.toBeVisible();
 		await expect
 			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 2");
+			.toHaveTextContent("2 swiped");
 
 		await vi.waitFor(() => expect(queueArticle).toHaveBeenCalledTimes(1));
 		expect(queueArticle).toHaveBeenCalledWith(expect.anything(), {
@@ -468,6 +469,50 @@ describe("SwipeFeedScreen", () => {
 		await vi.waitFor(() =>
 			expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
 		);
+	});
+
+	it("offers Undo above the button just pressed and hands focus back to it", async () => {
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(4), initialNextCursor: null },
+		});
+		await settle(200);
+		const undo = page.getByTestId("dispatch-undo");
+		await expect.element(undo).not.toBeInTheDocument();
+
+		for (const kind of ["pass", "queue"] as const) {
+			const button = page.getByTestId(`swipe-${kind}-button`);
+			const before = button.element().getBoundingClientRect();
+			await press(kind);
+			await expect.element(undo).toBeVisible();
+
+			const at = undo.element().getBoundingClientRect();
+			const under = button.element().getBoundingClientRect();
+			const middle = at.x + at.width / 2;
+			expect(under.y).toBe(before.y);
+			expect(middle).toBeGreaterThan(under.left);
+			expect(middle).toBeLessThan(under.right);
+			expect(under.top - at.bottom).toBeGreaterThanOrEqual(0);
+			expect(under.top - at.bottom).toBeLessThanOrEqual(8);
+
+			await undo.click();
+			await expect.element(undo).not.toBeInTheDocument();
+			await expect.element(button).toHaveFocus();
+		}
+	});
+
+	it("says how much was read today only once the server has said so", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [],
+			cap: 7,
+			readCountSince: 18,
+		});
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(2), initialNextCursor: null },
+		});
+
+		await expect
+			.element(page.getByTestId("swipe-read-today"))
+			.toHaveTextContent("18 read today");
 	});
 
 	it("refuses Read today immediately when remainingSlots is 0 and displays cap notice", async () => {
@@ -675,7 +720,7 @@ describe("SwipeFeedScreen", () => {
 			.toBeVisible();
 		await expect
 			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 1");
+			.toHaveTextContent("1 swiped");
 		expect(queueArticle).not.toHaveBeenCalled();
 
 		// Passing Card Two flushes Card One: proves the swipe-left (pass) won, not the ignored Read today button
@@ -694,7 +739,9 @@ describe("SwipeFeedScreen", () => {
 		const queued = () =>
 			vi.mocked(queueArticle).mock.calls.map(([, input]) => input.articleId);
 		const counter = () =>
-			page.getByTestId("dispatch-counter").element().textContent?.trim();
+			document
+				.querySelector('[data-testid="dispatch-counter"]')
+				?.textContent?.trim() ?? "none";
 
 		async function renderPile(count: number) {
 			await render(SwipeFeedScreen, {
@@ -709,7 +756,7 @@ describe("SwipeFeedScreen", () => {
 			await flick("left");
 
 			expect(frontTitle()).toBe("Card 2");
-			expect(counter()).toBe("№ 1");
+			expect(counter()).toBe("1 swiped");
 		});
 
 		it("gives every flick of a fast run to the card under the finger and sends each article once", async () => {
@@ -721,7 +768,7 @@ describe("SwipeFeedScreen", () => {
 			await flick("left");
 
 			expect(frontTitle()).toBe("Card 5");
-			expect(counter()).toBe("№ 4");
+			expect(counter()).toBe("4 swiped");
 			await settle(600);
 			expect(frontTitle()).toBe("Card 5");
 			expect(passed()).toEqual([
@@ -762,7 +809,7 @@ describe("SwipeFeedScreen", () => {
 			await settle(400);
 			expect(first.isConnected).toBe(false);
 			expect(frontTitle()).toBe("Card 2");
-			expect(counter()).toBe("№ 1");
+			expect(counter()).toBe("1 swiped");
 		});
 
 		it("brings back the card that was just flicked, whole, and lets it go the other way", async () => {
@@ -773,12 +820,12 @@ describe("SwipeFeedScreen", () => {
 			await settle(300);
 
 			expect(frontTitle()).toBe("Card 1");
-			expect(counter()).toBe("№ 0");
+			expect(counter()).toBe("none");
 			const card = page.getByTestId("visual-preview-card").element();
 			const pile = assertDefined(document.querySelector(".card-container"));
 			expect(getComputedStyle(card).opacity).toBe("1");
 			expect(card.getBoundingClientRect().x).toBeCloseTo(
-				pile.getBoundingClientRect().x + 8,
+				pile.getBoundingClientRect().x + 20,
 				0,
 			);
 
@@ -815,7 +862,7 @@ describe("SwipeFeedScreen", () => {
 				.element(page.getByTestId("swipe-notice"))
 				.toHaveTextContent("Read today is full (7). Read or remove one first.");
 			expect(frontTitle()).toBe("Card 1");
-			expect(counter()).toBe("№ 0");
+			expect(counter()).toBe("none");
 		});
 	});
 
@@ -1129,7 +1176,7 @@ describe("SwipeFeedScreen", () => {
 
 			await press("pass");
 
-			await expect.element(page.getByText("Error loading feeds")).toBeVisible();
+			await expect.element(page.getByText("Could not load feeds.")).toBeVisible();
 			const retryBtn = page.getByRole("button", { name: "Retry" });
 			await expect.element(retryBtn).toBeVisible();
 
@@ -1348,7 +1395,7 @@ describe("SwipeFeedScreen", () => {
 			await press("pass");
 			await expect
 				.element(page.getByTestId("dispatch-counter"))
-				.toHaveTextContent("№ 1");
+				.toHaveTextContent("1 swiped");
 			expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
 			// Pass Card Two (flushes Card One -> server rejects; readCount -> 2 before failure)
@@ -1371,11 +1418,11 @@ describe("SwipeFeedScreen", () => {
 					noticeText: noticeEl?.textContent?.trim() ?? null,
 					readCountText,
 				},
-				`Expected a failure notice and readCount reverted from "№ 2" to "№ 1" after mark-as-read failed. console.warn calls: ${JSON.stringify(warnSpy.mock.calls.map((c) => c.map(String)))}`,
+				`Expected a failure notice and readCount reverted from "2 swiped" to "1 swiped" after mark-as-read failed. console.warn calls: ${JSON.stringify(warnSpy.mock.calls.map((c) => c.map(String)))}`,
 			).toEqual({
 				hasNotice: true,
 				noticeText: expect.any(String),
-				readCountText: "№ 1",
+				readCountText: "1 swiped",
 			});
 		} finally {
 			warnSpy.mockRestore();
@@ -1427,7 +1474,7 @@ describe("SwipeFeedScreen", () => {
 
 		await expect
 			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 2");
+			.toHaveTextContent("2 swiped");
 		await expect
 			.element(page.getByTestId("swipe-notice"))
 			.not.toBeInTheDocument();
@@ -1557,7 +1604,7 @@ describe("SwipeFeedScreen", () => {
 			expect(document.querySelector('[data-testid="swipe-notice"]')).toBeNull();
 			expect(
 				page.getByTestId("dispatch-counter").element().textContent?.trim(),
-			).toBe("№ 1");
+			).toBe("1 swiped");
 		} finally {
 			warnSpy.mockRestore();
 		}

@@ -1,11 +1,6 @@
 lib/components/desktop/articles/ArticleCard.svelte
 lib/components/desktop/articles/DesktopTagArticlesScreen.svelte
 lib/components/mobile/articles/MobileTagArticlesScreen.svelte
-lib/components/mobile/feeds/swipe/DispatchHeader.svelte
-lib/components/mobile/feeds/swipe/SwipeFeedScreen.svelte
-lib/components/mobile/feeds/swipe/SwipeFilterSortSheet.svelte
-lib/components/mobile/feeds/swipe/SwipeLoadingOverlay.svelte
-lib/components/mobile/feeds/swipe/VisualPreviewCard.svelte
 lib/components/mobile/search/SearchFeedsClient.svelte
 lib/components/mobile/search/SearchResultItem.svelte
 lib/components/mobile/search/SearchResults.svelte
@@ -16,5 +11,4 @@ lib/components/search/SearchSectionSkeleton.svelte
 lib/components/search/TagSearchSection.svelte
 routes/(app)/articles/by-tag/+page.svelte
 routes/(app)/feeds/search/+page.svelte
-routes/(app)/feeds/swipe/visual-preview/+page.svelte
 routes/(app)/search/+page.svelte
