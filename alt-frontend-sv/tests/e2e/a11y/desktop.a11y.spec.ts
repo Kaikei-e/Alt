@@ -135,7 +135,9 @@ test.describe("Desktop Pages Accessibility", () => {
 		test("has no critical accessibility violations", async ({ page }) => {
 			await gotoDesktopRoute(page, "feeds");
 			await page.waitForLoadState("domcontentloaded");
-			await expect(page.getByText("Desktop Test Article")).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Open Desktop Test Article" }),
+			).toBeVisible();
 
 			await checkAccessibility(page, a11yOptions);
 		});
@@ -145,14 +147,18 @@ test.describe("Desktop Pages Accessibility", () => {
 			await page.waitForLoadState("domcontentloaded");
 
 			// Check that feed titles are in headings or links
-			const feedTitle = page.getByText("Desktop Test Article");
+			const feedTitle = page.getByRole("button", {
+				name: "Open Desktop Test Article",
+			});
 			await expect(feedTitle).toBeVisible();
 		});
 
 		test("sidebar navigation is keyboard accessible", async ({ page }) => {
 			await gotoDesktopRoute(page, "feeds");
 			await page.waitForLoadState("domcontentloaded");
-			await expect(page.getByText("Desktop Test Article")).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Open Desktop Test Article" }),
+			).toBeVisible();
 
 			// Check for navigation links
 			const navLinks = page.getByRole("navigation").getByRole("link");
@@ -362,7 +368,9 @@ test.describe("Desktop Layout Accessibility", () => {
 	test("sidebar can be navigated with keyboard", async ({ page }) => {
 		await gotoDesktopRoute(page, "feeds");
 		await page.waitForLoadState("domcontentloaded");
-		await expect(page.getByText("Desktop Test Article")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Open Desktop Test Article" }),
+		).toBeVisible();
 
 		// Tab through the page and count focusable interactive elements reached
 		let focusedCount = 0;
@@ -388,7 +396,9 @@ test.describe("Desktop Layout Accessibility", () => {
 	test("skip link is available for keyboard users", async ({ page }) => {
 		await gotoDesktopRoute(page, "feeds");
 		await page.waitForLoadState("domcontentloaded");
-		await expect(page.getByText("Desktop Test Article")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Open Desktop Test Article" }),
+		).toBeVisible();
 
 		// Check for skip link (common accessibility pattern)
 		const skipLink = page.getByRole("link", { name: /skip to/i });
