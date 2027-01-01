@@ -41,6 +41,22 @@ describe("RecapPreviewModal", () => {
 			.toBeInTheDocument();
 	});
 
+	it("leads with the headline under a readable genre", async () => {
+		await renderModal({
+			genre: "software_dev",
+			summary: "Compilers got faster\nOne point.",
+			bullets: ["One point."],
+		});
+
+		await expect
+			.element(page.getByRole("heading", { name: "Compilers got faster" }))
+			.toBeVisible();
+		await expect
+			.element(page.getByText("Software dev · Apr 8, 2026 · 3-day"))
+			.toBeVisible();
+		expect(page.getByText("One point.").elements()).toHaveLength(1);
+	});
+
 	it("renders bullet points when present", async () => {
 		await renderModal();
 		await expect
@@ -51,51 +67,34 @@ describe("RecapPreviewModal", () => {
 			.toBeInTheDocument();
 	});
 
-	it("does not render Key Points section when bullets is undefined", async () => {
+	it("does not render Key points when bullets is undefined", async () => {
 		await renderModal({ bullets: undefined });
-		await expect.element(page.getByText("Key Points")).not.toBeInTheDocument();
+		await expect.element(page.getByText("Key points")).not.toBeInTheDocument();
 	});
 
 	it("does not render Key Points section when bullets is empty", async () => {
 		await renderModal({ bullets: [] });
-		await expect.element(page.getByText("Key Points")).not.toBeInTheDocument();
+		await expect.element(page.getByText("Key points")).not.toBeInTheDocument();
 	});
 
-	// `exact: true` is load-bearing here, not decoration: the default text
-	// locator is a case-insensitive substring match, so plain getByText("LLM")
-	// also matches the summary paragraph ("AI advances including LLM
-	// breakthroughs") and getByText("tech") also matches the "Technology"
-	// title, which is a strict-mode violation rather than a passing assertion.
-	// Exact matching is the stricter locator: it can only resolve to the badge.
-	it("renders top terms as badges", async () => {
+	it("lists the top terms in words", async () => {
 		await renderModal();
 		await expect
-			.element(page.getByText("LLM", { exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("agents", { exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("RAG", { exact: true }))
-			.toBeInTheDocument();
+			.element(page.getByText("Keywords: LLM, agents, RAG"))
+			.toBeVisible();
 	});
 
 	it("renders tags when present", async () => {
 		await renderModal();
-		await expect
-			.element(page.getByText("ai", { exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("tech", { exact: true }))
-			.toBeInTheDocument();
+		await expect.element(page.getByText("Tags: ai, tech")).toBeVisible();
 	});
 
 	it("does not render Tags section when tags is undefined", async () => {
 		await renderModal({ tags: undefined });
-		await expect.element(page.getByText("Tags")).not.toBeInTheDocument();
+		await expect.element(page.getByText(/^Tags:/)).not.toBeInTheDocument();
 	});
 
-	it("renders window days badge", async () => {
+	it("says how many days the recap covers", async () => {
 		await renderModal();
 		await expect.element(page.getByText("3-day")).toBeInTheDocument();
 	});

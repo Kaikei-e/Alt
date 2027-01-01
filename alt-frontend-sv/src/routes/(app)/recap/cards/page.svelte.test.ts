@@ -2,14 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import {
-	createLoadingStore,
-	LOADING_STORE_KEY,
-} from "#lib/stores/loading.svelte.js";
-import {
 	buildMockDegradedRecapCardsResponse,
 	buildMockEmptyRecapCardsResponse,
 	buildMockRecapCardsResponse,
 } from "../../../../../tests/e2e/fixtures/factories/recapCardsFactory";
+import "../../../layout.css";
 import TopicCardsPage from "./+page.svelte";
 
 const { mockGetTopicCards } = vi.hoisted(() => ({
@@ -47,7 +44,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			.element(page.getByTestId("recap-cards-empty"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("No topic cards yet"))
+			.element(page.getByText("No topic cards yet."))
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -78,7 +75,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			.element(page.getByTestId("recap-cards-empty"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("No topic cards yet"))
+			.element(page.getByText("No topic cards yet."))
 			.toBeInTheDocument();
 		await expect
 			.element(
@@ -207,7 +204,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			.element(page.getByTestId("recap-cards-error"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Topic cards could not be loaded. Try again."))
+			.element(page.getByText("Could not load the topic cards."))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("BFF Connection Failed"))
@@ -240,20 +237,45 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			.toBeInTheDocument();
 	});
 
-	it("takes the loading cover away when the phone is turned upright meanwhile", async () => {
+	it("names the window and leads back to the recap", async () => {
+		mockGetTopicCards.mockResolvedValueOnce(buildMockRecapCardsResponse());
+
+		await render(TopicCardsPage);
+
+		await expect
+			.element(page.getByTestId("recap-cards-window"))
+			.toHaveTextContent(/Sep \d+.*, \d\d:\d\d to Sep \d+.*, \d\d:\d\d · 3 topics/);
+		await expect
+			.element(page.getByRole("link", { name: "3-Day Recap" }))
+			.toHaveAttribute("href", "/recap");
+		await expect
+			.element(page.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("Topic Cards");
+	});
+
+	it("moves the focus to the first card when a retry brings them back", async () => {
+		mockGetTopicCards
+			.mockRejectedValueOnce(new Error("BFF Connection Failed"))
+			.mockResolvedValueOnce(buildMockRecapCardsResponse());
+
+		await render(TopicCardsPage);
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.poll(() => document.activeElement?.tagName).toBe("H2");
+	});
+
+	it("shows the cards when the phone is turned upright while they load", async () => {
 		const answer =
 			Promise.withResolvers<ReturnType<typeof buildMockRecapCardsResponse>>();
 		mockGetTopicCards.mockReturnValueOnce(answer.promise);
-		const store = createLoadingStore();
 		await page.viewport(1180, 820);
-		await render(TopicCardsPage, {
-			context: new Map([[LOADING_STORE_KEY, store]]),
-		});
-		await expect.poll(() => store.isDesktopLoading).toBe(true);
+		await render(TopicCardsPage);
+		await expect.element(page.getByRole("status")).toBeVisible();
 
 		await page.viewport(393, 851);
 		answer.resolve(buildMockRecapCardsResponse());
+
 		await expect.element(page.getByTestId("recap-cards-list")).toBeVisible();
-		expect(store.isDesktopLoading).toBe(false);
+		expect(page.getByTestId("recap-cards-skeleton").elements()).toEqual([]);
 	});
 });

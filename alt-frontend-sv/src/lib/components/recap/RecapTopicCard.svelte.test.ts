@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapCard } from "#lib/connect/recap.js";
+import "../../../routes/layout.css";
 import RecapTopicCard from "./RecapTopicCard.svelte";
 
 function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
@@ -54,12 +55,12 @@ describe("RecapTopicCard", () => {
 		await expect
 			.element(page.getByText("機密データ保護と低遅延運用の両立が期待される。"))
 			.toBeInTheDocument();
-		await expect.element(page.getByText("Technology")).toBeInTheDocument();
-		await expect.element(page.getByText("#1")).toBeInTheDocument();
+		await expect.element(page.getByTestId("card-genre")).toHaveTextContent("Technology");
+		await expect.element(page.getByText("1 · Technology")).toBeVisible();
 
 		// Sources rendered as numbered links with rel=noopener and target=_blank
 		const source1 = page.getByRole("link", {
-			name: /\[1\] 国内オープンソースAIの動向 1/i,
+			name: "国内オープンソースAIの動向 1",
 		});
 		await expect.element(source1).toBeInTheDocument();
 		expect(source1.element().getAttribute("target")).toBe("_blank");
@@ -146,10 +147,9 @@ describe("RecapTopicCard", () => {
 		});
 		const { container } = await render(RecapTopicCard, { props: { card } });
 
-		// Assert no anchor exists with the title or javascript href
+		// The only links left are the numbers that point within the card.
 		expect(container.querySelector('a[href*="javascript"]')).toBeNull();
-		const links = container.querySelectorAll("a");
-		expect(links.length).toBe(0);
+		expect(container.querySelector(".a-src a")).toBeNull();
 
 		// But the source text is still visible as plain text
 		await expect
@@ -185,12 +185,31 @@ describe("RecapTopicCard", () => {
 		});
 		const { container } = await render(RecapTopicCard, { props: { card } });
 
-		const sourceElements = container.querySelectorAll(
-			'[data-testid="card-source"]',
-		);
-		expect(sourceElements).toHaveLength(3);
-		expect(sourceElements[0]?.textContent).toContain("[1]");
-		expect(sourceElements[1]?.textContent).toContain("[2]");
-		expect(sourceElements[2]?.textContent).toContain("[3]");
+		const rows = [...container.querySelectorAll(".a-src > li")];
+		expect(rows.map((row) => row.textContent?.replace(/\s+/g, " "))).toEqual([
+			expect.stringContaining("First Source"),
+			expect.stringContaining("Second Source"),
+			expect.stringContaining("Third Source"),
+		]);
+	});
+
+	it("turns the markers into numbers that go to their source", async () => {
+		await render(RecapTopicCard, { props: { card: makeCard() } });
+
+		await page.getByRole("link", { name: "Source 2" }).click();
+
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toBe("研究機関による評価基準の策定 1");
+		expect(location.hash).toBe("");
+	});
+
+	it("is set apart by space and rules, with no box of its own", async () => {
+		await render(RecapTopicCard, { props: { card: makeCard() } });
+
+		const look = getComputedStyle(page.getByTestId("recap-topic-card").element());
+		expect(look.borderLeftWidth).toBe("0px");
+		expect(look.boxShadow).toBe("none");
+		expect(look.borderRadius).toBe("0px");
 	});
 });

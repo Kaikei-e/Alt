@@ -9,7 +9,4 @@ lib/components/morning-letter/MorningLetterSectionCore.svelte
 lib/components/morning-letter/MorningLetterSkeleton.svelte
 lib/components/morning-letter/SinceYesterdayBand.svelte
 lib/components/morning-letter/ThroughLineHero.svelte
-lib/components/recap/RecapPreviewModal.svelte
-lib/components/recap/RecapTopicCard.svelte
-routes/(app)/recap/cards/+page.svelte
 routes/(app)/recap/morning-letter/+page.svelte
