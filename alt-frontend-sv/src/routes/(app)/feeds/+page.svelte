@@ -14,6 +14,7 @@ import FeedCard from "#lib/components/mobile/FeedCard.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
 import { createDispatchSession } from "#lib/components/mobile/feeds/swipe/dispatch-session.svelte.js";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
+import { keepRowInPlace } from "#lib/feeds/keep-row-in-place.js";
 import { dayLabel } from "#lib/feeds/list-labels.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
 import { createPressHold } from "#lib/lists/press-hold.js";
@@ -417,6 +418,8 @@ $effect.pre(() => {
 	const row = root?.querySelector<HTMLElement>("[aria-current]");
 	void tick().then(() => row?.focus({ preventScroll: true }));
 });
+
+onMount(() => keepRowInPlace(rows));
 
 // A selected row that leaves hands over to the one that took its place.
 let place = 0;
