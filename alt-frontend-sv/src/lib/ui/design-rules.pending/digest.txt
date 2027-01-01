@@ -1,2 +1,0 @@
-lib/components/desktop/morning-letter/MorningLetterChat.svelte
-lib/components/mobile/morning-letter/MorningLetterChat.svelte
