@@ -78,6 +78,7 @@ export function useKnowledgeHomeAdmin(
 	let error = $state<Error | null>(null);
 	let refreshing = $state(false);
 	let lastUpdatedAt = $state<Date | null>(null);
+	let stale = $state(false);
 	let acting = $state(false);
 	let activeJobId = $state<string | null>(null);
 
@@ -114,9 +115,11 @@ export function useKnowledgeHomeAdmin(
 				}
 
 				error = null;
+				stale = false;
 				lastUpdatedAt = new Date();
 			} catch (err) {
 				error = err instanceof Error ? err : new Error("Unknown error");
+				stale = true;
 			} finally {
 				refreshing = false;
 				inFlight = null;
@@ -148,7 +151,8 @@ export function useKnowledgeHomeAdmin(
 		reprojectRuns = snapshot.reprojectRuns;
 		systemMetrics = snapshot.systemMetrics ?? null;
 		error = seedError;
-		lastUpdatedAt = new Date();
+		stale = seedError !== null;
+		if (!seedError) lastUpdatedAt = new Date();
 	};
 
 	const runAction = async (action: KnowledgeHomeAdminActionRequest) => {
@@ -205,7 +209,7 @@ export function useKnowledgeHomeAdmin(
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to compare reproject.");
+				throw new Error(body?.error ?? "Could not compare the reprojection.");
 			}
 			const result = await response.json();
 			reprojectDiff = result.diff ?? null;
@@ -245,7 +249,7 @@ export function useKnowledgeHomeAdmin(
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to emit article URL backfill.");
+				throw new Error(body?.error ?? "Could not fix the empty links.");
 			}
 			const result = await response.json();
 			urlBackfillResult = (result.result ??
@@ -282,7 +286,7 @@ export function useKnowledgeHomeAdmin(
 			});
 			if (!response.ok) {
 				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to run audit.");
+				throw new Error(body?.error ?? "Could not run the audit.");
 			}
 			const result = await response.json();
 			auditResult = result.audit ?? null;
@@ -337,6 +341,12 @@ export function useKnowledgeHomeAdmin(
 		get lastUpdatedLabel() {
 			if (!lastUpdatedAt) return "never";
 			return lastUpdatedAt.toLocaleTimeString("ja-JP");
+		},
+		get lastUpdatedAt() {
+			return lastUpdatedAt;
+		},
+		get stale() {
+			return stale;
 		},
 		triggerBackfill: async (projectionVersion: number) =>
 			runAction({ action: "trigger", projectionVersion }),

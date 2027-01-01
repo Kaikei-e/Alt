@@ -17,7 +17,6 @@ lib/components/knowledge-home-admin/ErrorBudgetBurnRatePanel.svelte
 lib/components/knowledge-home-admin/ErrorBudgetGauge.svelte
 lib/components/knowledge-home-admin/FeatureFlagPanel.svelte
 lib/components/knowledge-home-admin/InteractionFunnelPanel.svelte
-lib/components/knowledge-home-admin/ProjectionStatusPanel.svelte
 lib/components/knowledge-home-admin/ProjectorPipelinePanel.svelte
 lib/components/knowledge-home-admin/ReasonDistributionChart.svelte
 lib/components/knowledge-home-admin/RecallPipelinePanel.svelte
