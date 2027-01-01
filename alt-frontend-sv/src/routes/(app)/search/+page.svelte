@@ -4,6 +4,7 @@ import ArticleSearchSection from "#lib/components/search/ArticleSearchSection.sv
 import RecapSearchSection from "#lib/components/search/RecapSearchSection.svelte";
 import TagSearchSection from "#lib/components/search/TagSearchSection.svelte";
 import { useGlobalSearch } from "#lib/hooks/useGlobalSearch.svelte.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import Button from "#lib/ui/Button.svelte";
 import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
@@ -38,7 +39,7 @@ const unavailable = $derived.by(() => {
 const nothing = $derived(
 	gs.result !== null && !gs.hasResults && missing.length === 0,
 );
-const shown = $derived(!gs.loading || retrying);
+const shown = $derived(!gs.loading || (retrying && gs.result !== null));
 /** A section that could not be asked has nothing to say about what matches. */
 const answers = (name: string, hits: unknown[]) =>
 	hits.length > 0 || !missing.includes(name);
@@ -46,6 +47,7 @@ const answers = (name: string, hits: unknown[]) =>
 async function run() {
 	const words = inputValue.trim();
 	if (!words) return;
+	retrying = false;
 	void goto(`/search?q=${encodeURIComponent(words)}`, {
 		replace: true,
 		reset: false,
@@ -53,13 +55,18 @@ async function run() {
 	await gs.search(words);
 }
 
-/** The control that asked is gone once the answer is in, so the box takes the focus. */
+/** The control that asked is gone while it waits or once the answer is in, so the box takes the focus. */
 async function retry() {
+	const keep = async () => {
+		await tick();
+		if (document.activeElement === document.body) input?.focus();
+	};
 	retrying = true;
-	await gs.search(gs.query);
+	const asked = gs.search(gs.query);
+	await keep();
+	await asked;
 	retrying = false;
-	await tick();
-	if (document.activeElement === document.body) input?.focus();
+	await keep();
 }
 
 function submit(event: SubmitEvent) {
@@ -80,6 +87,7 @@ function clear() {
 }
 
 onMount(() => {
+	if (!readTodayQueue.hasLoaded) void readTodayQueue.refresh().catch(() => {});
 	const words = page.url.searchParams.get("q")?.trim();
 	if (words) {
 		inputValue = words;
@@ -95,7 +103,7 @@ onMount(() => {
 <div class="a-page" data-role="reference-desk-page">
 	<ScreenHeader title="Search">
 		{#snippet action()}
-			{#if gs.result || gs.error}
+			{#if inputValue || gs.loading || gs.result || gs.error}
 				<Button variant="quiet" onclick={clear}>Clear</Button>
 			{/if}
 		{/snippet}
@@ -105,6 +113,7 @@ onMount(() => {
 		<TextField
 			class="search-form__field"
 			label="Words to search for"
+			hideLabel
 			type="search"
 			placeholder="Search everything"
 			autocomplete="off"
@@ -113,7 +122,7 @@ onMount(() => {
 			onkeydown={keydown}
 			data-role="ref-search-input"
 		/>
-		<Button type="submit" busy={gs.loading && !retrying}>Search</Button>
+		<Button type="submit">Search</Button>
 	</form>
 
 	{#if missing.length > 0 && shown}
@@ -132,6 +141,10 @@ onMount(() => {
 			text={`${serverMessage(gs.error)} Your words are kept.`}
 			onretry={retry}
 		/>
+	{/if}
+
+	{#if retrying && gs.loading && gs.result && missing.length === 0}
+		<StateBlock state="loading" label="Searching" />
 	{/if}
 
 	{#if !shown}
@@ -163,7 +176,7 @@ onMount(() => {
 <style>
 	.search-form {
 		display: flex;
-		align-items: flex-end;
+		align-items: flex-start;
 		gap: var(--space-3);
 		margin-block: var(--space-4);
 	}
@@ -171,14 +184,5 @@ onMount(() => {
 	.search-form :global(.search-form__field) {
 		flex: 1;
 		min-width: 0;
-	}
-
-	.search-form :global(.search-form__field > label) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>

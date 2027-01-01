@@ -167,9 +167,7 @@ describe("/feeds/search", () => {
 
 		await expect.element(page.getByText("About signals")).toBeVisible();
 		slow.resolve(answer(["Late runes"]));
-		await expect
-			.element(page.getByText("Late runes"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByText("Late runes")).not.toBeInTheDocument();
 	});
 
 	it("marks a result that is already in Read today", async () => {
@@ -178,9 +176,7 @@ describe("/feeds/search", () => {
 		);
 		await render(Page);
 
-		await expect
-			.element(page.getByText(/in Read today/))
-			.toBeInTheDocument();
+		await expect.element(page.getByText(/in Read today/)).toBeInTheDocument();
 		expect(readTodayQueue.refresh).toHaveBeenCalledTimes(1);
 	});
 
@@ -291,7 +287,9 @@ describe("/feeds/search", () => {
 			.mockResolvedValue(answer(["First"], 20));
 		await render(Page);
 
-		await expect.element(page.getByText("No more results to load")).toBeVisible();
+		await expect
+			.element(page.getByText("No more results to load"))
+			.toBeVisible();
 		expect(searchFeedsClient).toHaveBeenCalledTimes(2);
 	});
 

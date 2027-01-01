@@ -268,9 +268,9 @@ describe("/search/+page.svelte", () => {
 
 		await page.getByRole("button", { name: "Retry" }).click();
 
-		await expect.element(page.getByRole("status")).toHaveTextContent(
-			"Searching…",
-		);
+		await expect
+			.element(page.getByRole("status"))
+			.toHaveTextContent("Searching…");
 		await expect
 			.element(page.getByText("Search your articles, recaps and tags."))
 			.not.toBeInTheDocument();
@@ -283,9 +283,7 @@ describe("/search/+page.svelte", () => {
 		);
 		await render(Page);
 
-		await expect
-			.element(page.getByText(/in Read today/))
-			.toBeInTheDocument();
+		await expect.element(page.getByText(/in Read today/)).toBeInTheDocument();
 		expect(readTodayQueue.refresh).toHaveBeenCalledTimes(1);
 	});
 });

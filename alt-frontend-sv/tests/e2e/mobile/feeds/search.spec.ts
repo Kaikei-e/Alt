@@ -53,19 +53,20 @@ test.describe("mobile feeds routes - search", () => {
 		await expect(page.getByText('She said "ship it" & left')).toBeVisible();
 	});
 
-	test("search page shows validation errors on short queries", async ({
+	test("search page searches a single letter", async ({
+		page,
 		mobileSearchPage,
 	}) => {
+		await page.route("**/SearchFeeds", (route) =>
+			fulfillJson(route, CONNECT_SEARCH_RESPONSE),
+		);
 		await mobileSearchPage.goto();
-
-		// Use pressSequentially to properly trigger Svelte reactive updates
 		await mobileSearchPage.searchInput.click();
 		await mobileSearchPage.searchInput.pressSequentially("A", { delay: 50 });
 
-		// Submit the form using Enter key since button may be disabled for single char
 		await mobileSearchPage.searchInput.press("Enter");
 
-		await expect(mobileSearchPage.validationError).toBeVisible();
+		await expect(mobileSearchPage.resultItems).toHaveCount(1);
 	});
 
 	test("search page loads more results on scroll", async ({

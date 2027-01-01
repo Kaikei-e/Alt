@@ -169,7 +169,7 @@ rememberList(
 		<StateBlock
 			state="empty"
 			title="No tag specified."
-			text="Click a tag from Knowledge Home to browse articles."
+			text="Pick a tag in Search to see its articles."
 		/>
 	{:else if isLoading}
 		<StateBlock state="loading" label="Loading articles" />
@@ -187,7 +187,7 @@ rememberList(
 			testId="empty-state"
 		/>
 	{:else}
-		<div bind:this={list} data-testid="article-list">
+		<div bind:this={list} class="rows" data-testid="article-list">
 			{#each articles as article, i (article.id)}
 				<ArticleRow
 					title={article.title}
@@ -212,6 +212,10 @@ rememberList(
 </div>
 
 <style>
+	.rows {
+		border-top: var(--rule-head) solid var(--alt-charcoal);
+	}
+
 	.tag-name {
 		margin-block: var(--space-4);
 		overflow-wrap: anywhere;

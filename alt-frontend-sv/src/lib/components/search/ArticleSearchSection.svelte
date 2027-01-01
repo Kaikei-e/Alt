@@ -3,6 +3,7 @@ import type {
 	ArticleSectionData,
 	GlobalArticleHitData,
 } from "#lib/connect/global_search.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import Button from "#lib/ui/Button.svelte";
 import { formatCount, formatDate } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
@@ -29,6 +30,7 @@ const metaOf = (hit: GlobalArticleHitData) =>
 		hit.matchedFields.length
 			? `matched in ${hit.matchedFields.join(", ")}`
 			: "",
+		readTodayQueue.isQueued(hit.id) ? "in Read today" : "",
 	]
 		.filter(Boolean)
 		.join(" · ");

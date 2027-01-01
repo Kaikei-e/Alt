@@ -53,6 +53,7 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 }));
 
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };

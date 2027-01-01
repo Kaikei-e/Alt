@@ -10,6 +10,7 @@ import { rememberList } from "#lib/lists/remember-list.js";
 import { searchFeedItemToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
+import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import type { SearchFeedItem } from "#lib/schema/search.js";
 import BackHeader from "#lib/ui/BackHeader.svelte";
 import Button from "#lib/ui/Button.svelte";
@@ -36,13 +37,13 @@ let invalid = $state<string | null>(null);
 let cursor = $state<number | null>(null);
 let hasMore = $state(false);
 let input = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
+let list = $state<HTMLElement | null>(null);
 
 const latest = createLatestRequest();
 const more = createLoadMore(latest);
 
 const problemWith = (words: string) => {
 	if (!words) return "Please enter a search query";
-	if (words.length < 2) return "Search query must be at least 2 characters";
 	if (words.length > 100) return "Search query must be at most 100 characters";
 	return null;
 };
@@ -79,14 +80,14 @@ async function search(words: string) {
 	}
 	results = withoutRepeats([], transformFeedSearchResult(answer));
 	cursor = answer.next_cursor ?? null;
-	hasMore = answer.has_more ?? cursor !== null;
+	hasMore = cursor !== null;
 }
 
 function submit(event: SubmitEvent) {
 	event.preventDefault();
 	const words = inputValue.trim();
 	invalid = problemWith(words);
-	if (invalid || isLoading) return;
+	if (invalid) return;
 	if (page.url.searchParams.get("q") !== words) {
 		void goto(`/feeds/search?q=${encodeURIComponent(words)}`, {
 			replace: true,
@@ -109,25 +110,25 @@ async function retry() {
 }
 
 async function loadMore() {
-	if (isLoading || !hasMore) return;
-	if (results.length >= MAX_RESULTS) {
-		hasMore = false;
-		return;
-	}
+	if (isLoading || !hasMore || capped) return;
+	const pressed = document.activeElement !== document.body;
+	const before = results.length;
 	await more.run(async (isCurrent) => {
 		const answer = await searchFeedsClient(searched, cursor ?? undefined, 20);
 		if (answer.error) throw new Error(answer.error);
 		if (!isCurrent()) return;
-		const merged = withoutRepeats(results, transformFeedSearchResult(answer));
-		// The backend is replaying a page, so asking again would never end.
-		if (merged.length === results.length) {
-			hasMore = false;
-			return;
-		}
-		results = merged;
-		cursor = answer.next_cursor ?? null;
-		hasMore = answer.has_more ?? cursor !== null;
+		// A page may hold only repeats, so only the cursor says whether more is left.
+		const next = answer.next_cursor ?? null;
+		results = withoutRepeats(results, transformFeedSearchResult(answer));
+		hasMore = next !== null && next > (cursor ?? 0);
+		cursor = next;
 	});
+	await tick();
+	// The last page takes Load more away; the first new row stands where it was.
+	if (pressed && document.activeElement === document.body) {
+		const rows = list?.querySelectorAll<HTMLElement>(".a-row");
+		(rows?.[before] ?? rows?.[rows.length - 1])?.focus();
+	}
 }
 
 const metaOf = (item: SearchFeedItem) =>
@@ -135,6 +136,9 @@ const metaOf = (item: SearchFeedItem) =>
 		item.author?.name || item.authors?.[0]?.name,
 		formatDate(item.created_at || item.published),
 		(item.tags ?? []).slice(0, 3).join(", "),
+		readTodayQueue.isQueued(item.article_id || item.link)
+			? "in Read today"
+			: "",
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -148,6 +152,7 @@ function open(item: SearchFeedItem) {
 	});
 }
 
+const capped = $derived(hasMore && results.length >= MAX_RESULTS);
 const counted = $derived(
 	results.length === 0
 		? ""
@@ -175,7 +180,10 @@ rememberList(
 );
 
 onMount(() => {
-	if (initialQuery && !problemWith(initialQuery)) void search(initialQuery);
+	if (!readTodayQueue.hasLoaded) void readTodayQueue.refresh().catch(() => {});
+	if (!initialQuery) return;
+	invalid = problemWith(initialQuery);
+	if (!invalid) void search(initialQuery);
 });
 </script>
 
@@ -198,6 +206,7 @@ onMount(() => {
 		<TextField
 			class="search-form__field"
 			label="Words to search for"
+			hideLabel
 			type="search"
 			placeholder="Search articles"
 			autocomplete="off"
@@ -205,14 +214,12 @@ onMount(() => {
 			bind:element={input}
 			error={invalid ?? undefined}
 			oninput={() => {
-				if (inputValue.trim().length >= 2) invalid = null;
+				if (inputValue.trim().length <= 100) invalid = null;
 			}}
 			onkeydown={keydown}
 			data-testid="search-input"
 		/>
-		<Button type="submit" busy={isLoading} disabled={!inputValue.trim()}>
-			Search
-		</Button>
+		<Button type="submit" disabled={!inputValue.trim()}>Search</Button>
 	</form>
 
 	{#if isLoading}
@@ -238,7 +245,7 @@ onMount(() => {
 			{/snippet}
 		</StateBlock>
 	{:else}
-		<ul aria-label="Search results">
+		<ul bind:this={list} aria-label="Search results">
 			{#each results as result, i (result.article_id || `${result.link}-${i}`)}
 				<li>
 					<HitRow
@@ -257,7 +264,9 @@ onMount(() => {
 			<StateBlock state="loading" label="Loading more" />
 		{/if}
 
-		{#if more.failed}
+		{#if capped}
+			<p class="t-meta slate end">Showing the first {MAX_RESULTS} results.</p>
+		{:else if more.failed}
 			<LoadFailed onRetry={() => void loadMore()} />
 		{:else if hasMore}
 			<div
@@ -292,24 +301,6 @@ onMount(() => {
 	.search-form :global(.search-form__field) {
 		flex: 1;
 		min-width: 0;
-	}
-
-	.search-form :global(.search-form__field > label) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-
-	.search-form :global(.search-form__field .a-input) {
-		margin-top: 0;
-	}
-
-	/* Each row is alone in its item, so the shared rule takes every line away. */
-	li:not(:last-child) > :global(.a-row) {
-		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
 	.sentinel {
