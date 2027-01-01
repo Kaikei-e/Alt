@@ -885,9 +885,11 @@ describe("Article page reading session recording", () => {
 });
 
 describe("Article page next article", () => {
-	const ids = ["a", "b", "c"].map(
-		(tail) => `01938e82-7c00-7a7b-9b10-00000000000${tail}`,
-	);
+	const ids = [
+		"01938e82-7c00-7a7b-9b10-00000000000a",
+		"01938e82-7c00-7a7b-9b10-00000000000b",
+		"01938e82-7c00-7a7b-9b10-00000000000c",
+	] as const;
 
 	const queued = (articleId: string, index: number) => ({
 		articleId,
@@ -909,7 +911,7 @@ describe("Article page next article", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
-			items: ids.map(queued),
+			items: ids.map((id, index) => queued(id, index)),
 			cap: 7,
 			readCountSince: 0,
 		});

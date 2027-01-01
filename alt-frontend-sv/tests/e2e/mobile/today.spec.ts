@@ -388,6 +388,60 @@ test.describe("Read today mobile flow", () => {
 		}
 	});
 
+	test("reader overlay keeps previous, next and More on one line at 360px once scrolled", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 360, height: 640 });
+		for (const path of [
+			CONNECT_RPC_PATHS.getAllFeeds,
+			CONNECT_RPC_PATHS.getUnreadFeeds,
+		]) {
+			await page.route(path, (route) => fulfillJson(route, buildDeck(2)));
+		}
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: [], cap: 7, readCountSince: 0 }),
+		);
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+			fulfillJson(route, {
+				url: "https://example.com/deck-1",
+				content: "<p>A long paragraph of the article body.</p>".repeat(80),
+				articleId: deckUuid(1),
+			}),
+		);
+
+		await gotoMobileRoute(page, "feeds/visual-preview");
+		await page.getByTestId("gallery-tile").first().click();
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay.getByText("A long paragraph").first()).toBeVisible();
+		await overlay.getByTestId("reader-overlay-body").evaluate((el) => {
+			el.scrollTop = 2000;
+		});
+
+		const more = overlay.getByRole("button", { name: "More actions" });
+		await expect(more).toBeInViewport();
+		const tops = [];
+		for (const control of [
+			overlay.getByTestId("reader-overlay-close"),
+			overlay.getByTestId("reader-prev-button"),
+			overlay.getByTestId("reader-next-button"),
+			more,
+		]) {
+			const box = await control.boundingBox();
+			tops.push((box?.y ?? 0) + (box?.height ?? 0) / 2);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+		}
+		expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(8);
+
+		await more.click();
+		await overlay
+			.getByRole("group", { name: "All article actions" })
+			.getByRole("button", { name: "Translate" })
+			.click();
+		await expect(
+			overlay.getByTestId("article-translation-banner"),
+		).toBeAttached();
+	});
+
 	test("pressing Translate on the mobile reader overlay streams inline translation and toggles original", async ({
 		page,
 	}) => {

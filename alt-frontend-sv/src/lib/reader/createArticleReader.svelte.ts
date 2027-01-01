@@ -75,6 +75,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let contentError = $state<string | null>(null);
 	let articleBodyEl = $state<HTMLDivElement | null>(null);
 	let endSentinelEl = $state<HTMLDivElement | null>(null);
+	let actionRowEl = $state<HTMLDivElement | null>(null);
 	let activeReadingCleanup: (() => void) | undefined;
 
 	let previousLoadKey: string | null = null;
@@ -746,6 +747,12 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		},
 		set articleBodyEl(el: HTMLDivElement | null) {
 			articleBodyEl = el;
+		},
+		get actionRowEl() {
+			return actionRowEl;
+		},
+		set actionRowEl(el: HTMLDivElement | null) {
+			actionRowEl = el;
 		},
 		get endSentinelEl() {
 			return endSentinelEl;

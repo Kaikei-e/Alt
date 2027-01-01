@@ -8,8 +8,10 @@ import Button from "#lib/ui/Button.svelte";
 import { formatMinutes, formatTimeLeft } from "#lib/ui/format.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import ArticleConnections from "./ArticleConnections.svelte";
+import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleReaderBody from "./ArticleReaderBody.svelte";
 import { createArticleReader } from "./createArticleReader.svelte.js";
+import { requestHeadingFocus } from "./heading-focus.js";
 import {
 	closeReaderOverlay,
 	getReaderOverlaySession,
@@ -124,9 +126,16 @@ const nextArticle = $derived.by(() => {
 		meta: [URL.parse(item.url)?.host, formatTimeLeft(queued?.expiresAt)]
 			.filter(Boolean)
 			.join(" · "),
-		onread: handleNext,
+		onread: () => {
+			requestHeadingFocus();
+			handleNext();
+		},
 	};
 });
+
+const markAsRead = $derived(
+	session?.onMarkAsRead ? () => void handleMarkAsRead() : undefined,
+);
 
 const position = $derived(
 	[
@@ -202,7 +211,7 @@ async function handleMarkAsRead() {
 				</Button>
 			{/if}
 			{#if position.length > 0}
-				<span class="t-meta slate">
+				<span class="t-meta slate count">
 					{position[0]}{#if position[1]}<span class:minutes={items.length > 1}>{` · ${position[1]}`}</span>{/if}
 				</span>
 			{/if}
@@ -217,6 +226,13 @@ async function handleMarkAsRead() {
 					Next
 				</Button>
 			{/if}
+			<ArticleReaderActions
+				{reader}
+				part="bar"
+				{hasRail}
+				onMarkAsRead={markAsRead}
+				isMarkingAsRead={session?.isMarkingAsRead?.() ?? false}
+			/>
 		</div>
 	</header>
 
@@ -233,9 +249,7 @@ async function handleMarkAsRead() {
 				overlayState.article.fallbackDescription}
 			fallbackDescription={overlayState.article.fallbackDescription}
 			next={nextArticle}
-			onMarkAsRead={session?.onMarkAsRead
-				? () => void handleMarkAsRead()
-				: undefined}
+			onMarkAsRead={markAsRead}
 			isMarkingAsRead={session?.isMarkingAsRead?.() ?? false}
 		>
 			{#snippet connections({ articleId })}
@@ -258,6 +272,8 @@ async function handleMarkAsRead() {
 	}
 
 	.overlay-bar {
+		position: relative;
+		z-index: 1;
 		flex-wrap: wrap;
 		flex-shrink: 0;
 		margin: 0 var(--space-5);
@@ -288,6 +304,11 @@ async function handleMarkAsRead() {
 
 	@media (width < 48rem) {
 		.minutes {
+			display: none;
+		}
+
+		/* Makes room for More on a narrow screen. */
+		.place:has(:global(.bar-more)) .count {
 			display: none;
 		}
 	}

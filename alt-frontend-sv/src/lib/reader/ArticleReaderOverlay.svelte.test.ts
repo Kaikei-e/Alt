@@ -1264,11 +1264,11 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			await expect
 				.element(testPage.getByTestId("article-rail"))
 				.toBeInTheDocument();
+			const back = vi.spyOn(history, "back").mockImplementation(() => {});
 			await userEvent.keyboard("{Escape}");
 
-			await expect
-				.element(testPage.getByTestId("reader-overlay"))
-				.not.toBeInTheDocument();
+			expect(back).toHaveBeenCalledTimes(1);
+			back.mockRestore();
 		});
 
 		it("leaves room for the focus ring in the side column", async () => {

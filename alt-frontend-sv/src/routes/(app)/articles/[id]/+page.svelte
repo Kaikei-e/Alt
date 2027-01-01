@@ -1,7 +1,8 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import ArticleConnections from "#lib/reader/ArticleConnections.svelte";
+import ArticleReaderActions from "#lib/reader/ArticleReaderActions.svelte";
 import ArticleReaderBody from "#lib/reader/ArticleReaderBody.svelte";
 import { createArticleReader } from "#lib/reader/createArticleReader.svelte.js";
 import {
@@ -50,9 +51,8 @@ const position = $derived(
 );
 
 const nextArticle = $derived.by(() => {
-	const item = readTodayQueue.items.find(
-		(q) => q.articleId !== reader.effectiveArticleId && q.url !== paramUrl,
-	);
+	// Forward through the queue; an article that is not in it leads to the first.
+	const item = readTodayQueue.items[queueIndex + 1];
 	if (!item) return null;
 	const query = new URLSearchParams({ url: item.url, title: item.title });
 	return {
@@ -62,9 +62,21 @@ const nextArticle = $derived.by(() => {
 			.filter(Boolean)
 			.join(" · "),
 		onread: () =>
-			void goto(`/articles/${encodeURIComponent(item.articleId)}?${query}`),
+			void readNext(`/articles/${encodeURIComponent(item.articleId)}?${query}`),
 	};
 });
+
+let pageEl = $state<HTMLDivElement | null>(null);
+
+// After the navigation, which would otherwise leave the focus on the body.
+async function readNext(href: string) {
+	await goto(href);
+	await tick();
+	pageEl?.querySelector("h1")?.focus({ preventScroll: true });
+}
+
+// Matches --notice-top below.
+const BACK_ROW_HEIGHT = 53;
 
 onMount(() => {
 	recordSurfaceViewed(ReadingSurface.ARTICLE_PAGE);
@@ -81,11 +93,14 @@ beforeNavigate(({ shallow }) => {
 	<title>Article - Alt</title>
 </svelte:head>
 
-<div class="a-page">
+<div class="a-page" bind:this={pageEl}>
 	<div class="back">
 		<BackHeader label="Today" href="/today">
 			{#snippet aside()}
-				{#if position}<span class="t-meta slate">{position}</span>{/if}
+				<div class="back-aside">
+					{#if position}<span class="t-meta slate">{position}</span>{/if}
+					<ArticleReaderActions {reader} part="bar" {hasRail} topInset={BACK_ROW_HEIGHT} />
+				</div>
 			{/snippet}
 		</BackHeader>
 	</div>
@@ -122,6 +137,12 @@ beforeNavigate(({ shallow }) => {
 		top: 0;
 		z-index: 20;
 		background: var(--surface-bg);
+	}
+
+	.back-aside {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
 	}
 
 	@media (width < 64rem) {

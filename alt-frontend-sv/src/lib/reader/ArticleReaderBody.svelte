@@ -11,6 +11,7 @@ import ArticleEditorialRail from "./ArticleEditorialRail.svelte";
 import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleSummaryBlock from "./ArticleSummaryBlock.svelte";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
+import { takeHeadingFocus } from "./heading-focus.js";
 import type { NextArticle } from "./types.js";
 
 interface Props {
@@ -39,6 +40,15 @@ const {
 	emptyAction,
 	connections,
 }: Props = $props();
+
+let headingEl = $state<HTMLElement | null>(null);
+
+$effect(() => {
+	void reader.articleUrl;
+	if (headingEl && takeHeadingFocus()) {
+		headingEl.focus({ preventScroll: true });
+	}
+});
 
 const meta = $derived(
 	[reader.sourceHost, formatDate(publishedAt)].filter(Boolean).join(" · "),
@@ -92,7 +102,7 @@ const translationStatus = $derived.by(() => {
 	<div class="reader__main">
 		<header class="masthead" data-testid="article-masthead">
 			{#if meta}<p class="t-meta slate">{meta}</p>{/if}
-			<h1 class="t-title title" lang={langOf(reader.mastheadTitle)}>{reader.mastheadTitle}</h1>
+			<h1 class="t-title title" tabindex="-1" bind:this={headingEl} lang={langOf(reader.mastheadTitle)}>{reader.mastheadTitle}</h1>
 		</header>
 
 		<ArticleReaderActions {reader} {hasRail} {onMarkAsRead} {isMarkingAsRead} />
@@ -259,7 +269,7 @@ const translationStatus = $derived.by(() => {
 		{#if next}
 			<Section title={next.heading} data-testid="reader-next-article">
 				{#if next.meta}<p class="t-meta slate next-meta">{next.meta}</p>{/if}
-				<p class="t-row" lang={langOf(next.title)}>{next.title}</p>
+				<p class={hasBody ? "t-title" : "t-row"} lang={langOf(next.title)}>{next.title}</p>
 				<div class="next-act">
 					<Button
 						variant={hasBody ? "primary" : "quiet"}
@@ -377,11 +387,15 @@ const translationStatus = $derived.by(() => {
 			align-self: start;
 			max-height: var(--rail-max-height, calc(100vh - var(--space-7)));
 			overflow-y: auto;
+			/* The scroll box would otherwise clip the focus ring at its sides. */
+			margin-inline: calc(-1 * var(--space-1));
+			padding-inline: var(--space-1);
 		}
 
 		/* Beside the title, not a screenful below it. */
 		.reader--rail .reader__side > :global(:first-child) {
 			margin-top: var(--space-5);
+			border-top: 0;
 		}
 	}
 </style>
