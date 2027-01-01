@@ -183,8 +183,16 @@ describe("useSovereignAdmin", () => {
 		vi.stubGlobal("fetch", fetchMock);
 
 		await admin.runRetention(true);
-		expect(admin.error?.message).toBe("Retention lock held");
+		expect(admin.actionError).toEqual({
+			kind: "retention-dry",
+			what: "run the retention dry run",
+			reason: "Retention lock held",
+		});
+		expect(admin.error?.message).toBe("Sovereign metrics unreachable");
 		expect(admin.acting).toBe(false);
+		expect(admin.running).toBeNull();
+		admin.dismissActionError();
+		expect(admin.actionError).toBeNull();
 
 		vi.unstubAllGlobals();
 	});
