@@ -22,6 +22,7 @@ const PATHS = [
 	"knowledge/takeaways",
 	"augur/history",
 	"acolyte",
+	"feeds/tag-trail",
 	"dashboard",
 	`knowledge/themes/${THEME_UNOPENED_ID}`,
 	"articles/01938e82-7c00-7a7b-9b10-000000000001?url=https%3A%2F%2Fexample.com%2Fa&title=A",
