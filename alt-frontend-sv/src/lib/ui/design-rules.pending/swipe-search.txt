@@ -1,8 +1,6 @@
 lib/components/desktop/articles/ArticleCard.svelte
 lib/components/desktop/articles/DesktopTagArticlesScreen.svelte
 lib/components/mobile/articles/MobileTagArticlesScreen.svelte
-lib/components/mobile/search/SearchFeedsClient.svelte
 lib/components/mobile/search/SearchResultItem.svelte
 lib/components/mobile/search/SearchResults.svelte
-lib/components/mobile/search/SearchWindow.svelte
 routes/(app)/articles/by-tag/+page.svelte
