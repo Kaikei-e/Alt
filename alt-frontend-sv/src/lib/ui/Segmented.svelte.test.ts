@@ -1,0 +1,50 @@
+import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import "../../routes/layout.css";
+import Segmented from "./Segmented.svelte";
+
+const options = [
+	{ value: "connected", label: "Connected" },
+	{ value: "apart", label: "Not connected" },
+];
+
+describe("Segmented", () => {
+	it("names the group and marks the chosen one", async () => {
+		await render(Segmented, {
+			props: { label: "Is it connected?", options, value: "apart" },
+		});
+		await expect
+			.element(page.getByRole("group", { name: "Is it connected?" }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: "Not connected" }))
+			.toHaveAttribute("aria-pressed", "true");
+		await expect
+			.element(page.getByRole("button", { name: "Connected", exact: true }))
+			.toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("reports the option that was pressed", async () => {
+		const onchange = vi.fn();
+		await render(Segmented, {
+			props: { label: "View", options, value: undefined, onchange },
+		});
+		await page.getByRole("button", { name: "Not connected" }).click();
+		expect(onchange).toHaveBeenCalledExactlyOnceWith("apart");
+	});
+
+	it("paints your own judgement in pencil and a view in charcoal", async () => {
+		const view = await render(Segmented, {
+			props: { label: "View", options, value: "apart" },
+		});
+		const chosen = page.getByRole("button", { name: "Not connected" });
+		expect(getComputedStyle(chosen.element()).backgroundColor).toBe(
+			"rgb(26, 26, 26)",
+		);
+		await view.rerender({ yours: true });
+		expect(getComputedStyle(chosen.element()).backgroundColor).toBe(
+			"rgb(29, 79, 145)",
+		);
+	});
+});

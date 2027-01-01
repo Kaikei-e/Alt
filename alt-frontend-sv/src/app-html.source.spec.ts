@@ -50,3 +50,26 @@ describe("app.html head behind an authenticating edge", () => {
 		).toMatch(/crossorigin=["']use-credentials["']/);
 	});
 });
+
+describe("app.html look", () => {
+	it("waits with one dot and words instead of a turning ring", () => {
+		expect(appHtml).not.toContain("rotate(360deg)");
+		expect(appHtml).toContain("Loading Alt");
+		expect(appHtml).toContain("prefers-reduced-motion");
+	});
+
+	it("shows the paper color around the page whatever the device theme is", () => {
+		expect(appHtml.match(/<meta name="theme-color"[^>]*>/g)).toEqual([
+			'<meta name="theme-color" content="#faf9f7" />',
+		]);
+	});
+
+	it("asks for the Mincho apart from the Latin faces", () => {
+		const sheets = [
+			...appHtml.matchAll(/fonts\.googleapis\.com\/css2\?[^"]+/g),
+		];
+		expect(sheets).toHaveLength(2);
+		expect(sheets[0]?.[0]).toContain("Playfair+Display");
+		expect(sheets[1]?.[0]).toContain("Shippori+Mincho");
+	});
+});

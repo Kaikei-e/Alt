@@ -1,0 +1,7 @@
+lib/components/ui/dialog/dialog-content.svelte
+lib/components/ui/dialog/dialog-overlay.svelte
+lib/components/ui/input/input.svelte
+lib/components/ui/label/label.svelte
+lib/lists/LoadFailed.svelte
+routes/(app)/home/+page.svelte
+routes/(app)/knowledge/trail/+page.svelte

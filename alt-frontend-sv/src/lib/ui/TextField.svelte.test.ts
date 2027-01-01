@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+import "../../routes/layout.css";
+import TextField from "./TextField.svelte";
+
+describe("TextField", () => {
+	it("is named by its label, not by a placeholder", async () => {
+		await render(TextField, {
+			props: { label: "Feed URL", type: "url", name: "url" },
+		});
+		const field = page.getByRole("textbox", { name: "Feed URL" });
+		await expect.element(field).toHaveAttribute("type", "url");
+		await expect.element(field).toHaveAttribute("name", "url");
+		const style = getComputedStyle(field.element());
+		expect(style.fontSize).toBe("16px");
+		expect(style.borderTopColor).toBe("rgb(26, 26, 26)");
+		expect(field.element().getBoundingClientRect().height).toBeGreaterThan(47);
+	});
+
+	it("explains what fixes it below the field", async () => {
+		const view = await render(TextField, {
+			props: { label: "Title", hint: "Up to 200 characters." },
+		});
+		const field = page.getByRole("textbox", { name: "Title" });
+		await expect
+			.element(field)
+			.toHaveAccessibleDescription("Up to 200 characters.");
+		await view.rerender({ error: "Give the report a title." });
+		await expect
+			.element(field)
+			.toHaveAccessibleDescription(
+				"Give the report a title. Up to 200 characters.",
+			);
+		await expect.element(field).toHaveAttribute("aria-invalid", "true");
+	});
+
+	it("takes several lines when asked", async () => {
+		await render(TextField, {
+			props: { label: "Your question", multiline: true, rows: 3, value: "Why?" },
+		});
+		const field = page.getByRole("textbox", { name: "Your question" });
+		expect(field.element().tagName).toBe("TEXTAREA");
+		await expect.element(field).toHaveValue("Why?");
+	});
+});

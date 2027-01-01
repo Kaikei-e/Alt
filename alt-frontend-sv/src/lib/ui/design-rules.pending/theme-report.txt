@@ -1,0 +1,6 @@
+lib/components/acolyte/RunStatusPill.svelte
+lib/components/mobile/acolyte/MobileAcolyteDetail.svelte
+lib/components/mobile/acolyte/MobileAcolyteHistorySheet.svelte
+lib/components/mobile/acolyte/MobileAcolyteSectionTabs.svelte
+routes/(app)/acolyte/reports/[id]/+page.svelte
+routes/(app)/knowledge/themes/[themeId]/+page.svelte
