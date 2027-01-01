@@ -80,6 +80,16 @@ describe("Augur history page", () => {
 
 		expect(deletedIds()).toEqual(["first"]);
 		expect(page.getByText("Conversation first").elements()).toHaveLength(0);
+		await expect.element(rowDelete("Conversation second")).toBeVisible();
+	});
+
+	it("moves the focus to the row that takes the deleted one's place", async () => {
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await rowDelete("Conversation first").click();
+		await confirm().click();
+
 		await expect
 			.element(page.getByRole("button", { name: /^Conversation second/ }))
 			.toHaveFocus();
@@ -162,10 +172,10 @@ describe("Augur history page", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not load your history.");
+			.toMatchTextContent("Could not load your history.");
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Service unavailable");
+			.toMatchTextContent("Service unavailable");
 		expect(page.getByText("No conversations yet").elements()).toHaveLength(0);
 
 		await page.getByRole("button", { name: "Retry" }).click();

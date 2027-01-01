@@ -77,7 +77,7 @@ describe("/acolyte", () => {
 			[...container.querySelectorAll(".report-card")].map(
 				(card) => card.querySelector(".a-status")?.textContent?.trim() ?? "",
 			),
-		).toEqual(["", "Writing", "Failed", ""]);
+		).toEqual(["", "Writing…", "Failed", ""]);
 	});
 
 	it("is named like the menu entry, links to New report and counts the reports", async () => {
@@ -116,7 +116,7 @@ describe("/acolyte", () => {
 		await render(Page);
 
 		const banner = page.getByTestId("deleted-notice");
-		await expect.element(banner).toHaveTextContent("Q2 Market Outlook");
+		await expect.element(banner).toMatchTextContent("Q2 Market Outlook");
 		await expect.element(banner).toHaveAttribute("role", "status");
 
 		await page.getByRole("button", { name: "Dismiss" }).click();
@@ -137,10 +137,10 @@ describe("/acolyte when the reports cannot be read", () => {
 
 			await expect
 				.element(page.getByRole("alert"))
-				.toHaveTextContent("Could not load reports.");
+				.toMatchTextContent("Could not load reports.");
 			await expect
 				.element(page.getByRole("alert"))
-				.toHaveTextContent("Bad Gateway");
+				.toMatchTextContent("Bad Gateway");
 			expect(
 				page.getByText(/No reports yet|0 reports/).elements(),
 			).toHaveLength(0);
