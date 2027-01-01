@@ -34,14 +34,16 @@ test.describe("Takeaway revisit on /today (mobile)", () => {
 
 		const rows = page.getByTestId("today-recall-row");
 		await expect(rows).toHaveCount(3);
-		// A press just as the recap arrives is dropped on purpose, so press until it takes.
-		await expect(async () => {
-			await rows
-				.first()
-				.getByRole("button", { name: /^Hide / })
-				.click();
-			await expect(rows).toHaveCount(2, { timeout: 1000 });
-		}).toPass();
+		await expect(
+			page.getByRole("heading", { name: "From the last 3 days" }),
+		).toBeVisible();
+		// biome-ignore lint/suspicious/noPlaywrightWaitForTimeout: Hide is held back on purpose for half a second after the recap arrives
+		await page.waitForTimeout(600);
+		await rows
+			.first()
+			.getByRole("button", { name: /^Hide / })
+			.click();
+		await expect(rows).toHaveCount(2);
 		expect(state.hideCalls).toEqual(["01938e82-7c00-7a7b-9b20-000000000001"]);
 	});
 

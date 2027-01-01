@@ -133,15 +133,11 @@ test.describe("Read today mobile flow", () => {
 		);
 		await expect(page.getByText("AI Trends")).toBeVisible();
 
-		// A press just as the lead's reason arrives is dropped on purpose, so press until it takes.
-		await expect(async () => {
-			await page
-				.getByRole("button", { name: /Remove AI Trends/i })
-				.click({ timeout: 1000 });
-			await expect(page.getByText("Nothing queued.")).toBeVisible({
-				timeout: 1000,
-			});
-		}).toPass();
+		await expect(page.getByText(/^Your /)).toBeVisible();
+		// biome-ignore lint/suspicious/noPlaywrightWaitForTimeout: Remove is held back on purpose for half a second after the lead's reason arrives
+		await page.waitForTimeout(600);
+		await page.getByRole("button", { name: /Remove AI Trends/i }).click();
+		await expect(page.getByText("Nothing queued.")).toBeVisible();
 		await expect(page.getByTestId("today-queue-count")).toHaveCount(0);
 	});
 
