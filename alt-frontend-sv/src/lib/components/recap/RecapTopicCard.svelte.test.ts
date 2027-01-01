@@ -55,7 +55,9 @@ describe("RecapTopicCard", () => {
 		await expect
 			.element(page.getByText("機密データ保護と低遅延運用の両立が期待される。"))
 			.toBeInTheDocument();
-		await expect.element(page.getByTestId("card-genre")).toHaveTextContent("Technology");
+		await expect
+			.element(page.getByTestId("card-genre"))
+			.toHaveTextContent("Technology");
 		await expect.element(page.getByText("1 · Technology")).toBeVisible();
 
 		// Sources rendered as numbered links with rel=noopener and target=_blank
@@ -207,7 +209,9 @@ describe("RecapTopicCard", () => {
 	it("is set apart by space and rules, with no box of its own", async () => {
 		await render(RecapTopicCard, { props: { card: makeCard() } });
 
-		const look = getComputedStyle(page.getByTestId("recap-topic-card").element());
+		const look = getComputedStyle(
+			page.getByTestId("recap-topic-card").element(),
+		);
 		expect(look.borderLeftWidth).toBe("0px");
 		expect(look.boxShadow).toBe("none");
 		expect(look.borderRadius).toBe("0px");

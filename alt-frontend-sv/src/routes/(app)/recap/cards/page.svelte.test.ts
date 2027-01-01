@@ -244,7 +244,9 @@ describe("Topic Cards Page (+page.svelte)", () => {
 
 		await expect
 			.element(page.getByTestId("recap-cards-window"))
-			.toHaveTextContent(/Sep \d+.*, \d\d:\d\d to Sep \d+.*, \d\d:\d\d · 3 topics/);
+			.toMatchTextContent(
+				/Sep \d+.*, \d\d:\d\d to Sep \d+.*, \d\d:\d\d · 3 topics/,
+			);
 		await expect
 			.element(page.getByRole("link", { name: "3-Day Recap" }))
 			.toHaveAttribute("href", "/recap");
