@@ -61,7 +61,8 @@ describe("TagVerseScreen", () => {
 		const alertRegion = page.getByRole("alert");
 		await expect
 			.element(alertRegion, { timeout: 1000 })
-			.toMatchTextContent("Network failure");
+			.toMatchTextContent("Could not load tags.");
+		await expect.element(alertRegion).toMatchTextContent("Network failure");
 
 		const retryButton = page.getByRole("button", { name: "Retry" });
 		await retryButton.click();
@@ -85,7 +86,7 @@ describe("TagVerseScreen", () => {
 		const statusRegion = page.getByRole("status");
 		await expect
 			.element(statusRegion, { timeout: 1000 })
-			.toHaveTextContent("Loading tags");
+			.toMatchTextContent("Loading tags");
 
 		resolveCloud?.({ tags: [], edges: [] });
 		await expect
@@ -134,6 +135,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const svelteBtn = page.getByRole("button", {
 			name: "svelte, 10 articles",
@@ -186,6 +188,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		const { container } = await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const rustBtn = page.getByRole("button", { name: "rust, 50 articles" });
 		await expect.element(rustBtn, { timeout: 1000 }).toBeInTheDocument();
@@ -249,6 +252,7 @@ describe("TagVerseScreen", () => {
 		});
 
 		await render(TagVerseScreen);
+		await page.getByRole("button", { name: "Show as a list" }).click();
 
 		const topicsRegion = page.getByRole("region", { name: /topics/i });
 		await expect.element(topicsRegion, { timeout: 1000 }).toBeInTheDocument();
