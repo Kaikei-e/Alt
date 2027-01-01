@@ -47,9 +47,13 @@ const TAGS: TagTrailTag[] = [
 
 const INITIAL_FEED = {
 	id: "feed-1",
-	url: "https://example.com/feed",
-	title: "Random Trail Feed",
-	description: "Curated systems and AI articles",
+	url: "https://example.com/posts/incremental-linking",
+	title: "Incremental linking without a global lock",
+	// A "feed" from FetchRandomFeed is one delivered article: its title, body and URL.
+	description:
+		"The linker keeps one lock around the symbol table, and every worker waits on it. ".repeat(
+			15,
+		),
 	tags: TAGS,
 };
 
@@ -178,11 +182,11 @@ describe("/feeds/tag-trail page", () => {
 		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(250);
 
-		await page.getByRole("button", { name: "Another feed" }).click();
+		await page.getByRole("button", { name: "Another article" }).click();
 		await settle(250);
 
 		await expect
-			.element(page.getByText("Could not load another feed."))
+			.element(page.getByText("Could not load another article."))
 			.toBeInTheDocument();
 	});
 
@@ -327,7 +331,7 @@ describe("/feeds/tag-trail page when a request fails", () => {
 			});
 			await settle(50);
 
-			await page.getByRole("button", { name: "Another feed" }).click();
+			await page.getByRole("button", { name: "Another article" }).click();
 			streamFor("art-a").fail();
 			deliverNext(NEXT_FEED);
 
@@ -381,7 +385,7 @@ describe("/feeds/tag-trail page when a request fails", () => {
 		await page.getByRole("button", { name: "Try another" }).click();
 
 		await expect
-			.element(page.getByText("Could not load another feed."))
+			.element(page.getByText("Could not load another article."))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Could not load tags."))
@@ -566,4 +570,21 @@ describe("/feeds/tag-trail page when a request fails", () => {
 				.toBeInTheDocument();
 		},
 	);
+});
+
+describe("/feeds/tag-trail page when the first article could not be loaded", () => {
+	it("says so and offers another try", async () => {
+		fetchRandomFeedMock.mockReset().mockResolvedValue(INITIAL_FEED);
+		await render(Page, {
+			props: { data: { initialFeed: null, error: "Failed to load" } },
+		});
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load an article to start from.");
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByRole("button", { name: "AI", exact: true }))
+			.toBeVisible();
+	});
 });
