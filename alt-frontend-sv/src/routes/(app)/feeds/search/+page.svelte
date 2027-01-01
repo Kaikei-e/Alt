@@ -23,6 +23,8 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
 const MAX_RESULTS = 200;
+/** As many as Swipe reads before it stops looking. */
+const MAX_EMPTY_PAGES = 5;
 /** A feed's description can be the whole article; the row shows three lines. */
 const SNIPPET_LENGTH = 400;
 
@@ -36,6 +38,9 @@ let error = $state<string | null>(null);
 let invalid = $state<string | null>(null);
 let cursor = $state<number | null>(null);
 let hasMore = $state(false);
+/** The server ends a search at 200 by sending no cursor, so the end has to be worked out. */
+let capped = $state(false);
+let emptyPages = $state(0);
 let input = $state<HTMLInputElement | HTMLTextAreaElement | null>(null);
 let list = $state<HTMLElement | null>(null);
 
@@ -70,6 +75,8 @@ async function search(words: string) {
 	error = null;
 	cursor = null;
 	hasMore = false;
+	capped = false;
+	emptyPages = 0;
 	isLoading = true;
 	const answer = await searchFeedsClient(words, undefined, 20);
 	if (!isCurrent()) return;
@@ -80,7 +87,8 @@ async function search(words: string) {
 	}
 	results = withoutRepeats([], transformFeedSearchResult(answer));
 	cursor = answer.next_cursor ?? null;
-	hasMore = cursor !== null;
+	capped = answer.results.length >= MAX_RESULTS;
+	hasMore = cursor !== null && !capped;
 }
 
 function submit(event: SubmitEvent) {
@@ -110,7 +118,7 @@ async function retry() {
 }
 
 async function loadMore() {
-	if (isLoading || !hasMore || capped) return;
+	if (isLoading || !hasMore) return;
 	const pressed = document.activeElement !== document.body;
 	const before = results.length;
 	await more.run(async (isCurrent) => {
@@ -119,8 +127,11 @@ async function loadMore() {
 		if (!isCurrent()) return;
 		// A page may hold only repeats, so only the cursor says whether more is left.
 		const next = answer.next_cursor ?? null;
-		results = withoutRepeats(results, transformFeedSearchResult(answer));
-		hasMore = next !== null && next > (cursor ?? 0);
+		const merged = withoutRepeats(results, transformFeedSearchResult(answer));
+		emptyPages = merged.length === results.length ? emptyPages + 1 : 0;
+		capped = (cursor ?? 0) + answer.results.length >= MAX_RESULTS;
+		hasMore = !capped && next !== null && next > (cursor ?? 0);
+		results = merged;
 		cursor = next;
 	});
 	await tick();
@@ -152,11 +163,10 @@ function open(item: SearchFeedItem) {
 	});
 }
 
-const capped = $derived(hasMore && results.length >= MAX_RESULTS);
 const counted = $derived(
 	results.length === 0
 		? ""
-		: hasMore
+		: hasMore || capped
 			? `${formatCount(results.length)} shown`
 			: `${formatCount(results.length)} article${results.length === 1 ? "" : "s"}`,
 );
@@ -166,7 +176,14 @@ rememberList(
 	() =>
 		results.length === 0
 			? null
-			: $state.snapshot({ inputValue, searched, results, cursor, hasMore }),
+			: $state.snapshot({
+					inputValue,
+					searched,
+					results,
+					cursor,
+					hasMore,
+					capped,
+				}),
 	(saved) => {
 		latest.next();
 		isLoading = false;
@@ -176,6 +193,7 @@ rememberList(
 		results = saved.results;
 		cursor = saved.cursor;
 		hasMore = saved.hasMore;
+		capped = saved.capped;
 	},
 );
 
@@ -265,20 +283,22 @@ onMount(() => {
 		{/if}
 
 		{#if capped}
-			<p class="t-meta slate end">Showing the first {MAX_RESULTS} results.</p>
+			<p class="t-meta slate end">Showing the first {formatCount(results.length)} results.</p>
 		{:else if more.failed}
 			<LoadFailed onRetry={() => void loadMore()} />
 		{:else if hasMore}
-			<div
-				class="sentinel"
-				use:infiniteScroll={{
-					callback: loadMore,
-					disabled: more.loading,
-					rootMargin: "0px 0px 200px 0px",
-				}}
-				aria-hidden="true"
-				data-testid="infinite-scroll-sentinel"
-			></div>
+			{#if emptyPages < MAX_EMPTY_PAGES}
+				<div
+					class="sentinel"
+					use:infiniteScroll={{
+						callback: loadMore,
+						disabled: more.loading,
+						rootMargin: "0px 0px 200px 0px",
+					}}
+					aria-hidden="true"
+					data-testid="infinite-scroll-sentinel"
+				></div>
+			{/if}
 			<div class="a-btnrow">
 				<Button variant="quiet" busy={more.loading} onclick={loadMore}>
 					Load more

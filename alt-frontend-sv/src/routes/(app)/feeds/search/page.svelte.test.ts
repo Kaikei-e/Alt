@@ -311,12 +311,16 @@ describe("/feeds/search", () => {
 			const n = (cursor ?? 0) / 20;
 			return answer(pageOf(n), n < 9 ? (n + 1) * 20 : null);
 		});
+		noObserver();
 		await render(Page);
 
+		for (let shown = 20; shown < 200; shown += 20) {
+			await expect.element(page.getByText(`${shown} shown`)).toBeVisible();
+			await page.getByRole("button", { name: "Load more" }).click();
+		}
+
 		await expect
-			.element(page.getByText("Showing the first 200 results."), {
-				timeout: 10_000,
-			})
+			.element(page.getByText("Showing the first 200 results."))
 			.toBeInTheDocument();
 		await expect.element(page.getByText("200 shown")).toBeVisible();
 		await expect
@@ -326,6 +330,7 @@ describe("/feeds/search", () => {
 			.element(page.getByRole("button", { name: "Load more" }))
 			.not.toBeInTheDocument();
 		expect(searchFeedsClient).toHaveBeenCalledTimes(10);
+		vi.unstubAllGlobals();
 	});
 
 	it("stops asking by itself after five pages with nothing new, and keeps Load more", async () => {

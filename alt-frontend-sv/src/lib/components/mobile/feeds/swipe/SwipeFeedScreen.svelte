@@ -66,7 +66,6 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let readFeeds = $state<Set<string>>(new Set());
 let dismissedLinks = new Set<string>();
-const readByReader = new Set<string>();
 let failedPassLinks = new Set<string>();
 let activeIndex = $state(0);
 // svelte-ignore state_referenced_locally
@@ -176,7 +175,6 @@ async function commitPass(
 			canonicalize(f.link) === link || canonicalize(f.normalizedUrl) === link,
 	);
 	const title = feed?.title;
-	if (feed?.articleId && readByReader.has(feed.articleId)) return;
 	try {
 		await (commitOptions?.keepalive
 			? updateFeedReadStatusClient(link, { keepalive: true })
@@ -710,15 +708,20 @@ async function handleUndo() {
 	}
 	// A changed filter reloads the pile, and then there is no card to bring back.
 	const behind = feeds[activeIndex - 1];
-	const returns =
+	const inPile =
 		behind !== undefined && canonicalize(behind.link) === restored.link;
+	// The reader may have added it meanwhile, and the pile leaves those out.
+	const stays = inPile && restored.kind === "queue" && isFeedQueued(behind);
+	const returns = inPile && !stays;
 	if (returns) activeIndex--;
 
 	liveRegionMessage = returns
 		? "Returned card to the pile"
-		: restored.kind === "queue"
-			? "Adding it to Read today was cancelled."
-			: "Marking it as read was cancelled.";
+		: stays
+			? "It is already in Read today."
+			: restored.kind === "queue"
+				? "Adding it to Read today was cancelled."
+				: "Marking it as read was cancelled.";
 	setTimeout(() => {
 		liveRegionMessage = "";
 	}, 1000);
@@ -744,7 +747,6 @@ function handleArticleIdResolved(feedLink: string, articleId: string) {
 
 function removeArticlesByIdsFromDeck(articleIds: string[]) {
 	if (articleIds.length === 0) return;
-	for (const id of articleIds) readByReader.add(id);
 	const idSet = new Set(articleIds);
 	for (const f of feeds) {
 		if (f.articleId && idSet.has(f.articleId)) {
