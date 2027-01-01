@@ -1,6 +1,8 @@
 <script lang="ts">
 import type { OptionalStack } from "#lib/config/optional-stacks.js";
+import ArticleRow from "#lib/ui/ArticleRow.svelte";
 import Button from "#lib/ui/Button.svelte";
+import Section from "#lib/ui/Section.svelte";
 import { refreshAll } from "$app/navigation";
 
 interface Props {
@@ -33,6 +35,11 @@ async function checkAgain() {
 		</Button>
 	</div>
 </div>
+
+<Section title="Meanwhile">
+	<ArticleRow href="/knowledge/takeaways" title="Takeaways" source="Saved while reading" />
+	<ArticleRow href="/today" title="Today" source="Articles to read" />
+</Section>
 
 <style>
 	.command {

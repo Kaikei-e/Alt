@@ -1,4 +1,5 @@
 <script lang="ts">
+import { genreLabel, readRecapSummary } from "#lib/reading/recap-summary.js";
 import type { RecapSummary } from "#lib/schema/recap.js";
 import ArticleRow from "#lib/ui/ArticleRow.svelte";
 import Button from "#lib/ui/Button.svelte";
@@ -19,14 +20,29 @@ const { recapData, isLoading, error, onRetry }: Props = $props();
 const first = $derived(recapData?.genres[0]);
 const others = $derived(recapData?.genres.slice(1, 4) ?? []);
 
+const text = $derived(first && readRecapSummary(first.summary));
+
 const origin = $derived(
 	[
 		"3-day recap",
-		formatDate(recapData?.executedAt),
+		// With a headline of its own the title no longer names the genre.
+		text ? first && genreLabel(first.genre) : formatDate(recapData?.executedAt),
 		first && formatArticles(first.articleCount),
 	]
 		.filter(Boolean)
 		.join(" · "),
+);
+
+const rows = $derived(
+	others.map((genre) => {
+		const headline = readRecapSummary(genre.summary)?.headline;
+		const size = formatArticles(genre.articleCount);
+		return {
+			key: genre.genre,
+			title: headline ?? genreLabel(genre.genre),
+			source: headline ? `${genreLabel(genre.genre)} · ${size}` : size,
+		};
+	}),
 );
 </script>
 
@@ -42,8 +58,12 @@ const origin = $derived(
 	/>
 {:else}
 	<div class="lead">
-		<Lead title={first.genre} source={origin}>
-			<p class="t-body" lang={langOf(first.summary)}>{first.summary}</p>
+		<Lead title={text?.headline ?? genreLabel(first.genre)} source={origin}>
+			{#if text}
+				<p class="t-body point" lang={langOf(text.point)}>{text.point}</p>
+			{:else}
+				<p class="t-body" lang={langOf(first.summary)}>{first.summary}</p>
+			{/if}
 			{#snippet actions()}
 				<Button href="/recap">Open recap</Button>
 			{/snippet}
@@ -52,12 +72,8 @@ const origin = $derived(
 
 	{#if others.length > 0}
 		<Section title="Also in the recap">
-			{#each others as genre (genre.genre)}
-				<ArticleRow
-					href="/recap"
-					title={genre.genre}
-					source={formatArticles(genre.articleCount)}
-				/>
+			{#each rows as row (row.key)}
+				<ArticleRow href="/recap" title={row.title} source={row.source} />
 			{/each}
 		</Section>
 	{/if}
@@ -66,6 +82,14 @@ const origin = $derived(
 <style>
 	.lead {
 		padding-top: var(--space-4);
+	}
+
+	.point {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 3;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
 	}
 
 	.lead :global(.a-btn) {

@@ -34,9 +34,15 @@ vi.mock("$app/navigation", () => ({
 	) => mockReplaceState(url, state),
 }));
 
+const { pageData } = vi.hoisted(() => ({
+	pageData: {} as { absentStacks?: string[] },
+}));
+
 vi.mock("$app/state", () => ({
 	page: {
-		data: {},
+		get data() {
+			return pageData;
+		},
 		get state() {
 			return currentPageState;
 		},
@@ -50,6 +56,7 @@ vi.mock("$app/state", () => ({
 }));
 
 vi.mock("#lib/connect/reading.js", { spy: true });
+vi.mock("#lib/connect/recap.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
@@ -70,13 +77,16 @@ import {
 	getReadTodayQueue,
 	hideTakeawayFromRevisit,
 	listArticleAnnotations,
+	listArticleConnections,
 	listRevisitTakeaways,
+	listThemes,
 	RevisitReason,
 	type RevisitTakeawayView,
 	recordReadingEvents,
 	resolveTakeawayQuestion,
 	unqueueArticle,
 } from "#lib/connect/reading.js";
+import { getThreeDayRecap } from "#lib/connect/recap.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
@@ -129,6 +139,13 @@ describe("/today page", () => {
 		vi.mocked(resolveTakeawayQuestion).mockReset();
 		vi.mocked(unqueueArticle).mockReset();
 		vi.mocked(unqueueArticle).mockResolvedValue(undefined);
+		vi.mocked(listArticleConnections).mockReset().mockResolvedValue([]);
+		vi.mocked(listThemes).mockReset().mockResolvedValue([]);
+		vi.mocked(getThreeDayRecap)
+			.mockReset()
+			.mockRejectedValue(new Error("no recap"));
+		delete pageData.absentStacks;
+		await page.viewport(390, 844);
 	});
 
 	it("leads with the first queued article, lists the rest, and says how many were read", async () => {
@@ -214,6 +231,10 @@ describe("/today page", () => {
 		await expect
 			.element(page.getByRole("link", { name: "Gallery" }))
 			.toHaveAttribute("href", "/feeds/visual-preview");
+		expect(
+			page.getByRole("link", { name: "Open Swipe" }).element().parentElement
+				?.className,
+		).toContain("a-btnrow");
 		await expect
 			.element(page.getByTestId("today-read-count"))
 			.not.toBeInTheDocument();
@@ -432,13 +453,15 @@ describe("/today page", () => {
 			.element(section.getByText("Question", { exact: true }))
 			.toBeInTheDocument();
 		expect(section.getByText("open question").elements()).toHaveLength(0);
+		// The question row has no reason, so it says when it was saved instead.
+		expect(section.getByTestId("takeaway-saved").elements()).toHaveLength(1);
 		await expect
 			.element(section.getByText('related to "Chip supply"'))
 			.toBeInTheDocument();
 		await expect
 			.element(section.getByText("Arena allocators").first())
 			.toBeInTheDocument();
-		const count = page.getByRole("link", { name: "All 42" });
+		const count = page.getByRole("link", { name: "All 42 takeaways" });
 		await expect.element(count).toHaveAttribute("href", "/knowledge/takeaways");
 	});
 
@@ -1058,5 +1081,177 @@ describe("/today page", () => {
 				".a-btn:not(.a-btn--secondary, .a-btn--quiet, .a-btn--danger)",
 			),
 		).toHaveLength(1);
+	});
+
+	const recap = {
+		jobId: "job-1",
+		executedAt: "2027-01-01T00:00:00Z",
+		windowStart: "2026-12-29T00:00:00Z",
+		windowEnd: "2027-01-01T00:00:00Z",
+		totalArticles: 3,
+		genres: [
+			{
+				genre: "software_dev",
+				summary: "Runtimes that can be stopped\nA long first point.",
+				topTerms: [],
+				articleCount: 3,
+				clusterCount: 1,
+				evidenceLinks: [],
+				bullets: [],
+				references: [],
+			},
+		],
+		surfaceStatus: null,
+	};
+
+	const theme = {
+		themeId: "theme-1",
+		title: "Sandboxing plugins",
+		latestVersion: 4,
+		articleCount: 6,
+		updatedAt: new Date(2027, 0, 1),
+		lastOpenedAt: null,
+		lastOpenedVersion: 0,
+	};
+
+	it("shows the last three days in the recap's own first line", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(getThreeDayRecap).mockResolvedValue(recap);
+		await render(Page);
+		await settle();
+
+		await expect
+			.element(
+				page.getByRole("heading", { level: 2, name: "From the last 3 days" }),
+			)
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("Runtimes that can be stopped", { exact: true }))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: "Recap", exact: true }))
+			.toHaveAttribute("href", "/recap");
+	});
+
+	it("leaves out the sections that fail or have nothing, and keeps the rest", async () => {
+		await page.viewport(1280, 800);
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(listThemes).mockRejectedValue(new Error("down"));
+		mockRevisit([revisitFixture()]);
+		await render(Page);
+		await settle();
+
+		await expect
+			.element(page.getByTestId("today-recall-section"))
+			.toBeInTheDocument();
+		expect(getThreeDayRecap).toHaveBeenCalled();
+		expect(page.getByText("From the last 3 days").elements()).toHaveLength(0);
+		expect(page.getByText("Updated themes").elements()).toHaveLength(0);
+		expect(page.getByRole("alert").elements()).toHaveLength(0);
+	});
+
+	it("lists updated themes on a desktop screen only", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(listThemes).mockResolvedValue([theme]);
+		await render(Page);
+		await settle();
+		expect(page.getByText("Updated themes").elements()).toHaveLength(0);
+
+		await page.viewport(1280, 800);
+		await expect
+			.element(page.getByRole("link", { name: /Sandboxing plugins/ }))
+			.toHaveAttribute("href", "/knowledge/themes/theme-1");
+		await expect
+			.element(page.getByText(/^Version 4 · 6 articles · Jan 1/))
+			.toBeInTheDocument();
+	});
+
+	it("sets the three lower sections side by side on a desktop screen", async () => {
+		await page.viewport(1280, 800);
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(getThreeDayRecap).mockResolvedValue(recap);
+		vi.mocked(listThemes).mockResolvedValue([theme]);
+		mockRevisit([revisitFixture()]);
+		await render(Page);
+		await settle();
+
+		const tops = [
+			"Revisit your takeaways",
+			"From the last 3 days",
+			"Updated themes",
+		].map((name) =>
+			Math.round(
+				page.getByRole("heading", { name }).element().getBoundingClientRect()
+					.top,
+			),
+		);
+		expect(new Set(tops).size).toBe(1);
+	});
+
+	it("neither asks for nor shows recap sections when that stack is absent", async () => {
+		await page.viewport(1280, 800);
+		pageData.absentStacks = ["recap"];
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		await render(Page);
+		await settle();
+
+		expect(getThreeDayRecap).not.toHaveBeenCalled();
+		expect(listThemes).not.toHaveBeenCalled();
+	});
+
+	function connectionsFor(articleId: string, note: string) {
+		return [
+			{
+				targetArticleId: `${articleId}-linked`,
+				title: "An article read before",
+				url: "https://news.example.com/linked",
+				readAt: null,
+				judgment: 0,
+				takeaways: [
+					{
+						annotationId: "note-1",
+						articleId: `${articleId}-linked`,
+						stance: AnnotationStance.QUESTION,
+						excerpt: "",
+						note,
+						createdAt: new Date(2026, 11, 20),
+					},
+				],
+			},
+		];
+	}
+
+	it("says why the lead is here from the reader's own note, and drops it with the lead", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(2));
+		vi.mocked(listArticleConnections).mockImplementation(async (_, id) =>
+			id === "art-1" ? connectionsFor(id, "Is fuel needed too?") : [],
+		);
+		await render(Page);
+		await settle();
+
+		await expect
+			.element(page.getByText("Your question, Dec 20, 2026"))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("Is fuel needed too?"))
+			.toBeInTheDocument();
+		expect(listArticleConnections).toHaveBeenCalledTimes(1);
+
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			...queueOf(2),
+			items: queueOf(2).items.slice(1),
+		});
+		await readTodayQueue.refresh();
+		await settle();
+		expect(page.getByText("Is fuel needed too?").elements()).toHaveLength(0);
+	});
+
+	it("draws no rule under a lone article", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(1));
+		await render(Page);
+		await settle();
+
+		const lead = page.getByTestId("today-queue-row").element();
+		expect(getComputedStyle(lead).borderBottomWidth).toBe("0px");
 	});
 });

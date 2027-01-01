@@ -3,10 +3,54 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { MOCK_RECAP } from "./dashboard-fixtures";
 import RecapSummaryWidget from "./RecapSummaryWidget.svelte";
+import "../../../../routes/layout.css";
 
 const ready = { recapData: MOCK_RECAP, isLoading: false, error: null };
 
+const point = (n: number) =>
+	`Point ${n} ${"says a great deal more. ".repeat(20)}`;
+
+/** What recap-worker sends: a headline, then one long point per line. */
+const worker = {
+	...MOCK_RECAP,
+	genres: ["software_dev", "ai_data"].map((genre) => ({
+		...(MOCK_RECAP.genres[0] as (typeof MOCK_RECAP.genres)[number]),
+		genre,
+		articleCount: 3,
+		summary: [`Headline about ${genre}`, point(1), point(2), point(3)].join(
+			"\n",
+		),
+	})),
+};
+
 describe("RecapSummaryWidget", () => {
+	it("leads with the summary's headline and cuts the first point short", async () => {
+		await render(RecapSummaryWidget, {
+			props: { ...ready, recapData: worker },
+		});
+
+		await expect
+			.element(
+				page.getByRole("heading", {
+					level: 2,
+					name: "Headline about software_dev",
+				}),
+			)
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("3-day recap · Software dev · 3 articles"))
+			.toBeInTheDocument();
+		const body = page.getByText(/^Point 1/).element() as HTMLElement;
+		expect(body.textContent).not.toContain("Point 2");
+		const lines =
+			body.getBoundingClientRect().height /
+			Number.parseFloat(getComputedStyle(body).lineHeight);
+		expect(lines).toBeLessThanOrEqual(3.05);
+		await expect
+			.element(page.getByRole("link", { name: /Headline about ai_data/ }))
+			.toMatchTextContent(/AI data · 3 articles/);
+	});
+
 	it("leads with the first genre and offers one way into the recap", async () => {
 		await render(RecapSummaryWidget, { props: ready });
 

@@ -2,14 +2,20 @@
 import { onMount, tick } from "svelte";
 import {
 	AnnotationStance,
+	type ArticleAnnotationItem,
 	hideTakeawayFromRevisit,
+	listArticleConnections,
 	listRevisitTakeaways,
+	listThemes,
 	type ReadTodayQueueItem,
 	RevisitReason,
 	type RevisitTakeawayView,
 	resolveTakeawayQuestion,
+	type ThemeSummaryItem,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { getThreeDayRecap } from "#lib/connect/recap.js";
+import { createClientTransport } from "#lib/connect/transport-client.js";
 import { createPressHold } from "#lib/lists/press-hold.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
@@ -18,23 +24,29 @@ import {
 	formatRevisitCount,
 	MAX_CURATION_TEXT_LENGTH,
 	revisitReasonLabel,
+	stanceLabel,
 } from "#lib/reading/curation-helpers.js";
 import { sourceLabelOf } from "#lib/reading/read-today-format.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import { recapHeadline } from "#lib/reading/recap-summary.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import ArticleRow from "#lib/ui/ArticleRow.svelte";
 import Button from "#lib/ui/Button.svelte";
 import {
 	formatArticles,
+	formatDate,
 	formatScreenDate,
 	formatTimeLeft,
+	langOf,
 } from "#lib/ui/format.js";
 import Lead from "#lib/ui/Lead.svelte";
 import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import Section from "#lib/ui/Section.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import TextField from "#lib/ui/TextField.svelte";
 import { page } from "$app/state";
@@ -63,6 +75,9 @@ let isResolving = $state(false);
 let wasReaderOverlayOpen = false;
 let revisitSeq = 0;
 let revisitHeadingEl = $state<HTMLElement | null>(null);
+let recapLine = $state("");
+let themes = $state<ThemeSummaryItem[]>([]);
+let leadNote = $state<ArticleAnnotationItem | null>(null);
 let revisitListEl = $state<HTMLElement | null>(null);
 let resolveInputEl = $state<HTMLInputElement | HTMLTextAreaElement | null>(
 	null,
@@ -73,7 +88,53 @@ const rest = $derived(readTodayQueue.items.slice(1));
 
 const uid = $props.id();
 const readHeadingId = `${uid}-read-today`;
-const revisitHeadingId = `${uid}-revisit`;
+
+const hasRecap = $derived(!page.data.absentStacks?.includes("recap"));
+const leadId = $derived(lead?.articleId);
+const leadNoteText = $derived(
+	leadNote?.note.trim() || leadNote?.excerpt.trim(),
+);
+
+// The reader's own words about a connected article are the only reason the queue can give.
+$effect(() => {
+	const id = leadId;
+	let stale = false;
+	leadNote = null;
+	if (!id) return;
+	void listArticleConnections(getReadingTransport(), id)
+		.then((list) => {
+			if (stale) return;
+			leadNote =
+				list
+					.flatMap((c) => c.takeaways)
+					.find((t) => t.note.trim() || t.excerpt.trim()) ?? null;
+		})
+		.catch(() => {});
+	return () => {
+		stale = true;
+	};
+});
+
+// Themes are listed beside the others on a desktop screen only.
+let themesAsked = false;
+$effect(() => {
+	if (themesAsked || !hasRecap || !isDesktop()) return;
+	themesAsked = true;
+	void listThemes(getReadingTransport())
+		.then((list) => {
+			themes = list.slice(0, 3);
+		})
+		.catch(() => {});
+});
+
+function loadRecapLine() {
+	if (!hasRecap) return;
+	void getThreeDayRecap(createClientTransport())
+		.then((recap) => {
+			recapLine = recapHeadline(recap.genres[0]?.summary ?? "");
+		})
+		.catch(() => {});
+}
 
 $effect(() => {
 	const isOpen = Boolean(page.state.reader);
@@ -118,6 +179,7 @@ function loadRevisit() {
 onMount(() => {
 	loadQueue();
 	loadRevisit();
+	loadRecapLine();
 });
 
 function toReaderItem(item: ReadTodayQueueItem): ReaderArticleItem {
@@ -319,8 +381,10 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				testId="today-empty"
 			>
 				{#snippet actions()}
-					<Button href="/feeds/swipe/visual-preview">Open Swipe</Button>
-					<Button variant="secondary" href="/feeds/visual-preview">Gallery</Button>
+					<div class="a-btnrow">
+						<Button href="/feeds/swipe/visual-preview">Open Swipe</Button>
+						<Button variant="secondary" href="/feeds/visual-preview">Gallery</Button>
+					</div>
 				{/snippet}
 			</StateBlock>
 		{:else}
@@ -332,6 +396,16 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				{#key lead.articleId}
 					<div class="lead" data-testid="today-queue-row">
 						<Lead title={lead.title} source={originOf(lead)} wide>
+							{#if leadNote && leadNoteText}
+								<div>
+									<p class="t-meta yours">
+										{[`Your ${stanceLabel(leadNote.stance).toLowerCase()}`, formatDate(leadNote.createdAt)]
+											.filter(Boolean)
+											.join(", ")}
+									</p>
+									<p class="t-note" lang={langOf(leadNoteText)}>{leadNoteText}</p>
+								</div>
+							{/if}
 							{#snippet actions()}
 								<div class="a-btnrow lead-actions">
 									<Button
@@ -389,31 +463,26 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{/if}
 	</section>
 
+	<div class="below">
 	{#if revisitItems.length > 0 || revisitTotal > 0 || revisitLoadFailed}
-		<section
-			class="a-section"
-			aria-labelledby={revisitHeadingId}
+		<Section
+			title="Revisit your takeaways"
+			bind:heading={revisitHeadingEl}
 			data-testid="today-recall-section"
 		>
-			<div class="a-section__head">
-				<h2
-					id={revisitHeadingId}
-					class="t-section"
-					tabindex="-1"
-					bind:this={revisitHeadingEl}
-				>
-					Revisit your takeaways
-				</h2>
+			{#snippet action()}
 				{#if revisitTotal > 0}
+					{@const all = formatRevisitCount(revisitTotal, revisitCapped)}
 					<Button
 						variant="quiet"
 						href="/knowledge/takeaways"
+						aria-label="All {all} takeaways"
 						data-testid="today-recall-count"
 					>
-						All {formatRevisitCount(revisitTotal, revisitCapped)}
+						All {all}
 					</Button>
 				{/if}
-			</div>
+			{/snippet}
 			{#if revisitError}
 				<Notice tone="bad" data-testid="today-recall-error">{revisitError}</Notice>
 			{/if}
@@ -440,6 +509,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 								{title}
 								sourceLabel={sourceLabelOf("", item.articleUrl)}
 								reason={reasonFor(item)}
+								savedAt={reasonFor(item) ? null : item.createdAt}
 								onOpen={() => handleOpenRevisit(item)}
 							>
 								{#snippet actions()}
@@ -501,13 +571,44 @@ async function handleRemove(item: ReadTodayQueueItem) {
 					{/each}
 				</ul>
 			{/if}
-		</section>
+		</Section>
 	{/if}
+
+	{#if hasRecap && recapLine}
+		<Section title="From the last 3 days">
+			{#snippet action()}
+				<Button variant="quiet" href="/recap">Recap</Button>
+			{/snippet}
+			<p class="t-body recap-line" lang={langOf(recapLine)}>{recapLine}</p>
+		</Section>
+	{/if}
+
+	{#if hasRecap && isDesktop() && themes.length > 0}
+		<Section title="Updated themes">
+			{#each themes as theme (theme.themeId)}
+				<ArticleRow
+					href="/knowledge/themes/{encodeURIComponent(theme.themeId)}"
+					title={theme.title}
+					source={[
+						`Version ${theme.latestVersion}`,
+						formatArticles(theme.articleCount),
+						formatDate(theme.updatedAt),
+					]
+						.filter(Boolean)
+						.join(" · ")}
+				/>
+			{/each}
+		</Section>
+	{/if}
+	</div>
 </div>
 
 <style>
 	.queue > .lead {
 		padding: var(--space-4) 0 var(--space-5);
+	}
+
+	.queue.is-split > .lead {
 		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
@@ -549,6 +650,10 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		padding: var(--space-4) 0;
 	}
 
+	.recap-line {
+		padding: var(--space-3) 0;
+	}
+
 	.resolve-form {
 		display: grid;
 		gap: var(--space-2);
@@ -560,6 +665,13 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	}
 
 	@media (width >= 64rem) {
+		.below {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			column-gap: var(--space-7);
+			align-items: start;
+		}
+
 		.queue.is-split {
 			display: grid;
 			grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);

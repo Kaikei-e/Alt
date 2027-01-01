@@ -117,6 +117,7 @@ onMount(() => {
 
 		.then > :global(:first-child) {
 			margin-top: var(--space-5);
+			padding-top: 0;
 			border-top: 0;
 		}
 	}

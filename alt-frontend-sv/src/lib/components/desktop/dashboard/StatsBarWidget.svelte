@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from "#lib/ui/Button.svelte";
 import Figure from "#lib/ui/Figure.svelte";
 import { formatCount } from "#lib/ui/format.js";
 import Section from "#lib/ui/Section.svelte";
@@ -25,11 +26,20 @@ const {
 	retryCount = 0,
 	onReconnect,
 }: Props = $props();
+
+// The stream clears its flag on every reconnect but keeps the numbers it had.
+let seen = $state(false);
+$effect(() => {
+	if (hasReceivedStats) seen = true;
+});
+const hasFigures = $derived(
+	hasReceivedStats || seen || totalArticlesAmount > 0 || feedAmount > 0,
+);
 </script>
 
 <Section title="Alt so far">
 	{#snippet action()}
-		{#if hasReceivedStats}
+		{#if hasFigures}
 			<Status
 				tone={isConnected ? "ok" : "warn"}
 				label={isConnected ? "Live" : "Offline"}
@@ -37,7 +47,7 @@ const {
 		{/if}
 	{/snippet}
 
-	{#if hasReceivedStats}
+	{#if hasFigures}
 		<div class="figures">
 			<Figure label="Articles" value={formatCount(totalArticlesAmount)} />
 			<Figure
@@ -46,6 +56,9 @@ const {
 			/>
 			<Figure label="Feeds" value={formatCount(feedAmount)} />
 		</div>
+		{#if !isConnected && retryCount > 0}
+			<Button variant="quiet" onclick={onReconnect}>Reconnect</Button>
+		{/if}
 	{:else if retryCount > 0}
 		<StateBlock state="error" title="Could not load figures." onretry={onReconnect} />
 	{:else}

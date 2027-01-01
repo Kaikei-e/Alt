@@ -11,6 +11,15 @@ const live = {
 	hasReceivedStats: true,
 };
 
+/** What the stream holds before it has delivered anything. */
+const nothing = {
+	feedAmount: 0,
+	totalArticlesAmount: 0,
+	unsummarizedArticlesAmount: 0,
+	isConnected: false,
+	hasReceivedStats: false,
+};
+
 describe("StatsBarWidget", () => {
 	it("shows the three figures under their names", async () => {
 		await render(StatsBarWidget, { props: live });
@@ -43,22 +52,47 @@ describe("StatsBarWidget", () => {
 
 	it("shows no zeros before the first figures arrive", async () => {
 		await render(StatsBarWidget, {
-			props: { ...live, isConnected: false, hasReceivedStats: false },
+			props: nothing,
 		});
 
 		await expect
 			.element(page.getByRole("status"))
 			.toHaveTextContent("Loading figures…");
-		expect(page.getByText("127").elements()).toHaveLength(0);
+		expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
 	});
+
+	for (const [when, retryCount] of [
+		["is being retried", 1],
+		["has run out of retries", 5],
+	] as const) {
+		it(`keeps the figures it has while a dropped stream ${when}`, async () => {
+			const onReconnect = vi.fn();
+			const view = await render(StatsBarWidget, { props: live });
+			await view.rerender({
+				...live,
+				isConnected: false,
+				hasReceivedStats: false,
+				retryCount,
+				onReconnect,
+			});
+
+			await expect
+				.element(page.getByText("4,231", { exact: true }))
+				.toBeInTheDocument();
+			await expect
+				.element(page.getByText("Offline", { exact: true }))
+				.toBeInTheDocument();
+			expect(page.getByRole("alert").elements()).toHaveLength(0);
+			await page.getByRole("button", { name: "Reconnect" }).click();
+			expect(onReconnect).toHaveBeenCalledOnce();
+		});
+	}
 
 	it("offers to reconnect when no figures ever arrived", async () => {
 		const onReconnect = vi.fn();
 		await render(StatsBarWidget, {
 			props: {
-				...live,
-				isConnected: false,
-				hasReceivedStats: false,
+				...nothing,
 				retryCount: 2,
 				onReconnect,
 			},

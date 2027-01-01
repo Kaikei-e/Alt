@@ -17,6 +17,7 @@ vi.mock("#lib/connect/index.js", { spy: true });
 vi.mock("#lib/hooks/useFeedStats.svelte.js", { spy: true });
 
 import Page from "./+page.svelte";
+import "../../layout.css";
 
 const PORTRAIT = { width: 820, height: 1180 };
 const LANDSCAPE = { width: 1180, height: 820 };
@@ -75,6 +76,24 @@ describe("Dashboard page", () => {
 			expect(document.title).toBe("Daily Pulse - Alt");
 		},
 	);
+
+	it("starts both columns on one line on a desktop screen", async () => {
+		await page.viewport(1280, 800);
+		await render(Page);
+		await settle();
+
+		const left = page.getByText("No recap yet.").element();
+		const right = page
+			.getByRole("heading", { name: "New and unread" })
+			.element();
+		const top = (el: Element) => el.getBoundingClientRect().top;
+		const first = left.closest(".first")?.firstElementChild as Element;
+		const head = right.parentElement as Element;
+		expect(Math.abs(top(head) - top(first))).toBeLessThanOrEqual(25);
+		expect(getComputedStyle(head.parentElement as Element).paddingTop).toBe(
+			"0px",
+		);
+	});
 
 	it("asks for the recap again on Retry and keeps the other sections", async () => {
 		vi.mocked(getThreeDayRecap).mockRejectedValueOnce(new Error("down"));

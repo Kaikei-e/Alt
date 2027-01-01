@@ -10,7 +10,10 @@ import {
 } from "./navigation";
 
 const tree = (entries: SidebarEntry[]) =>
-	entries.map((e) => [e.label, (e.children ?? []).map((c) => c.label)]);
+	entries.map((e) => [
+		[e.label, e.href],
+		(e.children ?? []).map((c) => [c.label, c.href]),
+	]);
 
 const menu = (
 	isAdmin: boolean,
@@ -41,16 +44,44 @@ describe("NAV_TABS", () => {
 describe("getSidebarEntries", () => {
 	it("is a flat list of destinations, each with the screens under it", () => {
 		expect(tree(getSidebarEntries(true))).toEqual([
-			["Today", []],
-			["Gallery", []],
-			["Library", ["Favorites", "Viewed", "Tag Trail", "Tag Verse"]],
-			["Themes", ["Takeaways"]],
-			["Search", []],
-			["3-Day Recap", ["Topic Cards", "Morning Letter", "Daily Pulse"]],
-			["Ask Augur", ["History"]],
-			["Acolyte Reports", []],
-			["Statistics", ["Job Status", "System Monitor", "Knowledge Home"]],
-			["Settings", ["Feeds", "Notifications"]],
+			[["Today", "/today"], []],
+			[["Gallery", "/feeds/visual-preview"], []],
+			[
+				["Library", "/feeds"],
+				[
+					["Favorites", "/feeds/favorites"],
+					["Viewed", "/feeds/viewed"],
+					["Tag Trail", "/feeds/tag-trail"],
+					["Tag Verse", "/feeds/tag-verse"],
+				],
+			],
+			[["Themes", "/knowledge"], [["Takeaways", "/knowledge/takeaways"]]],
+			[["Search", "/search"], []],
+			[
+				["3-Day Recap", "/recap"],
+				[
+					["Topic Cards", "/recap/cards"],
+					["Morning Letter", "/recap/morning-letter"],
+					["Daily Pulse", "/dashboard"],
+				],
+			],
+			[["Ask Augur", "/augur"], [["History", "/augur/history"]]],
+			[["Acolyte Reports", "/acolyte"], []],
+			[
+				["Statistics", "/stats"],
+				[
+					["Job Status", "/recap/job-status"],
+					["System Monitor", "/admin/monitor"],
+					["Knowledge Home", "/admin/knowledge-home"],
+				],
+			],
+			[
+				["Settings", "/settings/feeds"],
+				[
+					["Feeds", "/settings/feeds"],
+					["Notifications", "/settings/notifications"],
+				],
+			],
 		]);
 	});
 
