@@ -112,9 +112,9 @@ export function deriveWithinHours(targetDate: string | undefined): number {
 	return clamped;
 }
 
-// Nothing maps a number in the letter to a source, so the markers say nothing.
+// Nothing maps a number in the letter to a source; `x[1]`, `[9001]` and lists are the text's own.
 export function stripMarkers(text: string): string {
-	return text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\](?!\()/g, "");
+	return text.replace(/\s*(?<![A-Za-z0-9_\]])(?:\[[1-9]\d?\])+(?!\()/g, "");
 }
 
 /** One entry per address; `numberOf[i]` is the entry the i-th citation stands in. */
@@ -129,20 +129,32 @@ export function groupCitations<T extends { url: string }>(
 	return { cited, numberOf };
 }
 
+const VERBATIM = /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]*>)/;
+const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+const REPEATED = /(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g;
+
 /** Runs on sanitised HTML and adds nothing but numbers and `prefix`, which the caller makes up. */
 export function linkMarkers(
 	html: string,
 	numberOf: readonly number[],
 	prefix: string,
 ): string {
-	const linked = html.replace(/\[(\d+)\](?![^<]*>)/g, (marker, n: string) => {
-		const at = numberOf[Number(n) - 1];
-		return at
-			? `<a class="a-cite" href="#${prefix}-${at}" data-cite="${at}" aria-label="Source ${at}">${at}</a>`
-			: marker;
-	});
-	return linked.replace(
-		/(<a [^>]*data-cite="\d+"[^>]*>\d+<\/a>)(?:\s*\1)+/g,
-		"$1",
-	);
+	const anchor = (n: number) =>
+		`<a class="a-cite" href="#${prefix}-${n}" data-cite="${n}" aria-label="Source ${n}">${n}</a>`;
+	return html
+		.split(VERBATIM)
+		.map((part, index) =>
+			index % 2
+				? part
+				: part.replace(MARKER, (marker, list: string) => {
+						const found = list
+							.split(",")
+							.flatMap((n) => numberOf[Number(n) - 1] ?? []);
+						return found.length > 0
+							? [...new Set(found)].map(anchor).join(" ")
+							: marker;
+					}),
+		)
+		.join("")
+		.replace(REPEATED, "$1");
 }

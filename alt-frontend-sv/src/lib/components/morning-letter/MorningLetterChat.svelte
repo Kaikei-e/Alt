@@ -66,7 +66,6 @@ function finish(change: Partial<Message>) {
 	Object.assign(messages.at(-1) ?? {}, change);
 	isLoading = false;
 	stream = null;
-	void follow();
 }
 
 function fail(question: string, error: unknown) {
@@ -79,6 +78,8 @@ function fail(question: string, error: unknown) {
 			? "Could not finish the answer."
 			: "Could not answer. Your question is still in the box.",
 	});
+	// The Retry button appears under the answer.
+	void follow();
 }
 
 function send(event?: Event) {
