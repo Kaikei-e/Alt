@@ -1,11 +1,5 @@
 lib/components/desktop/morning-letter/MorningLetterChat.svelte
-lib/components/desktop/recap/EvidenceArticles.svelte
-lib/components/desktop/recap/RecapDetail.svelte
-lib/components/desktop/recap/RecapGenreList.svelte
 lib/components/mobile/morning-letter/MorningLetterChat.svelte
-lib/components/mobile/recap/RecapEmptyState.svelte
-lib/components/mobile/recap/SwipeRecapCard.svelte
-lib/components/mobile/recap/SwipeRecapScreen.svelte
 lib/components/morning-letter/ArticleDeck.svelte
 lib/components/morning-letter/ArticleDeckCard.svelte
 lib/components/morning-letter/LetterSources.svelte
@@ -17,6 +11,5 @@ lib/components/morning-letter/SinceYesterdayBand.svelte
 lib/components/morning-letter/ThroughLineHero.svelte
 lib/components/recap/RecapPreviewModal.svelte
 lib/components/recap/RecapTopicCard.svelte
-routes/(app)/recap/+page.svelte
 routes/(app)/recap/cards/+page.svelte
 routes/(app)/recap/morning-letter/+page.svelte
