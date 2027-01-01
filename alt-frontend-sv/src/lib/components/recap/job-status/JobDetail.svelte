@@ -6,7 +6,14 @@ import {
 	calculateJobMetrics,
 	getPerformanceLabel,
 } from "#lib/utils/stageMetrics.js";
-import { span, stageName, stagesDone, startedBy, stateOf } from "./jobView";
+import {
+	span,
+	stageName,
+	stagesDone,
+	startedBy,
+	stateOf,
+	words,
+} from "./jobView";
 
 interface Props {
 	job: RecentJobSummary;
@@ -50,7 +57,7 @@ function clock(iso: string): string {
 	<dl class="facts">
 		<div><dt>Started</dt><dd>{formatDate(job.kicked_at)}, {formatTime(job.kicked_at)}</dd></div>
 		<div><dt>Duration</dt><dd>{span(job.duration_secs)}</dd></div>
-		<div><dt>Started by</dt><dd>{startedBy(job.trigger_source)}</dd></div>
+		<div><dt>Started by</dt><dd>{words(startedBy(job.trigger_source))}</dd></div>
 		<div><dt>Last stage</dt><dd>{job.last_stage ? stageName(job.last_stage) : "–"}</dd></div>
 		<div><dt>Performance</dt><dd>{performance === "-" ? "–" : performance}</dd></div>
 		<div>

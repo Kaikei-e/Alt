@@ -52,7 +52,7 @@ export function stageName(stage: string): string {
 
 export function startedBy(source: TriggerSource): string {
 	if (source === "user") return "you";
-	return source === "morning" ? "Morning update" : "System";
+	return source === "morning" ? "morning update" : "system";
 }
 
 export function stagesDone(job: RecentJobSummary): number {

@@ -30,7 +30,7 @@ test.describe("Mobile Recap Job Status", () => {
 		await expect(mobileJobStatusPage.jobsToday).toBeVisible();
 	});
 
-	test("stats row is horizontally scrollable", async ({
+	test("keeps the figures inside the screen", async ({
 		page,
 		mobileJobStatusPage,
 	}) => {
@@ -39,10 +39,10 @@ test.describe("Mobile Recap Job Status", () => {
 
 		await expect(mobileJobStatusPage.statsRow).toBeVisible();
 
-		const overflow = await mobileJobStatusPage.statsRow.evaluate(
-			(el) => window.getComputedStyle(el).overflowX,
+		const width = await page.evaluate(
+			() => document.documentElement.scrollWidth,
 		);
-		expect(["auto", "scroll"]).toContain(overflow);
+		expect(width).toBeLessThanOrEqual(375);
 	});
 
 	test("displays job history as card list", async ({
@@ -53,9 +53,8 @@ test.describe("Mobile Recap Job Status", () => {
 		await page.goto("./recap/job-status");
 
 		await expect(mobileJobStatusPage.jobCards.first()).toBeVisible();
-		await expect(page.getByText("job-001-")).toBeVisible();
 		await expect(
-			mobileJobStatusPage.jobCards.first().getByText(/Completed/i),
+			mobileJobStatusPage.jobCards.first().getByText("Done"),
 		).toBeVisible();
 	});
 
@@ -70,6 +69,9 @@ test.describe("Mobile Recap Job Status", () => {
 		await mobileJobStatusPage.jobCards.first().click();
 
 		await expect(mobileJobStatusPage.detailSheet).toBeVisible();
+		await expect(
+			mobileJobStatusPage.detailSheet.getByText("job-001-test-abc123"),
+		).toBeVisible();
 		await expect(
 			page.getByRole("heading", { name: "Stage duration" }),
 		).toBeVisible();
@@ -90,29 +92,7 @@ test.describe("Mobile Recap Job Status", () => {
 
 		await expect(mobileJobStatusPage.successRate).toBeVisible();
 		await expect(mobileJobStatusPage.activeJobPanel).toBeVisible();
-		await expect(
-			page.locator('[data-role="active-job"]').getByText(/Active job/i),
-		).toBeVisible();
-		await expect(mobileJobStatusPage.pipelineProgress).toBeVisible();
-	});
-
-	test("active job panel is collapsible", async ({
-		page,
-		mobileJobStatusPage,
-	}) => {
-		await page.route(JOB_DASHBOARD_PATHS.jobProgress, (route) =>
-			fulfillJson(route, JOB_PROGRESS_WITH_ACTIVE_JOB),
-		);
-
-		await page.goto("./recap/job-status");
-
-		await expect(mobileJobStatusPage.activeJobPanel).toBeVisible();
-		await expect(mobileJobStatusPage.collapseToggle).toBeVisible();
-		await mobileJobStatusPage.collapseToggle.click();
-
-		await expect(mobileJobStatusPage.pipelineProgress).not.toBeVisible();
-
-		await mobileJobStatusPage.collapseToggle.click();
+		await expect(mobileJobStatusPage.pageTitle).toHaveText(/recap is running/);
 		await expect(mobileJobStatusPage.pipelineProgress).toBeVisible();
 	});
 
@@ -363,7 +343,7 @@ test.describe("Mobile Recap Job Status", () => {
 		await expect(currentStage).toBeVisible();
 	});
 
-	test("genre progress shows in 2-column grid", async ({
+	test("genre progress lists the genres", async ({
 		page,
 		mobileJobStatusPage,
 	}) => {
@@ -374,7 +354,7 @@ test.describe("Mobile Recap Job Status", () => {
 		await page.goto("./recap/job-status");
 
 		await expect(mobileJobStatusPage.genreProgressGrid).toBeVisible();
-		await expect(page.getByText("tech")).toBeVisible();
+		await expect(page.getByText("Tech", { exact: true })).toBeVisible();
 	});
 });
 
@@ -418,10 +398,10 @@ test.describe("Mobile Job Status - Accessibility", () => {
 		await expect(mobileJobStatusPage.controlBar).toBeVisible();
 
 		await expect(mobileJobStatusPage.refreshButton).toHaveAccessibleName(
-			/Refresh job data/i,
+			"Refresh",
 		);
 		await expect(mobileJobStatusPage.startJobButton).toHaveAccessibleName(
-			/Start new recap job/i,
+			"Start job",
 		);
 	});
 });

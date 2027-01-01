@@ -6,7 +6,14 @@ import { formatDate, formatTime } from "#lib/ui/format.js";
 import StateBlock from "#lib/ui/StateBlock.svelte";
 import Status from "#lib/ui/Status.svelte";
 import JobDetail from "./JobDetail.svelte";
-import { span, stageName, stagesDone, startedBy, stateOf } from "./jobView";
+import {
+	span,
+	stageName,
+	stagesDone,
+	startedBy,
+	stateOf,
+	words,
+} from "./jobView";
 
 interface Props {
 	jobs: RecentJobSummary[];
@@ -41,11 +48,11 @@ function stages(job: RecentJobSummary): string {
 	<ul>
 		{#each jobs as job (job.job_id)}
 			{@const open = opened?.job_id === job.job_id}
-			<li data-status={job.status}>
+			<li data-role="job-row" data-status={job.status}>
 				<button
 					type="button"
 					class="row t-ui"
-					data-testid="job-row"
+					data-testid="job-row-toggle"
 					aria-expanded={isDesktop() ? open : undefined}
 					onclick={() => toggle(job)}
 				>
@@ -53,7 +60,7 @@ function stages(job: RecentJobSummary): string {
 					<span class="when num">{formatDate(job.kicked_at)}, {formatTime(job.kicked_at)}</span>
 					<span class="time num">{span(job.duration_secs)}</span>
 					<span class="stages">{stages(job)}</span>
-					<span class="by">{startedBy(job.trigger_source)}</span>
+					<span class="by">{words(startedBy(job.trigger_source))}</span>
 					<span class="id t-code" title={job.job_id}>{job.job_id.slice(0, 12)}</span>
 				</button>
 				{#if open && isDesktop()}
@@ -147,7 +154,7 @@ function stages(job: RecentJobSummary): string {
 		.head,
 		.row {
 			display: grid;
-			grid-template-columns: 8rem 9rem 6rem minmax(0, 1fr) 8rem 8rem;
+			grid-template-columns: 7rem 12rem 6rem minmax(0, 1fr) 7rem 8rem;
 			grid-template-areas: "state when time stages by id";
 			column-gap: var(--space-3);
 		}

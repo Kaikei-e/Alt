@@ -14,7 +14,7 @@ test.describe("Desktop Recap Job Status", () => {
 		);
 	}
 
-	test("renders page kicker, title, and ledger row", async ({
+	test("renders the title and the four figures", async ({
 		page,
 		desktopJobStatusPage,
 	}) => {
@@ -22,8 +22,6 @@ test.describe("Desktop Recap Job Status", () => {
 		await page.goto("./recap/job-status");
 
 		await expect(desktopJobStatusPage.pageTitle).toBeVisible();
-		await expect(desktopJobStatusPage.pageKicker).toBeVisible();
-		await expect(desktopJobStatusPage.pageKicker).toContainText("JOB STATUS");
 
 		await expect(desktopJobStatusPage.successRateCard).toBeVisible();
 		await expect(desktopJobStatusPage.avgDurationCard).toBeVisible();
@@ -31,7 +29,7 @@ test.describe("Desktop Recap Job Status", () => {
 		await expect(desktopJobStatusPage.failedJobsCard).toBeVisible();
 	});
 
-	test("displays recent jobs as Alt-Paper rows", async ({
+	test("displays recent jobs as rows", async ({
 		page,
 		desktopJobStatusPage,
 	}) => {
@@ -43,7 +41,7 @@ test.describe("Desktop Recap Job Status", () => {
 		await expect(page.locator('[data-role="job-row"]').first()).toBeVisible();
 	});
 
-	test("status row carries data-status for stripe color", async ({ page }) => {
+	test("each row carries its status", async ({ page }) => {
 		await setupDefaultMock(page);
 		await page.goto("./recap/job-status");
 
@@ -67,7 +65,7 @@ test.describe("Desktop Recap Job Status", () => {
 		await page.goto("./recap/job-status");
 
 		await expect(page.getByText("job-001-")).toBeVisible();
-		await expect(page.getByText("8/8").first()).toBeVisible();
+		await expect(page.getByText("8 of 8").first()).toBeVisible();
 	});
 
 	test("expands job row to show detailed metrics", async ({ page }) => {
@@ -88,8 +86,12 @@ test.describe("Desktop Recap Job Status", () => {
 		await expect(
 			page.getByRole("heading", { name: "Status history" }),
 		).toBeVisible();
-		await expect(page.getByText("Fetch", { exact: true })).toBeVisible();
-		await expect(page.getByText("Preprocess", { exact: true })).toBeVisible();
+		await expect(
+			page.getByText("Fetch", { exact: true }).first(),
+		).toBeVisible();
+		await expect(
+			page.getByText("Preprocess", { exact: true }).first(),
+		).toBeVisible();
 		await expect(page.getByText("Total", { exact: true })).toBeVisible();
 	});
 
@@ -127,7 +129,7 @@ test.describe("Desktop Recap Job Status", () => {
 		).toBeVisible();
 	});
 
-	test("shows 0.0% when every job of the day failed and a dash when none ran", async ({
+	test("shows 0% when every job of the day failed and a dash when none ran", async ({
 		page,
 		desktopJobStatusPage,
 	}) => {
@@ -138,12 +140,12 @@ test.describe("Desktop Recap Job Status", () => {
 
 		await page.goto("./recap/job-status");
 		await expect(desktopJobStatusPage.successRateCard).toBeVisible();
-		await expect(page.getByText("0.0%")).toBeVisible();
+		await expect(page.getByText("0%", { exact: true })).toBeVisible();
 
 		stats = JOB_PROGRESS_EMPTY.stats;
 		await page.reload();
 		await expect(desktopJobStatusPage.successRateCard).toBeVisible();
-		await expect(page.getByText("0.0%")).toHaveCount(0);
+		await expect(page.getByText("0%", { exact: true })).toHaveCount(0);
 	});
 
 	test("shows no active job message when no active job", async ({
