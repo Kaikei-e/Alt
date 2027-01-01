@@ -25,6 +25,29 @@ describe("Segmented", () => {
 			.toHaveAttribute("aria-pressed", "false");
 	});
 
+	it("gives a long word the width it needs when the row is narrow", async () => {
+		const { container } = await render(Segmented, {
+			props: {
+				label: "Kind",
+				value: "All",
+				options: ["All", "Insight", "Question", "Counter", "Apply"].map(
+					(label) => ({
+						value: label,
+						label,
+					}),
+				),
+			},
+		});
+		(container as HTMLElement).style.width = "320px";
+		const buttons = page.getByRole("button").elements();
+		for (const button of buttons) {
+			expect(button.scrollWidth, button.textContent ?? "").toBeLessThanOrEqual(
+				button.clientWidth,
+			);
+		}
+		expect(container.scrollWidth).toBeLessThanOrEqual(320);
+	});
+
 	it("reports the option that was pressed", async () => {
 		const onchange = vi.fn();
 		await render(Segmented, {
