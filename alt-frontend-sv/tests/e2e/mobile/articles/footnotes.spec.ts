@@ -53,7 +53,7 @@ test.describe("Footnotes in an article", () => {
 		await serveArticle(page);
 		await mobileFeedsPage.goto();
 		await page
-			.getByRole("button", { name: /^Show details/ })
+			.getByRole("button", { name: /^Open / })
 			.first()
 			.tap();
 		const reader = page.getByTestId("reader-overlay");

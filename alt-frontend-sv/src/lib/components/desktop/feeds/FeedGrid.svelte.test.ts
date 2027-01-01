@@ -517,7 +517,9 @@ describe("FeedGrid when a page does not arrive", () => {
 
 		(gridApi as FeedGridApi | null)?.fetchReplacementFeed();
 
-		await expect.element(page.getByText("End of wire")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("No more articles"))
+			.toBeInTheDocument();
 		expect(fetchFn).toHaveBeenCalledTimes(2);
 	});
 });

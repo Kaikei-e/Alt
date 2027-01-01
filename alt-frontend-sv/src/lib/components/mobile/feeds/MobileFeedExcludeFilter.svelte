@@ -1,9 +1,12 @@
 <script lang="ts">
-import { Ban, X } from "@lucide/svelte";
 import { onDestroy } from "svelte";
 import * as Sheet from "#lib/components/ui/sheet/index.js";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { useKeyboardOffset } from "#lib/hooks/useKeyboardOffset.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import { pluralize } from "#lib/ui/format.js";
+import Segmented from "#lib/ui/Segmented.svelte";
+import TextField from "#lib/ui/TextField.svelte";
 import {
 	collectFeedLinkIdsByDomain,
 	getEffectiveDomain,
@@ -13,161 +16,181 @@ import {
 interface Props {
 	sources: ConnectFeedSource[];
 	excludedFeedLinkIds: string[];
+	unreadOnly: boolean;
+	onUnreadChange: (unreadOnly: boolean) => void;
 	onExclude: (feedLinkIds: string[]) => void;
 	onClearExclusion: () => void;
 }
 
-let { sources, excludedFeedLinkIds, onExclude, onClearExclusion }: Props =
-	$props();
+const {
+	sources,
+	excludedFeedLinkIds,
+	unreadOnly,
+	onUnreadChange,
+	onExclude,
+	onClearExclusion,
+}: Props = $props();
 
-let isSheetOpen = $state(false);
+const SHOWN = [
+	{ value: true, label: "Unread" },
+	{ value: false, label: "All" },
+];
+
+let open = $state(false);
 let query = $state("");
-let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
-onDestroy(() => {
-	if (closeTimer) clearTimeout(closeTimer);
-});
+const kb = useKeyboardOffset(() => open);
 
-const kb = useKeyboardOffset(() => isSheetOpen);
-
-const excludedDomain = $derived.by(() => {
-	if (excludedFeedLinkIds.length === 0) return null;
+const hiddenDomain = $derived.by(() => {
 	const source = sources.find((s) => excludedFeedLinkIds.includes(s.id));
 	return source ? getEffectiveDomain(source.url) : null;
 });
 
-const domainEntries = $derived.by(() => {
-	const grouped = groupSourcesByDomain(sources);
-	return [...grouped.entries()]
-		.map(([domain, items]) => ({
-			domain,
-			count: items.length,
-		}))
-		.sort((a, b) => a.domain.localeCompare(b.domain));
-});
-
-const displayedDomains = $derived(
-	query.trim() === ""
-		? domainEntries
-		: domainEntries.filter((e) =>
-				e.domain.toLowerCase().includes(query.toLowerCase()),
-			),
+const domains = $derived(
+	[...groupSourcesByDomain(sources)]
+		.map(([domain, items]) => ({ domain, count: items.length }))
+		.filter((e) => e.domain.toLowerCase().includes(query.trim().toLowerCase()))
+		.sort((a, b) => a.domain.localeCompare(b.domain)),
 );
 
-function handleSelect(domain: string) {
-	// Phase 1: Force keyboard dismiss before closing sheet.
-	// Safari iOS freezes the viewport if isSheetOpen becomes false (triggering
-	// useKeyboardOffset → offset=0) while the keyboard is still animating away.
-	const input = document.querySelector<HTMLInputElement>(
-		'[data-testid="exclude-search-input"]',
-	);
-	if (input) input.readOnly = true;
-	if (document.activeElement instanceof HTMLElement) {
+function toggle(domain: string) {
+	// The keyboard goes with the choice, so the list is not left half covered.
+	if (document.activeElement instanceof HTMLInputElement) {
 		document.activeElement.blur();
 	}
+	if (domain === hiddenDomain) onClearExclusion();
+	else onExclude(collectFeedLinkIdsByDomain(sources, domain));
+}
 
-	const ids = collectFeedLinkIdsByDomain(sources, domain);
-	onExclude(ids);
-	query = "";
+let closing: ReturnType<typeof setTimeout> | undefined;
+onDestroy(() => clearTimeout(closing));
 
-	// Phase 2: Close sheet AFTER keyboard dismiss animation (~350ms)
-	if (closeTimer) clearTimeout(closeTimer);
-	closeTimer = setTimeout(() => {
-		closeTimer = null;
-		isSheetOpen = false;
+// Safari iOS freezes the viewport if the sheet closes (offset → 0) while the keyboard is still animating away.
+function setOpen(next: boolean) {
+	if (closing && !next) return;
+	clearTimeout(closing);
+	closing = undefined;
+	const field = document.activeElement;
+	if (next || !(field instanceof HTMLInputElement)) {
+		open = next;
+		return;
+	}
+	field.readOnly = true;
+	field.blur();
+	// Close the sheet after the keyboard's dismiss animation (~350ms).
+	closing = setTimeout(() => {
+		closing = undefined;
+		open = false;
 	}, 350);
 }
 
-function handleClear() {
-	onClearExclusion();
-}
-
-function openSheet() {
+function show() {
 	query = "";
-	isSheetOpen = true;
+	setOpen(true);
 }
 </script>
 
-<div class="px-4 py-2" data-testid="mobile-feed-exclude-filter">
-	{#if excludedDomain}
-		<!-- Active state: chip showing excluded domain -->
-		<button
-			type="button"
-			class="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-[var(--surface-border)] bg-[var(--surface-bg)] text-sm text-[var(--text-primary)] active:bg-[var(--surface-hover)] transition-colors min-h-[44px]"
-			onclick={handleClear}
-			aria-label="Remove exclusion for {excludedDomain}"
-			data-testid="exclude-chip-active"
-		>
-			<Ban class="h-4 w-4 text-[var(--text-secondary)] shrink-0" />
-			<span class="max-w-[200px] truncate"
-				>{excludedDomain}</span
-			>
-			<X class="h-4 w-4 text-[var(--text-secondary)] shrink-0" />
-		</button>
-	{:else}
-		<!-- Inactive state: tap to open bottom sheet -->
-		<button
-			type="button"
-			class="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-dashed border-[var(--surface-border)] text-sm text-[var(--text-secondary)] active:bg-[var(--surface-hover)] transition-colors min-h-[44px]"
-			onclick={openSheet}
-			data-testid="exclude-chip-inactive"
-		>
-			<Ban class="h-4 w-4 shrink-0" />
-			<span>Exclude source</span>
-		</button>
-	{/if}
-</div>
+<Button variant="quiet" data-testid="feed-filter-open" onclick={show}>Filter</Button>
 
-<!-- Bottom sheet for source selection -->
-<Sheet.Root bind:open={isSheetOpen}>
-	<Sheet.Content
-		side="bottom"
-		showClose={false}
-		class="max-h-[70dvh] rounded-t-2xl p-0 gap-0 flex flex-col overflow-hidden"
-		style="background: white !important; {kb.style}"
-		onOpenAutoFocus={(e) => e.preventDefault()}
-		onCloseAutoFocus={(e) => e.preventDefault()}
-	>
-		<Sheet.Header>
-			<Sheet.Title>Exclude a Source</Sheet.Title>
-		</Sheet.Header>
-
-		<div class="px-4 pb-2">
-			<input
-				type="text"
-				bind:value={query}
-				placeholder="Search sources..."
-				inputmode="search"
-				enterkeyhint="search"
-				class="w-full h-11 px-3 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] text-base placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--alt-primary)]"
-				data-testid="exclude-search-input"
-			/>
+<Sheet.Root bind:open={() => open, setOpen}>
+	<Sheet.Content side="bottom" class="flex h-dvh max-h-dvh flex-col gap-0 p-0" style={kb.style}>
+		<div class="head">
+			<Sheet.Title><span class="t-screen">Filter</span></Sheet.Title>
 		</div>
 
-		<div
-			class="overflow-y-auto flex-1 px-2 pb-4"
-			role="listbox"
-			aria-label="Feed sources"
-		>
-			{#each displayedDomains as entry (entry.domain)}
-				<button
-					type="button"
-					role="option"
-					aria-selected={false}
-					class="w-full text-left px-3 py-3 min-h-[44px] text-sm text-[var(--text-primary)] rounded-lg active:bg-[var(--surface-hover)] hover:bg-[var(--surface-hover)] transition-colors"
-					onclick={() => handleSelect(entry.domain)}
-					data-testid="exclude-source-item"
-				>
-					<span class="block truncate">{entry.domain}{entry.count > 1 ? ` (${entry.count} feeds)` : ""}</span>
-				</button>
-			{:else}
-				<p
-					class="px-3 py-4 text-sm text-center"
-					style="color: var(--text-muted);"
-				>
-					No matching sources
-				</p>
-			{/each}
+		<div class="body" data-testid="mobile-feed-exclude-filter">
+			<p class="t-section label">Show</p>
+			<Segmented label="Show" options={SHOWN} value={unreadOnly} onchange={onUnreadChange} />
+
+			<TextField
+				label="Hide a source"
+				class="find"
+				bind:value={query}
+				placeholder="Find a source"
+				inputmode="search"
+				enterkeyhint="search"
+				data-testid="exclude-search-input"
+			/>
+
+			<ul class="sources">
+				{#each domains as entry (entry.domain)}
+					<li>
+						<button
+							type="button"
+							aria-pressed={entry.domain === hiddenDomain}
+							data-testid="exclude-source-item"
+							onclick={() => toggle(entry.domain)}
+						>
+							<span class="t-ui domain">{entry.domain}</span>
+							<span class="t-meta slate">
+								{entry.domain === hiddenDomain ? "Hidden" : pluralize(entry.count, "feed")}
+							</span>
+						</button>
+					</li>
+				{:else}
+					<li class="t-meta slate none">No matching sources.</li>
+				{/each}
+			</ul>
+			<p class="t-meta slate">Hides the source here only. You stay subscribed.</p>
+		</div>
+
+		<div class="done">
+			<Button class="w-full" onclick={() => setOpen(false)}>Show articles</Button>
 		</div>
 	</Sheet.Content>
 </Sheet.Root>
+
+<style>
+	.head {
+		padding: var(--space-5) var(--space-5) 0;
+	}
+
+	.body {
+		flex: 1 1 0;
+		min-height: 0;
+		overflow-y: auto;
+		padding: var(--space-5);
+	}
+
+	.label {
+		margin-bottom: var(--space-2);
+	}
+
+	.body :global(.find) {
+		margin-top: var(--space-7);
+	}
+
+	.sources {
+		margin: var(--space-3) 0;
+		border-top: var(--rule-head) solid var(--alt-charcoal);
+	}
+
+	.sources button {
+		display: flex;
+		width: 100%;
+		min-height: var(--target);
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-4);
+		border-bottom: var(--rule-row) solid var(--surface-border);
+		text-align: left;
+	}
+
+	.sources button[aria-pressed="true"],
+	.sources button:active {
+		background: var(--surface-2);
+	}
+
+	.domain {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.none {
+		padding: var(--space-4) 0;
+	}
+
+	.done {
+		padding: var(--space-3) var(--space-5);
+	}
+</style>

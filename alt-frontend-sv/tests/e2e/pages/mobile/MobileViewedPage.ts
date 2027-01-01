@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { BasePage } from "../BasePage";
 
 /**
- * Page Object for Mobile Viewed/Morgue Desk page (/feeds/viewed)
+ * Page Object for the Viewed page on a phone (/feeds/viewed)
  */
 export class MobileViewedPage extends BasePage {
 	readonly emptyState: Locator;
@@ -12,8 +12,8 @@ export class MobileViewedPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.emptyState = page.getByText(/nothing filed yet/i);
-		this.emptyRegion = page.locator('[data-role="morgue-empty-state"]');
+		this.emptyState = page.getByText(/nothing viewed yet/i);
+		this.emptyRegion = page.getByTestId("viewed-empty-state");
 		this.feedList = page.locator('[data-role="morgue-feed-list"]');
 	}
 

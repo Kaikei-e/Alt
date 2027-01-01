@@ -2,102 +2,98 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
-import { formatPublishedDate } from "#lib/utils/feed.js";
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
+import "../../../routes/layout.css";
 import ClippingsEntry from "./ClippingsEntry.svelte";
 
 const readFeed = { ...renderFeedFixture, isRead: true };
 const unreadFeed = { ...renderFeedFixture, isRead: false };
 
 describe("ClippingsEntry", () => {
-	it("renders feed title, excerpt, and author", async () => {
+	it("shows the title, source and author, and no date", async () => {
 		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect
 			.element(page.getByText(renderFeedFixture.title))
 			.toBeInTheDocument();
+		const host = new URL(renderFeedFixture.link).hostname.replace(/^www\./, "");
 		await expect
-			.element(page.getByText(renderFeedFixture.excerpt))
+			.element(page.getByText(`${host} · ${renderFeedFixture.author}`))
 			.toBeInTheDocument();
+		// The lists run in saved and read order, which the article's date would seem to break.
+		expect(page.getByText(/2025/).query()).toBeNull();
+	});
+
+	it("says Read only for a read article", async () => {
+		const view = await render(ClippingsEntry, {
+			props: { feed: unreadFeed },
+		});
+		expect(page.getByText("Read", { exact: true }).query()).toBeNull();
+
+		await view.rerender({ feed: readFeed });
 		await expect
-			.element(
-				page.getByText(
-					`${formatPublishedDate(renderFeedFixture.created_at)} · ${renderFeedFixture.author}`,
-				),
-			)
+			.element(page.getByText("Read", { exact: true }))
 			.toBeInTheDocument();
 	});
 
-	it("has data-role clippings-entry attribute", async () => {
-		await render(ClippingsEntry, { props: { feed: unreadFeed } });
-
-		await expect
-			.element(page.getByRole("article"))
-			.toHaveAttribute("data-role", "clippings-entry");
-	});
-
-	it("shows Read label when feed.isRead is true", async () => {
-		await render(ClippingsEntry, { props: { feed: readFeed } });
-
-		await expect.element(page.getByText("Read")).toBeInTheDocument();
-	});
-
-	it("does not show Read label when feed.isRead is false", async () => {
-		await render(ClippingsEntry, { props: { feed: unreadFeed } });
-
-		await expect.element(page.getByText("Read")).not.toBeInTheDocument();
-	});
-
-	it("has a Details button and calls onSelect when clicked", async () => {
+	it("opens the article when the row is pressed", async () => {
 		const onSelect = vi.fn();
 		await render(ClippingsEntry, { props: { feed: unreadFeed, onSelect } });
 
-		const detailsBtn = page.getByRole("button", { name: /details/i });
-		await expect.element(detailsBtn).toBeInTheDocument();
-		await detailsBtn.click();
+		await page
+			.getByRole("button", { name: `Open ${unreadFeed.title}` })
+			.click();
 
 		expect(onSelect).toHaveBeenCalledWith(unreadFeed);
 	});
 
-	it("has an Open link pointing to normalizedUrl", async () => {
-		await render(ClippingsEntry, { props: { feed: unreadFeed } });
-
-		const openLink = page.getByRole("link", { name: /open/i });
-		await expect.element(openLink).toBeInTheDocument();
-		await expect
-			.element(openLink)
-			.toHaveAttribute("href", renderFeedFixture.normalizedUrl);
-		await expect.element(openLink).toHaveAttribute("target", "_blank");
-	});
-
-	it("shows Remove button and calls onRemove when clicked", async () => {
+	it("removes the article by its URL", async () => {
 		const onRemove = vi.fn();
-		await render(ClippingsEntry, {
-			props: { feed: unreadFeed, onRemove },
-		});
+		await render(ClippingsEntry, { props: { feed: unreadFeed, onRemove } });
 
-		const removeBtn = page.getByRole("button", { name: /remove/i });
-		await expect.element(removeBtn).toBeInTheDocument();
-		await removeBtn.click();
+		await page
+			.getByRole("button", {
+				name: `Remove from Favorites: ${unreadFeed.title}`,
+			})
+			.click();
 
 		expect(onRemove).toHaveBeenCalledWith(renderFeedFixture.normalizedUrl);
 	});
 
-	it("hides Remove button when onRemove is not provided", async () => {
+	it("offers no Remove without onRemove", async () => {
 		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
-		await expect
-			.element(page.getByRole("button", { name: /remove/i }))
-			.not.toBeInTheDocument();
+		expect(page.getByRole("button", { name: /remove/i }).query()).toBeNull();
 	});
 
-	it("does not use glassmorphism styling", async () => {
-		await render(ClippingsEntry, { props: { feed: unreadFeed } });
+	it("says a refused removal on the row and retries it", async () => {
+		const onRetry = vi.fn();
+		await render(ClippingsEntry, {
+			props: { feed: unreadFeed, failed: true, onRetry },
+		});
 
-		const article = page.getByRole("article");
-		await expect.element(article).toBeInTheDocument();
-		const el = article.element() as HTMLElement;
-		const style = window.getComputedStyle(el);
-		expect(style.borderRadius).toBe("0px");
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent(
+				"Could not remove. The article is still in Favorites.",
+			);
+		await page.getByRole("button", { name: "Retry" }).click();
+		expect(onRetry).toHaveBeenCalledOnce();
+	});
+
+	it("tints the row for the article, not for Remove", async () => {
+		await render(ClippingsEntry, {
+			props: { feed: unreadFeed, onRemove: vi.fn() },
+		});
+		const head = document.querySelector(".head");
+		if (!head) throw new Error("no row");
+		const tint = () => getComputedStyle(head).backgroundColor;
+		const resting = tint();
+
+		await page.getByRole("button", { name: /^Remove from Favorites/ }).hover();
+		expect(tint()).toBe(resting);
+
+		await page.getByRole("button", { name: /^Open / }).hover();
+		await expect.poll(tint).not.toBe(resting);
 	});
 });
