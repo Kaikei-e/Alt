@@ -81,12 +81,12 @@ const from = $derived(
 		content: "";
 	}
 
-	.head:active {
+	.head:has(.open:active) {
 		background: var(--surface-2);
 	}
 
 	@media (hover: hover) {
-		.head:hover {
+		.head:has(.open:hover) {
 			background: var(--surface-2);
 		}
 	}

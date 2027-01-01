@@ -1,4 +1,5 @@
 <script lang="ts">
+import { Code, ConnectError } from "@connectrpc/connect";
 import { onDestroy, tick } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { getFavoriteFeedsWithCursorClient } from "#lib/api/client/feeds.js";
@@ -83,6 +84,17 @@ function withdraw(feedUrl: string) {
 	offers.delete(feedUrl);
 }
 
+// The server saying it has no such favorite means the removal is already done.
+async function unfavorite(feedUrl: string) {
+	try {
+		await removeFavoriteFeedClient(feedUrl);
+	} catch (error) {
+		if (!(error instanceof ConnectError && error.code === Code.NotFound)) {
+			throw error;
+		}
+	}
+}
+
 // The row leaves first and comes back where it was if the server refuses, so no scrolled page is lost.
 async function remove(feedUrl: string) {
 	if (!feedGridApi) return;
@@ -102,7 +114,7 @@ async function remove(feedUrl: string) {
 		}),
 	);
 
-	if (!(await inTurn(feedUrl, removeFavoriteFeedClient))) return;
+	if (!(await inTurn(feedUrl, unfavorite))) return;
 	feedGridApi?.restoreFeedByUrl(feedUrl);
 	withdraw(feedUrl);
 	notRemoved.add(feedUrl);

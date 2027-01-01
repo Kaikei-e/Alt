@@ -166,6 +166,7 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 		onMarkAsRead: handleMarkAsReadInOverlay,
 		isMarkingAsRead: () => isMarkingAsRead || isProcessingMarkAsRead,
 		onArticleIdResolved: (url, articleId) => {
+			articleIdOf.set(url, articleId);
 			feedGridApi?.setFeedArticleId(url, articleId);
 		},
 		onArticlesRead: (articleIds) => {
