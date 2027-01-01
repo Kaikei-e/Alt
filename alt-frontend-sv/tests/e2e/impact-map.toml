@@ -214,6 +214,8 @@ paths = [
   "src/lib/feeds/list-labels.ts",
 ]
 specs = [
+  "tests/e2e/desktop/feeds/library-position.spec.ts",
+  "tests/e2e/mobile/feeds/library-position.spec.ts",
   "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/index.spec.ts",
   "tests/e2e/desktop/feeds/streaming-summary.spec.ts",
@@ -279,6 +281,7 @@ paths = [
   "src/lib/stores/ogImageOverlay.svelte.ts",
 ]
 specs = [
+  "tests/e2e/mobile/feeds/library-position.spec.ts",
   "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-image-resilience.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-late-og-resolve.spec.ts",
