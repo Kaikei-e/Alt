@@ -53,9 +53,7 @@ test.describe("auth error page", () => {
 		// This page exists solely to un-stick the user; the links are the feature.
 		await page.goto("./error");
 
-		await expect(
-			page.getByRole("link", { name: "Log in" }),
-		).toBeVisible();
+		await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
 		await expect(page.getByRole("link", { name: /go to home/i })).toBeVisible();
 	});
 
