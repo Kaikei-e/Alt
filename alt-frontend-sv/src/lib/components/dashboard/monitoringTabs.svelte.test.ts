@@ -134,8 +134,12 @@ describe("Evaluation monitoring and job tabs", () => {
 
 		await expect.element(page.getByText("200 or more")).toBeVisible();
 		await expect
-			.element(page.getByText("Showing the newest 100 of 200 records."))
+			.element(page.getByText("Showing 100 of the newest 200 errors."))
 			.toBeVisible();
+		await expect
+			.element(page.getByText("Among the newest 200 errors"))
+			.toBeVisible();
+		expect(vi.mocked(getLogs).mock.lastCall?.[1]).toBe(200);
 	});
 
 	it("leads with the failed admin job and keeps its error and time", async () => {
@@ -162,17 +166,23 @@ describe("Evaluation monitoring and job tabs", () => {
 		await render(RecapJobsTab, { windowSeconds: 14400 });
 
 		await expect
-			.element(page.getByText("1 of 2 recap jobs failed in the last 4 hours."))
+			.element(page.getByText("1 of 2 jobs failed in the last 4 hours."))
 			.toBeVisible();
 		await expect.element(page.getByText("Done, morning update")).toBeVisible();
+		await expect
+			.element(page.getByText("Includes morning updates and topic cards jobs."))
+			.toBeVisible();
 		await expect.element(page.getByText("evidence")).toBeVisible();
 
 		vi.mocked(getRecapJobs).mockRejectedValue(new Error("boom"));
 		await page.getByRole("button", { name: "Refresh" }).click();
 
 		await expect
-			.element(page.getByText(/^Could not refresh recap jobs\./))
+			.element(page.getByText(/^Could not refresh jobs\./))
 			.toBeVisible();
+		const notice = page.getByRole("status").element();
+		expect(getComputedStyle(notice).marginTop).not.toBe("0px");
+		expect(getComputedStyle(notice).marginBottom).not.toBe("0px");
 		await expect.element(page.getByText(JOB)).toBeVisible();
 	});
 
@@ -200,7 +210,9 @@ describe("Evaluation monitoring and job tabs", () => {
 		await expect
 			.element(page.getByText("Disconnected", { exact: true }))
 			.toBeVisible();
-		await expect.element(page.getByText(/^Last received: CPU/)).toBeVisible();
+		await expect
+			.element(page.getByText(/^Last received .*\d\d:\d\d:\d\d: CPU/))
+			.toBeVisible();
 
 		await page.getByRole("button", { name: "Retry" }).click();
 		FakeEventSource.last.onmessage?.({ data: JSON.stringify(STATS) });
@@ -208,5 +220,85 @@ describe("Evaluation monitoring and job tabs", () => {
 			.element(page.getByText("Connected", { exact: true }))
 			.toBeVisible();
 		await expect.element(page.getByRole("heading", { level: 2 })).toHaveFocus();
+	});
+
+	it("does not say recap jobs, or count twice, at the server's cap", async () => {
+		vi.mocked(getRecapJobs).mockResolvedValue(
+			Array.from({ length: 200 }, (_, i) => ({
+				...(RECAP[0] as RecapJob),
+				job_id: `job-${i}`,
+			})),
+		);
+		await render(RecapJobsTab, { windowSeconds: 14400 });
+
+		await expect
+			.element(page.getByText("200 of the newest 200 jobs failed."))
+			.toBeVisible();
+	});
+
+	it("gives a long error the width of the row, and aligns rows to the top", async () => {
+		vi.mocked(getJobs).mockResolvedValue(ADMIN);
+		vi.mocked(getLogs).mockResolvedValue(LOGS);
+		await render(AdminJobsTab, { windowSeconds: 14400 });
+
+		await expect.element(page.getByText("orphaned by restart")).toBeVisible();
+		const error = page.getByText("orphaned by restart").element();
+		const table = page.getByRole("table").element();
+		expect(error.closest("td")?.getBoundingClientRect().width).toBeCloseTo(
+			table.getBoundingClientRect().width,
+			0,
+		);
+		expect(
+			getComputedStyle(page.getByText(JOB).element().closest("td") as Element)
+				.verticalAlign,
+		).toBe("top");
+
+		await render(LogAnalysisTab, { windowSeconds: 14400 });
+		await expect.element(page.getByText("raw two")).toBeVisible();
+		expect(
+			getComputedStyle(
+				page.getByText("raw two").element().closest("td") as Element,
+			).verticalAlign,
+		).toBe("top");
+	});
+
+	it("keeps Retry and the focus on it when the retry fails too", async () => {
+		await render(SystemMonitorTab);
+		FakeEventSource.last.readyState = 2;
+		FakeEventSource.last.onerror?.();
+
+		const retry = page.getByRole("button", { name: "Retry" });
+		await retry.click();
+		FakeEventSource.last.onerror?.();
+
+		await expect.element(page.getByText("Reconnecting (2/5)")).toBeVisible();
+		await expect.element(retry).toHaveFocus();
+	});
+
+	it("moves the focus to the heading when figures arrive under a focused Retry", async () => {
+		await render(SystemMonitorTab);
+		for (let i = 0; i < 5; i++) FakeEventSource.last.onerror?.();
+		const retry = page.getByRole("button", { name: "Retry" });
+		await expect.element(retry).toBeVisible();
+		(retry.element() as HTMLElement).focus();
+
+		FakeEventSource.last.onmessage?.({ data: JSON.stringify(STATS) });
+
+		await expect.element(page.getByRole("heading", { level: 2 })).toHaveFocus();
+	});
+
+	it("does not report no hanging processes when ps could not be read", async () => {
+		await render(SystemMonitorTab);
+		FakeEventSource.last.onmessage?.({
+			data: JSON.stringify({ ...STATS, top_processes: [] }),
+		});
+
+		await expect
+			.element(page.getByText("CPU 12.0%, memory 50.0%, processes not read."))
+			.toBeVisible();
+		await expect
+			.element(page.getByText("Could not read processes"))
+			.toBeVisible();
+		await expect.element(page.getByRole("table")).not.toBeInTheDocument();
 	});
 });

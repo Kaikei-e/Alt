@@ -35,26 +35,26 @@ describe("Recap Evaluation page", () => {
 		await expect.element(page.getByRole("main")).toBeVisible();
 	});
 
-	it("asks again for the chosen time range", async () => {
+	it("asks again for the chosen time window", async () => {
 		await render(Page);
 
-		await page.getByRole("button", { name: "24h" }).click();
+		await page.getByRole("button", { name: "24 h" }).click();
 
 		await expect
 			.poll(() => vi.mocked(getOverview).mock.lastCall)
 			.toEqual([86400, 200]);
 		await expect
-			.element(page.getByRole("button", { name: "24h" }))
+			.element(page.getByRole("button", { name: "24 h" }))
 			.toHaveAttribute("aria-pressed", "true");
 	});
 
-	it("offers no time range where it changes nothing", async () => {
+	it("offers no time window where it changes nothing", async () => {
 		await render(Page);
 
 		await page.getByRole("combobox", { name: "Section" }).selectOptions("4");
 
 		await expect
-			.element(page.getByRole("group", { name: "Time range" }))
+			.element(page.getByRole("group", { name: "Time window" }))
 			.not.toBeInTheDocument();
 	});
 });

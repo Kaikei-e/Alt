@@ -122,13 +122,15 @@ describe("Evaluation processing tabs", () => {
 		await expect.element(page.getByText("0.0000")).not.toBeInTheDocument();
 	});
 
-	it("takes each clustering figure from the newest record that has it", async () => {
+	it("states the latest run's scores and takes only the cluster count from an older one", async () => {
 		vi.mocked(getMetrics).mockResolvedValue(CLUSTERING);
 		await render(ClusteringTab, { windowSeconds: 14400 });
 
 		await expect
 			.element(
-				page.getByText("Latest DBCV 0.412, silhouette 0.310, noise 12.00%."),
+				page.getByText(
+					"Latest run: DBCV 0.412, silhouette not measured, noise 12.00%.",
+				),
 			)
 			.toBeVisible();
 		await expect
@@ -178,5 +180,45 @@ describe("Evaluation processing tabs", () => {
 			.element(page.getByText("No classification metrics found."))
 			.toBeVisible();
 		await expect.element(page.getByRole("table")).not.toBeInTheDocument();
+	});
+
+	it("counts a run that scored nothing as not measured", async () => {
+		vi.mocked(getMetrics).mockResolvedValue([
+			{
+				job_id: JOB,
+				timestamp: "2026-01-05T14:00:00Z",
+				metrics: { faithfulness: 0, brevity: 0 },
+			},
+		]);
+		await render(SummarizationTab, { windowSeconds: 14400 });
+
+		await expect
+			.element(page.getByText("No summarization score was recorded."))
+			.toBeVisible();
+		await expect.element(page.getByText("0.00")).not.toBeInTheDocument();
+	});
+
+	it("asks for the server's 200 and says the newest 200 may not be all", async () => {
+		vi.mocked(getMetrics).mockResolvedValue(
+			Array.from({ length: 200 }, () => CLASSIFICATION[0] as SystemMetric),
+		);
+		await render(ClassificationTab, { windowSeconds: 14400 });
+
+		await expect
+			.element(page.getByText("Showing 50 of the newest 200 records."))
+			.toBeVisible();
+		expect(vi.mocked(getMetrics).mock.lastCall?.[2]).toBe(200);
+	});
+
+	it("suggests a longer window only when there is one", async () => {
+		vi.mocked(getMetrics).mockResolvedValue([]);
+		await render(ClassificationTab, { windowSeconds: 604800 });
+
+		await expect
+			.element(page.getByText("No classification metrics found."))
+			.toBeVisible();
+		await expect
+			.element(page.getByText(/Try a longer/))
+			.not.toBeInTheDocument();
 	});
 });
