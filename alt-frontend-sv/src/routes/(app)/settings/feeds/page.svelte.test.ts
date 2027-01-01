@@ -504,7 +504,7 @@ describe("/settings/feeds page tells the reader what happened", () => {
 		});
 
 		await expect
-			.element(page.getByText("1 feed · 1 need a look"))
+			.element(page.getByText("1 feed · 1 needs a look"))
 			.toBeInTheDocument();
 	});
 
@@ -526,6 +526,26 @@ describe("/settings/feeds page tells the reader what happened", () => {
 		await page.getByRole("button", { name: "Refresh feed list" }).click();
 
 		await expect.poll(() => page.getByRole("alert").elements().length).toBe(0);
+	});
+
+	it("leaves the page where the reader has gone while it was being followed", async () => {
+		const answer = Promise.withResolvers<string>();
+		vi.mocked(subscribeClient).mockReturnValue(answer.promise);
+		await render(Page, { data: { feedLinks: FEED_LINKS } });
+		const button = page.getByRole("button", { name: /^Subscribe/ });
+		await button.click();
+		const below = document.createElement("div");
+		below.style.height = "4000px";
+		document.body.append(below);
+		window.scrollTo(0, 3000);
+
+		answer.resolve("ok");
+		await expect
+			.element(page.getByRole("button", { name: /^Unsubscribe/ }))
+			.toHaveFocus();
+		const { scrollY } = window;
+		below.remove();
+		expect(scrollY).toBe(3000);
 	});
 
 	it("puts the focus on the row after following it", async () => {

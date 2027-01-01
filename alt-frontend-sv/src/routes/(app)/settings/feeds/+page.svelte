@@ -24,7 +24,7 @@ import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import BackHeader from "#lib/ui/BackHeader.svelte";
 import Button from "#lib/ui/Button.svelte";
-import { formatCount } from "#lib/ui/format.js";
+import { pluralize } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
@@ -98,7 +98,7 @@ async function focusRow(id: string) {
 		.querySelector<HTMLElement>(
 			`[data-feed-link-id="${id}"] [data-feed-action]`,
 		)
-		?.focus();
+		?.focus({ preventScroll: true });
 }
 
 const needLook = $derived(
@@ -115,8 +115,8 @@ const counts = $derived(
 	loadingError && feedLinks.length === 0
 		? ""
 		: [
-				`${formatCount(feedLinks.length)} ${feedLinks.length === 1 ? "feed" : "feeds"}`,
-				needLook > 0 && `${formatCount(needLook)} need a look`,
+				pluralize(feedLinks.length, "feed"),
+				needLook > 0 && pluralize(needLook, "needs a look", "need a look"),
 			]
 				.filter(Boolean)
 				.join(" · "),
