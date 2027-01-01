@@ -75,6 +75,11 @@ export function metricValue(
 	return value === 0 && ZERO_IS_UNMEASURED.has(key) ? undefined : value;
 }
 
+/** The newest record that has the value: one run writes several records, not all with every key. */
+export function newestWith(records: SystemMetric[], key: string) {
+	return records.find((record) => metricValue(record, key) !== undefined);
+}
+
 /** A metric as text, or a dash when the record has none. */
 export function show(
 	record: SystemMetric | undefined,
