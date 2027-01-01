@@ -23,6 +23,8 @@ vi.mock("$app/state", () => ({
 }));
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
+import { goto } from "$app/navigation";
+
 type StreamCall = {
 	options: { conversationId?: string };
 	onComplete?: (result: {
@@ -257,5 +259,20 @@ describe("Augur conversation page", () => {
 		calls()[1]?.onConversationId?.("conv-99");
 
 		await expect.poll(() => document.title).toBe("Ask Augur - Alt");
+	});
+
+	it("stays on the screen when a retry is stopped before it has a name", async () => {
+		vi.mocked(goto).mockClear();
+		await render(Page);
+		const input = page.getByRole("textbox");
+		await input.fill("Slow one");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		await page.getByRole("button", { name: "Stop" }).click();
+		await input.fill("Another");
+		await page.getByRole("button", { name: "Ask", exact: true }).click();
+
+		await page.getByRole("button", { name: "Stop" }).click();
+
+		expect(goto).not.toHaveBeenCalled();
 	});
 });

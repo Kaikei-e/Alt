@@ -67,7 +67,9 @@ describe("/settings/notifications", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toMatchTextContent("Could not turn off Recap finished. It is still on.");
+			.toMatchTextContent(
+				"Could not confirm that Recap finished was turned off.",
+			);
 		await expect.element(toggle("Recap finished")).toBeChecked();
 
 		await page.getByRole("button", { name: "Retry" }).click();
@@ -89,5 +91,19 @@ describe("/settings/notifications", () => {
 		await page.getByRole("button", { name: "Retry" }).click();
 
 		await expect.element(toggle("Recap finished")).toBeChecked();
+	});
+
+	it("says it in the row of the switch, in view above the tab bar", async () => {
+		await page.viewport(390, 420);
+		client.updatePreferences.mockRejectedValueOnce(new Error("upstream"));
+		await render(Page);
+
+		await toggle("Acolyte report finished").click();
+
+		const alert = page.getByRole("alert");
+		await expect.element(alert).toBeInViewport();
+		expect(alert.element().closest("li")?.textContent).toContain(
+			"Acolyte report finished",
+		);
 	});
 });

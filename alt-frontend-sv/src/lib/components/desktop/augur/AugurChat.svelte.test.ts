@@ -877,6 +877,35 @@ describe("AugurChat after the first review", () => {
 		expect(onConversationIdChange.mock.calls).toEqual([["conv-2"]]);
 	});
 
+	it("drops the still-writing notice once something else is asked", async () => {
+		await render(AugurChat, {
+			props: {
+				// Two stored, and the thread that replaces them is two long as well.
+				initialMessages: [
+					turn("assistant", "Why this was picked.", 0),
+					{ ...turn("user", "Why?", 1), createdAt: new Date() },
+				],
+				initialConversationId: "conv-1",
+			},
+		});
+
+		await input().fill("And now?");
+		await submit().click();
+
+		await expect
+			.element(page.getByRole("button", { name: "Stop" }))
+			.toBeInTheDocument();
+		calls()[0]?.onComplete?.({
+			answer: "Because.",
+			citations: [],
+			relatedCitations: [],
+		});
+		await expect.element(page.getByText("Because.")).toBeInTheDocument();
+		expect(
+			page.getByText(/The answer is still being written/).elements(),
+		).toHaveLength(0);
+	});
+
 	it("puts the reason of a refusal where it can be seen", async () => {
 		await render(AugurChat);
 		await input().fill("Third at once");
