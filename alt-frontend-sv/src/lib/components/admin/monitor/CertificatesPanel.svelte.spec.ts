@@ -37,7 +37,7 @@ function makeMetric(
 }
 
 describe("CertificatesPanel", () => {
-	it("shows NO DATA reason when certificate metrics are missing and empty text only when healthy", async () => {
+	it("shows No data reason when certificate metrics are missing and empty text only when healthy", async () => {
 		const missingMap = indexMetrics([]);
 		const missingScreen = await render(CertificatesPanel, {
 			props: {
@@ -46,7 +46,7 @@ describe("CertificatesPanel", () => {
 			},
 		});
 		expect(missingScreen.container.textContent).toContain(
-			"NO DATA — certificate enrollment unavailable (missing cert_remaining, cert_healthy)",
+			"No data: certificate enrollment unavailable (missing cert_remaining, cert_healthy)",
 		);
 		expect(missingScreen.container.textContent).not.toContain(
 			"No certificate enrollment metrics reported.",

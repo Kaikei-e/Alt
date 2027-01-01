@@ -37,13 +37,13 @@ function makeMetric(
 }
 
 describe("HostResources", () => {
-	it("shows NO DATA reason when host_filesystem_utilization is missing and empty text only when healthy", async () => {
+	it("shows No data reason when host_filesystem_utilization is missing and empty text only when healthy", async () => {
 		const missingMap = indexMetrics([]);
 		const missingScreen = await render(HostResources, {
 			props: { metrics: missingMap, resources: buildHostResources(missingMap) },
 		});
 		expect(missingScreen.container.textContent).toContain(
-			"NO DATA — filesystem utilization unavailable (missing host_filesystem_utilization)",
+			"No data: filesystem utilization unavailable (missing host_filesystem_utilization)",
 		);
 		expect(missingScreen.container.textContent).not.toContain(
 			"No filesystem utilization series reported.",

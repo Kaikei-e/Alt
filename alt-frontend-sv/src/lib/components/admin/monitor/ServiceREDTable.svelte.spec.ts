@@ -81,22 +81,23 @@ describe("ServiceREDTable", () => {
 		),
 	];
 
-	it("renders group headers, merged targets, accessible state reasons, and uninstrumented RED cells", async () => {
+	it("puts the worst first, with merged targets, accessible state reasons, and uninstrumented RED cells", async () => {
 		const metricMap = indexMetrics(metrics);
 		const screen = await render(ServiceREDTable, {
 			props: { metrics: metricMap, rows: buildServiceRows(metricMap) },
 		});
 
-		const groupHeaders = Array.from(
-			screen.container.querySelectorAll(".group-row th"),
-		).map((el) => el.textContent?.trim());
-		expect(groupHeaders).toEqual(["API & BFF", "Workers"]);
+		// Worst first, whatever group a service belongs to.
+		const order = Array.from(
+			screen.container.querySelectorAll("tr[data-service]"),
+		).map((el) => el.getAttribute("data-service"));
+		expect(order[0]).toBe("news-creator");
 
 		const newsRow = screen.container.querySelector(
 			'tr[data-service="news-creator"]',
 		);
 		expect(newsRow?.textContent).toContain("1/2");
-		expect(newsRow?.textContent).toContain("CRIT");
+		expect(newsRow?.textContent).toContain("Failed");
 		expect(newsRow?.textContent).toContain("no data");
 		expect(newsRow?.textContent).not.toContain("0.00%");
 
@@ -109,7 +110,7 @@ describe("ServiceREDTable", () => {
 
 		const stateCell = newsRow?.querySelector(".state-cell");
 		expect(stateCell?.getAttribute("aria-label")).toBe(
-			"CRIT: 1/2 targets down",
+			"Failed: 1/2 targets down",
 		);
 
 		const recapRow = screen.container.querySelector(
@@ -155,7 +156,7 @@ describe("ServiceREDTable", () => {
 			},
 		});
 		expect(postSnapshot.container.textContent).toContain(
-			"NO DATA — target availability unavailable",
+			"No data: target availability unavailable",
 		);
 		expect(postSnapshot.container.textContent).not.toContain(
 			"Waiting for first stream tick",
