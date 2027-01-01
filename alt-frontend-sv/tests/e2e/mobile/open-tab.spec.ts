@@ -89,6 +89,28 @@ test.describe("a tab that stays open across deploys", () => {
 		}
 	});
 
+	test("a deploy right after the start leaves no error behind", async ({
+		page,
+	}) => {
+		let missed = 0;
+		await page.route("**/_app/immutable/**/*.js", async (route) => {
+			const isStarted = await page.evaluate(() =>
+				document.body?.classList.contains("hydrated"),
+			);
+			if (!isStarted) return route.fallback();
+			missed += 1;
+			return answerAsMissing(route);
+		});
+		await page.goto("/today");
+		await started(page);
+
+		// What the page fetches ahead for its buttons; the fixture fails on an uncaught exception.
+		await expect.poll(() => missed).toBeGreaterThan(0);
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Today" }),
+		).toBeVisible();
+	});
+
 	test("a button still does its work after a deploy", async ({ page }) => {
 		await page.route("**/alt.feeds.v2.FeedService/GetFavoriteFeeds", (route) =>
 			route.fulfill({
@@ -295,7 +317,7 @@ test.describe("a tab that stays open past the end of the session", () => {
 		await page.goto("/search");
 		await started(page);
 		await page.route("**/api/**", refuse(401));
-		const box = page.getByPlaceholder("Search everything...");
+		const box = page.getByRole("searchbox");
 		await box.fill("example");
 
 		await box.press("Enter");

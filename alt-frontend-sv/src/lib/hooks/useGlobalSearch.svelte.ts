@@ -17,6 +17,7 @@ export function useGlobalSearch() {
 	let loading = $state(false);
 	let error = $state<Error | null>(null);
 	let result = $state<GlobalSearchResult | null>(null);
+	let answered = "";
 
 	const hasResults = $derived(
 		result !== null &&
@@ -40,10 +41,11 @@ export function useGlobalSearch() {
 			const searchResult = await searchEverything(transport, trimmed, options);
 			if (!isCurrent()) return;
 			result = searchResult;
+			answered = trimmed;
 		} catch (err) {
 			if (!isCurrent()) return;
 			error = err instanceof Error ? err : new Error("Unknown error");
-			result = null;
+			if (answered !== trimmed) result = null;
 		} finally {
 			if (isCurrent()) loading = false;
 		}
@@ -53,6 +55,7 @@ export function useGlobalSearch() {
 		latest.next();
 		query = "";
 		result = null;
+		answered = "";
 		error = null;
 		loading = false;
 	};

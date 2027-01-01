@@ -35,28 +35,28 @@ export class DesktopTagTrailPage extends BasePage {
 		this.pageTitle = page.getByRole("heading", { name: /tag trail/i }).first();
 		this.feedTitle = page.locator("aside .feed-title").first();
 		this.refreshButton = page.getByRole("button", {
-			name: /new random feed/i,
+			name: "Another article",
 		});
 		this.tagButtons = page
 			.locator("aside")
 			.getByRole("button")
 			.filter({
-				hasNotText: /new random feed|home/i,
+				hasNotText: /another article|all its tags|open original/i,
 			});
 		this.trailHistory = page
 			.getByTestId("trail-breadcrumb")
 			.or(page.locator('[aria-label="Trail history"]'));
 
-		this.welcomeState = page.getByText(/start your tag trail/i);
+		this.welcomeState = page.getByText(/pick a tag/i);
 		this.generatingTags = page.getByText(/generating tags/i);
 		this.noTagsMessage = page.getByText(/no tags/i);
 
-		this.articleGrid = page.locator("main").locator(".grid");
+		this.articleGrid = page.getByTestId("tag-article-list");
 		this.loadMoreButton = page.getByRole("button", {
 			name: /load more/i,
 		});
 
-		this.errorMessage = page.getByText(/error|failed/i).first();
+		this.errorMessage = page.getByText(/could not/i).first();
 	}
 
 	get url(): string {
@@ -95,6 +95,8 @@ export class DesktopTagTrailPage extends BasePage {
 	 * Get visible tag button texts.
 	 */
 	getTagButton(name: string): Locator {
-		return this.page.locator("aside").getByRole("button", { name });
+		return this.page
+			.locator("aside")
+			.getByRole("button", { name, exact: true });
 	}
 }

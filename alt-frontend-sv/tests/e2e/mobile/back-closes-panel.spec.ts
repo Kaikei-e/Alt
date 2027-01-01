@@ -58,8 +58,8 @@ const PANELS: Panel[] = [
 		name: "the Swipe filter",
 		route: "feeds/swipe/visual-preview",
 		open: (page) => page.getByTestId("swipe-filter-trigger").click(),
-		panel: (page) => page.getByRole("dialog", { name: "Filter & Sort" }),
-		close: (page) => page.getByLabel("Close dialog").click(),
+		panel: (page) => page.getByRole("dialog", { name: "Filter" }),
+		close: (page) => page.getByRole("button", { name: "Close" }).click(),
 	},
 	{
 		name: "the Feeds source filter",

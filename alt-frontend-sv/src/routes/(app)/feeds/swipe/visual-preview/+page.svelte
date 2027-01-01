@@ -7,6 +7,9 @@ import {
 } from "#lib/reading/instrumentation.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { isMobile } from "#lib/stores/viewport.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 
 interface PageData {
 	initialFeeds: RenderFeed[];
@@ -30,7 +33,7 @@ onMount(() => {
 </script>
 
 <svelte:head>
-	<title>Visual Preview - Alt</title>
+	<title>Swipe - Alt</title>
 	{#if firstFeed?.ogImageProxyUrl}
 		<link rel="preload" as="image" href={firstFeed.ogImageProxyUrl} fetchpriority="high" />
 	{/if}
@@ -43,63 +46,20 @@ onMount(() => {
 		mode="visual-preview"
 	/>
 {:else}
-	<div class="desktop-fallback">
-		<p class="fallback-heading">
-			Visual Preview mode is optimized for mobile
-		</p>
-		<p class="fallback-text">
-			Use a mobile device or resize your browser window to use the swipe interface.
-		</p>
-		<a href="/feeds" class="fallback-link">
-			Go to Feeds
-		</a>
+	<div class="a-page wide-note">
+		<ScreenHeader title="Swipe" />
+		<StateBlock state="empty" title="Swipe works on a phone." text="Read the same articles in Library, or make this window narrower.">
+			{#snippet actions()}
+				<Button variant="secondary" href="/feeds">Go to Library</Button>
+			{/snippet}
+		</StateBlock>
 	</div>
 {/if}
 
 <style>
-	.desktop-fallback {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		padding: 6rem 1.5rem;
-		text-align: center;
-	}
-
-	.fallback-heading {
-		font-family: var(--font-display);
-		font-size: 1.1rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		margin: 0 0 0.5rem;
-	}
-
-	.fallback-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-slate);
-		margin: 0 0 1.5rem;
-	}
-
-	.fallback-link {
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		padding: 0.5rem 1.5rem;
-		min-height: 44px;
-		display: inline-flex;
-		align-items: center;
-		text-decoration: none;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.fallback-link:hover {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
+	@media (width >= 64rem) {
+		.wide-note {
+			padding: var(--space-2) var(--space-10) var(--space-10);
+		}
 	}
 </style>

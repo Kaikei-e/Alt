@@ -62,10 +62,10 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 		await expect(
 			page.getByRole("heading", { level: 1, name: "Compiler Toolchains" }),
 		).toBeVisible();
-		await expect(page.getByTestId("theme-meta")).toContainText(
-			"Version 2 of 2 ·",
-		);
-		await expect(page.getByTestId("theme-meta")).toContainText("· 3 sources");
+		await expect(page.getByTestId("theme-meta")).toContainText("Version 2 ·");
+		await expect(
+			page.getByText("Built from 3 articles you have read"),
+		).toBeVisible();
 
 		await expect(page.getByTestId("theme-section-key-points")).toBeVisible();
 		await expect(page.getByTestId("theme-section-timeline")).toBeVisible();
@@ -96,7 +96,7 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 				name: "Open source 1: Incremental Linker Benchmarks",
 			})
 			.first();
-		await expect(firstMarker).toHaveText("[1]");
+		await expect(firstMarker).toHaveText("1");
 		await firstMarker.click();
 
 		const overlay = page.getByTestId("reader-overlay");
@@ -110,15 +110,18 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 			.getByRole("link", { name: /Version 1/ })
 			.click();
 
-		await expect(page.getByTestId("theme-meta")).toContainText(
-			"Version 1 of 2 ·",
-		);
+		await expect(page.getByTestId("theme-meta")).toContainText("Version 1 ·");
 		await expect(page.getByTestId("theme-older-notice")).toBeVisible();
 		await expect(page.getByTestId("theme-section-what-changed")).toBeHidden();
-		await expect(page.getByTestId("theme-section-open-questions")).toBeHidden();
+		await expect(
+			page.getByTestId("theme-section-open-questions"),
+		).toContainText("No open questions yet.");
 
 		// Return to /knowledge and confirm " · new" is gone
-		await page.getByTestId("theme-back-link").click();
+		await page
+			.getByTestId("theme-back")
+			.getByRole("link", { name: "Themes" })
+			.click();
 		await expect.poll(() => new URL(page.url()).pathname).toBe("/knowledge");
 
 		const updatedFirstRow = page.getByTestId("theme-row").nth(0);
@@ -162,9 +165,9 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 		);
 
 		const tapTargets = [
-			page.getByTestId("theme-back-link"),
-			page.getByTestId("theme-section-key-points").getByRole("button").first(),
-			page.getByTestId("theme-source-row").first(),
+			page.getByTestId("theme-back").getByRole("link", { name: "Themes" }),
+			// The whole row opens the source.
+			page.getByTestId("theme-section-sources").getByRole("listitem").first(),
 			page.getByTestId("theme-section-versions").getByRole("link").first(),
 		];
 
@@ -174,5 +177,15 @@ test.describe("Mobile Theme Pages (/knowledge)", () => {
 			expect(box?.height).toBeGreaterThanOrEqual(44);
 			expect(box?.width).toBeGreaterThanOrEqual(44);
 		}
+
+		// A citation sits inside a sentence: full height to hit, and no wider than its neighbours allow.
+		const cite = await page
+			.getByTestId("theme-section-key-points")
+			.getByTestId("theme-marker-row")
+			.getByRole("button")
+			.first()
+			.boundingBox();
+		expect(cite?.height).toBeGreaterThanOrEqual(44);
+		expect(cite?.width).toBeGreaterThanOrEqual(24);
 	});
 });

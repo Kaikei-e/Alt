@@ -1,28 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapSectionData } from "#lib/connect/global_search.js";
-
-const { gotoMock } = vi.hoisted(() => ({
-	gotoMock: vi.fn(),
-}));
+import RecapSearchSection from "./RecapSearchSection.svelte";
 
 vi.mock("$app/navigation", () => ({
-	goto: gotoMock,
+	goto: vi.fn(async () => {}),
 }));
-
-import RecapSearchSection from "./RecapSearchSection.svelte";
 
 const sectionFixture: RecapSectionData = {
 	hits: [
 		{
 			id: "recap-1",
 			jobId: "job-1",
-			executedAt: "2026-04-07T00:00:00Z",
+			executedAt: "2020-04-07T00:00:00Z",
 			windowDays: 7,
-			genre: "AI & Machine Learning",
+			genre: "software_dev",
 			summary: "Transformer inference efficiency and quantization advances.",
-			topTerms: ["quantization", "inference", "gpu"],
+			topTerms: ["quantization", "inference", "gpu", "a", "b", "sixth"],
 			tags: ["ai", "ml"],
 		},
 	],
@@ -30,49 +25,48 @@ const sectionFixture: RecapSectionData = {
 	hasMore: true,
 };
 
+const show = (section: RecapSectionData, query = "quantization") =>
+	render(RecapSearchSection, { props: { section, query } });
+
 describe("RecapSearchSection", () => {
-	beforeEach(() => {
-		gotoMock.mockReset();
+	it("heads a recap by its genre, with its window, date, terms and summary", async () => {
+		await show(sectionFixture);
+
+		await expect
+			.element(page.getByRole("heading", { name: "Recaps" }))
+			.toBeInTheDocument();
+		const row = document.querySelector("[data-role='recap-hit']");
+		const text = row?.textContent ?? "";
+		expect(text).toContain("Software dev");
+		expect(text).not.toContain("software_dev");
+		expect(text).toContain("7-Day Recap");
+		expect(text).toContain("Apr 7, 2020");
+		expect(text).toContain("quantization, inference, gpu, a, b");
+		expect(text).not.toContain("sixth");
+		expect(text).toContain("Transformer inference efficiency");
 	});
 
-	it("renders recap hits with genre, window badge, summary, and top terms", async () => {
-		await render(RecapSearchSection, {
-			props: {
-				section: sectionFixture,
-				query: "quantization",
-			},
-		});
+	it("links the whole count to the recap search", async () => {
+		await show(sectionFixture, "distributed systems");
 
-		await expect.element(page.getByText(/RECAPS/)).toBeInTheDocument();
-		await expect.element(page.getByText("(5)")).toBeInTheDocument();
 		await expect
-			.element(page.getByText("AI & Machine Learning"))
-			.toBeInTheDocument();
-		await expect.element(page.getByText("7-day")).toBeInTheDocument();
-		await expect
-			.element(
-				page.getByText(
-					"Transformer inference efficiency and quantization advances.",
-				),
-			)
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("quantization", { exact: true }))
-			.toBeInTheDocument();
+			.element(page.getByRole("link", { name: "All 5 recaps" }))
+			.toHaveAttribute("href", "/recap?q=distributed%20systems");
 	});
 
-	it("navigates to /recap?q=... when See all > is clicked", async () => {
-		await render(RecapSearchSection, {
-			props: {
-				section: sectionFixture,
-				query: "distributed systems",
-			},
-		});
+	it("opens the recap over the results", async () => {
+		await show(sectionFixture);
 
-		const seeAllBtn = page.getByRole("button", { name: /see all/i });
-		await expect.element(seeAllBtn).toBeInTheDocument();
-		await seeAllBtn.click();
+		await page.getByRole("button", { name: /Software dev/ }).click();
 
-		expect(gotoMock).toHaveBeenCalledWith("/recap?q=distributed%20systems");
+		await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("says so when no recap matches", async () => {
+		await show({ hits: [], estimatedTotal: 0, hasMore: false });
+
+		await expect
+			.element(page.getByText("No matching recaps."))
+			.toBeInTheDocument();
 	});
 });

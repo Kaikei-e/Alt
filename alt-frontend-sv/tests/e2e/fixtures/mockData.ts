@@ -1094,10 +1094,9 @@ export const CONNECT_TAG_TRAIL_PATHS = {
  */
 export const CONNECT_TAG_TRAIL_FEED_RESPONSE = {
 	id: "trail-feed-1",
-	url: "https://example.com/trail-feed",
-	title: "Random Trail Feed",
-	description:
-		'<p class="lead">Drawn by <b>hand</b> &amp; about Vec&lt;T&gt;&#8230;</p>',
+	url: "https://example.com/posts/incremental-linking",
+	title: "Incremental linking without a global lock",
+	description: `<p class="lead">Drawn by <b>hand</b> &amp; about Vec&lt;T&gt;&#8230;</p>${"<p>The linker keeps one lock around the symbol table.</p>".repeat(20)}`,
 	tags: [
 		{ id: "tag-1", name: "AI", createdAt: "2026-01-01T00:00:00Z" },
 		{
