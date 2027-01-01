@@ -54,7 +54,7 @@ describe("JobHistory", () => {
 		await page.viewport(390, 844);
 		await render(JobHistory, { jobs, stats });
 
-		await page.getByTestId("job-row").first().click();
+		await page.getByTestId("job-row-toggle").first().click();
 		const sheet = page.getByTestId("mobile-job-detail-sheet");
 		await expect.element(sheet).toBeVisible();
 		await expect.element(sheet.getByText("job-001-test-abc123")).toBeVisible();

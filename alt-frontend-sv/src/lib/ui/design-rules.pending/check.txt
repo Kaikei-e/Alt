@@ -33,4 +33,3 @@ lib/components/recap/job-status/LedgerFigure.svelte
 lib/components/recap/job-status/PageKicker.svelte
 lib/components/recap/job-status/StatusGlyph.svelte
 routes/(app)/admin/monitor/+page.svelte
-routes/(app)/recap/job-status/+page.svelte
