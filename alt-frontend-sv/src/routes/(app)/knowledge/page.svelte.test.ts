@@ -105,9 +105,7 @@ describe("/knowledge Themes list page", () => {
 			);
 		await expect
 			.element(firstLink)
-			.toMatchTextContent(
-				`3 articles · updated ${formatDate(date1)} · New`,
-			);
+			.toMatchTextContent(`3 articles · updated ${formatDate(date1)} · New`);
 
 		const secondLink = page.getByRole("link", { name: /Query Planners/i });
 		await expect

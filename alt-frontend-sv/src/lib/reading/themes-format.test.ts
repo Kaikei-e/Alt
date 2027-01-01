@@ -73,7 +73,9 @@ describe("themes-format", () => {
 		const now = new Date(2027, 0, 5);
 		const date = new Date(2027, 0, 4);
 
-		expect(formatThemeListMeta(3, date, now)).toBe("3 articles · updated Jan 4");
+		expect(formatThemeListMeta(3, date, now)).toBe(
+			"3 articles · updated Jan 4",
+		);
 		expect(formatThemeListMeta(3, new Date(2026, 11, 28), now)).toBe(
 			"3 articles · updated Dec 28, 2026",
 		);

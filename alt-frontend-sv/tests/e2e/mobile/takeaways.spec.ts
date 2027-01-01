@@ -125,6 +125,23 @@ test.describe("Takeaway index (mobile)", () => {
 		);
 	});
 
+	test("the kind filter fits a 360px screen with finger-sized segments", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 360, height: 800 });
+		await gotoMobileRoute(page, "knowledge/takeaways");
+
+		const segments = page
+			.getByRole("group", { name: "Kind" })
+			.getByRole("button");
+		await expect(segments).toHaveCount(5);
+		for (const segment of await segments.all()) {
+			const box = await segment.boundingBox();
+			expect(box?.width).toBeGreaterThanOrEqual(44);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(340.5);
+		}
+	});
+
 	test("is reachable from the Themes page", async ({ page }) => {
 		await gotoMobileRoute(page, "knowledge");
 		await page.getByRole("link", { name: "All takeaways" }).click();

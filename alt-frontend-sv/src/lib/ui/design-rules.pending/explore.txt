@@ -21,5 +21,3 @@ lib/components/mobile/tag-trail/TagTrailScreen.svelte
 routes/(app)/acolyte/+page.svelte
 routes/(app)/feeds/tag-trail/+page.svelte
 routes/(app)/feeds/tag-verse/+page.svelte
-routes/(app)/knowledge/+page.svelte
-routes/(app)/knowledge/takeaways/+page.svelte

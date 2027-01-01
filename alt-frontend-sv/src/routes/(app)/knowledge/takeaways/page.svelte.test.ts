@@ -35,6 +35,9 @@ vi.mock("$app/state", () => ({
 		get params() {
 			return {};
 		},
+		get data() {
+			return {};
+		},
 	},
 }));
 
@@ -191,7 +194,7 @@ describe("/knowledge/takeaways page", () => {
 		await render(Page);
 		await settle();
 
-		await page.getByRole("button", { name: "Article 1" }).click();
+		await page.getByRole("button", { name: "Article 1", exact: true }).click();
 
 		expect(currentPageState.reader?.surface).toBe(
 			ReadingSurface.TAKEAWAY_INDEX,
@@ -241,10 +244,7 @@ describe("/knowledge/takeaways page", () => {
 
 	it("narrows the loaded takeaways to one kind", async () => {
 		vi.mocked(listTakeaways).mockResolvedValue({
-			items: [
-				takeaway(1),
-				takeaway(2, { stance: AnnotationStance.QUESTION }),
-			],
+			items: [takeaway(1), takeaway(2, { stance: AnnotationStance.QUESTION })],
 			nextPageToken: "tok-2",
 		});
 		await render(Page);
@@ -271,7 +271,9 @@ describe("/knowledge/takeaways page", () => {
 		});
 		await render(Page);
 
-		const link = page.getByRole("link", { name: 'Ask Augur about "Article 1"' });
+		const link = page.getByRole("link", {
+			name: 'Ask Augur about "Article 1"',
+		});
 		await expect.element(link).toBeInTheDocument();
 		const href = new URL(
 			link.element().getAttribute("href") ?? "",
