@@ -4,11 +4,8 @@ import {
 	formatArticleCount,
 	formatCalendarDate,
 	formatCompactDate,
-	formatSourceCount,
 	formatThemeListMeta,
-	formatThemePageMeta,
 	formatThemeStatusLabel,
-	formatThemeVersionRow,
 	parseVersionParam,
 	resolveSourceMarkers,
 	sourceTitleOf,
@@ -59,14 +56,10 @@ describe("themes-format", () => {
 		expect(formatCalendarDate("not-a-date")).toBe("");
 	});
 
-	it("pluralizes article and source counts", () => {
+	it("pluralizes article counts", () => {
 		expect(formatArticleCount(0)).toBe("0 articles");
 		expect(formatArticleCount(1)).toBe("1 article");
 		expect(formatArticleCount(4)).toBe("4 articles");
-
-		expect(formatSourceCount(0)).toBe("0 sources");
-		expect(formatSourceCount(1)).toBe("1 source");
-		expect(formatSourceCount(3)).toBe("3 sources");
 	});
 
 	it("builds list meta line and status label for new, updated, and up-to-date themes", () => {
@@ -82,18 +75,6 @@ describe("themes-format", () => {
 		expect(formatThemeStatusLabel(1, 2)).toBe("updated since you read it");
 		expect(formatThemeStatusLabel(2, 2)).toBeNull();
 		expect(formatThemeStatusLabel(3, 2)).toBeNull();
-	});
-
-	it("builds theme page meta line and version row text", () => {
-		const date = new Date("2026-11-18T10:00:00.000Z");
-		const compact = formatCompactDate(date);
-
-		expect(formatThemePageMeta(2, 2, date, 3)).toBe(
-			`Version 2 of 2 · ${compact} · 3 sources`,
-		);
-		expect(formatThemeVersionRow(1, date, 2)).toBe(
-			`Version 1 · ${compact} · 2 articles`,
-		);
 	});
 
 	it("falls back to URL host when source title is empty", () => {

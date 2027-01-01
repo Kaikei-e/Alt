@@ -1,5 +1,9 @@
 <script lang="ts">
 import { Code, ConnectError } from "@connectrpc/connect";
+import ThemeSources from "#lib/components/theme/ThemeSources.svelte";
+import ThemeText from "#lib/components/theme/ThemeText.svelte";
+import ThemeTimeline from "#lib/components/theme/ThemeTimeline.svelte";
+import ThemeVersions from "#lib/components/theme/ThemeVersions.svelte";
 import {
 	type ArticleAnnotationItem,
 	curateThemeItem,
@@ -23,17 +27,18 @@ import {
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import {
-	formatCalendarDate,
-	formatThemePageMeta,
-	formatThemeVersionRow,
 	parseVersionParam,
-	resolveSourceMarkers,
 	sourceHostOf,
 	sourceTitleOf,
-	type ThemeSourceMarker,
 	toThemeReaderItems,
 } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import BackHeader from "#lib/ui/BackHeader.svelte";
+import Button from "#lib/ui/Button.svelte";
+import { formatArticles, formatDate, langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import Section from "#lib/ui/Section.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import { page } from "$app/state";
 
 type LoadState = "loading" | "ready" | "not-found" | "error";
@@ -44,6 +49,10 @@ const requestedVersion = $derived(
 	parseVersionParam(page.url.searchParams.get("version")),
 );
 const latestHref = $derived(`/knowledge/themes/${encodeURIComponent(themeId)}`);
+
+// A long title is set one size down on a wide screen.
+const isShortTitle = (title: string) =>
+	[...title].length <= (langOf(title) ? 24 : 60);
 
 let theme = $state<ThemePageData | null>(null);
 let curations = $state<ThemeCurationItem[]>([]);
@@ -364,646 +373,562 @@ async function handleResolveQuestion(text: string, hash: string) {
 	<title>{theme ? `${theme.title} - Alt` : "Theme - Alt"}</title>
 </svelte:head>
 
-{#snippet entryBody(text: string, markers: ThemeSourceMarker[])}
-	<p class="entry-sentence">{text}</p>
-	{#if markers.length > 0}
-		<div class="marker-row" data-testid="theme-marker-row">
-			{#each markers as marker (marker.number)}
-				{@const title = sourceTitleOf(marker.source.title, marker.source.url)}
-				<button
-					type="button"
-					class="source-marker"
-					aria-label="Open source {marker.number}: {title}"
-					onclick={() => openSourceAt(marker.sourceIndex)}
-				>[{marker.number}]</button>
-			{/each}
-		</div>
-	{/if}
-{/snippet}
-
-<div class="theme-page">
+<div class="a-page">
 	{#if loadState !== "not-found"}
-		<nav class="back-nav" aria-label="Breadcrumb">
-			<a href="/knowledge" class="quiet-link" data-testid="theme-back-link">
-				Themes
-			</a>
-		</nav>
+		<BackHeader label="Themes" href="/knowledge" data-testid="theme-back">
+			{#snippet aside()}
+				{#if theme}
+					<span class="t-meta slate" data-testid="theme-meta">
+						{[`Version ${theme.version}`, formatDate(theme.createdAt)]
+							.filter(Boolean)
+							.join(" · ")}
+					</span>
+				{/if}
+			{/snippet}
+		</BackHeader>
 	{/if}
 
 	{#if loadState === "loading"}
-		<div class="state-block state-loading" data-testid="theme-loading">
-			<span class="loading-dot" aria-hidden="true"></span>
-			<span class="state-text">Loading theme...</span>
-		</div>
+		<StateBlock state="loading" label="Loading this theme" testId="theme-loading" />
 	{:else if loadState === "not-found"}
-		<div class="state-block" data-testid="theme-not-found">
-			<p class="empty-sentence">This theme does not exist.</p>
-			<a href="/knowledge" class="quiet-link" data-testid="theme-back-link">
-				Themes
-			</a>
-		</div>
+		<StateBlock
+			state="empty"
+			title="This theme does not exist."
+			testId="theme-not-found"
+		>
+			{#snippet actions()}
+				<Button variant="quiet" href="/knowledge">Themes</Button>
+			{/snippet}
+		</StateBlock>
 	{:else if loadState === "error"}
-		<div class="state-block state-error" role="alert" data-testid="theme-error">
-			<p class="error-text">Could not load theme.</p>
-			<button
-				type="button"
-				class="quiet-btn"
-				data-testid="theme-retry"
-				onclick={() => void loadThemePage(themeId, requestedVersion)}
-			>
-				Retry
-			</button>
-		</div>
+		<StateBlock
+			state="error"
+			title="Could not load this theme."
+			text="What you saved here is kept."
+			testId="theme-error"
+			onretry={() => void loadThemePage(themeId, requestedVersion)}
+		/>
 	{:else if theme && curationView}
-		<header class="theme-header">
-			<h1 class="theme-title">{theme.title}</h1>
-			<p class="theme-meta" data-testid="theme-meta">
-				{formatThemePageMeta(
-					theme.version,
-					theme.latestVersion,
-					theme.createdAt,
-					theme.sources.length,
-				)}
-			</p>
-			{#if theme.version < theme.latestVersion}
-				<p class="older-notice" data-testid="theme-older-notice">
-					<span>You are reading an older version.</span>
-					<a href={latestHref} class="inline-mono-link">Latest</a>
-				</p>
-			{/if}
+		<div class="columns">
+			<div class="main">
+				<header>
+					<h1
+						class="t-title theme-title"
+						class:is-short={isShortTitle(theme.title)}
+						lang={langOf(theme.title)}
+					>
+						{theme.title}
+					</h1>
+					<p class="t-meta slate built">
+						Built from {formatArticles(theme.sources.length)} you have read
+					</p>
+					{#if theme.version < theme.latestVersion}
+						<div class="notice">
+							<Notice tone="warn" data-testid="theme-older-notice">
+								You are reading an older version.
+								{#snippet action()}
+									<Button variant="quiet" href={latestHref}>Latest</Button>
+								{/snippet}
+							</Notice>
+						</div>
+					{/if}
 
-			<div class="header-toolbar">
-				<button
-					type="button"
-					class="quiet-btn"
-					data-testid="theme-add-curation-toggle"
-					onclick={() => {
-						showAddComposer = !showAddComposer;
-						curationError = null;
-					}}
-				>
-					{showAddComposer ? "Close note composer" : "+ Add question or note"}
-				</button>
-			</div>
-
-			{#if showAddComposer}
-				<form
-					class="curation-composer"
-					data-testid="theme-add-curation-form"
-					onsubmit={(e) => {
-						e.preventDefault();
-						void handleAddCuration();
-					}}
-				>
-					<div class="composer-modes" role="group" aria-label="Item type">
-						<button
-							type="button"
-							class="mode-pill"
-							class:mode-pill--active={addMode === "question"}
-							onclick={() => (addMode = "question")}
-						>
-							Question
-						</button>
-						<button
-							type="button"
-							class="mode-pill"
-							class:mode-pill--active={addMode === "note"}
-							onclick={() => (addMode = "note")}
-						>
-							Note
-						</button>
-					</div>
-					<input
-						type="text"
-						class="composer-input"
-						maxlength={MAX_CURATION_TEXT_LENGTH}
-						placeholder={addMode === "question"
-							? "Add an open question to explore…"
-							: "Add a seed note or hypothesis…"}
-						bind:value={addText}
-					/>
-					<div class="composer-actions">
-						<button
-							type="submit"
-							class="primary-mini-btn"
-							disabled={isSubmittingAdd || !addText.trim()}
-						>
-							{isSubmittingAdd ? "Saving…" : "Save"}
-						</button>
+					<div class="header-toolbar">
 						<button
 							type="button"
 							class="quiet-btn"
+							data-testid="theme-add-curation-toggle"
 							onclick={() => {
-								showAddComposer = false;
-								addText = "";
+								showAddComposer = !showAddComposer;
+								curationError = null;
 							}}
 						>
-							Cancel
+							{showAddComposer ? "Close note composer" : "+ Add question or note"}
 						</button>
 					</div>
-				</form>
-			{/if}
-		</header>
 
-		{#if curationError}
-			<p class="curation-error" role="alert" data-testid="theme-curation-error">
-				{curationError}
-			</p>
-		{/if}
-
-		{#if readerItemsFailed}
-			<div class="curation-error" role="alert" data-testid="theme-reader-items-error">
-				Could not load your pins, questions and notes for this theme.
-				<button
-					type="button"
-					class="quiet-btn"
-					onclick={() => theme && void loadReaderItems(theme)}
-				>
-					Retry
-				</button>
-			</div>
-		{/if}
-
-		{#if theme.keyPoints.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-key-points"
-				data-testid="theme-section-key-points"
-			>
-				<div class="section-head">
-					<h2 id="heading-key-points" class="section-heading">Key points</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each curationView.visibleKeyPoints as row (row.hash + row.item.text)}
-						{@const markers = resolveSourceMarkers(
-							row.item.sourceArticleIds,
-							theme.sources,
-						)}
-						<li
-							class="entry-row"
-							class:entry-row--pinned={Boolean(row.pinCuration)}
-							data-testid="theme-keypoint-row"
+					{#if showAddComposer}
+						<form
+							class="curation-composer"
+							data-testid="theme-add-curation-form"
+							onsubmit={(e) => {
+								e.preventDefault();
+								void handleAddCuration();
+							}}
 						>
-							{#if row.pinCuration}
-								<span class="status-tag">Pinned</span>
-							{/if}
-							{@render entryBody(row.item.text, markers)}
-							<div class="entry-actions" data-testid="theme-keypoint-actions">
+							<div class="composer-modes" role="group" aria-label="Item type">
 								<button
 									type="button"
-									class="quiet-btn"
-									aria-pressed={Boolean(row.pinCuration)}
-									disabled={isPending(`kp:${row.hash}`)}
-									onclick={() =>
-										void handleTogglePin(
-											row.item.text,
-											row.hash,
-											row.pinCurations,
-										)}
+									class="mode-pill"
+									class:mode-pill--active={addMode === "question"}
+									onclick={() => (addMode = "question")}
 								>
-									{row.pinCuration ? "Pinned" : "Pin"}
+									Question
 								</button>
 								<button
 									type="button"
-									class="quiet-btn"
-									disabled={isPending(`kp:${row.hash}`)}
-									onclick={() =>
-										void handleDismissKeyPoint(
-											row.item.text,
-											row.hash,
-											row.pinCurations,
-										)}
+									class="mode-pill"
+									class:mode-pill--active={addMode === "note"}
+									onclick={() => (addMode = "note")}
 								>
-									Dismiss
+									Note
 								</button>
 							</div>
-						</li>
-					{/each}
-				</ul>
+							<input
+								type="text"
+								class="composer-input"
+								maxlength={MAX_CURATION_TEXT_LENGTH}
+								placeholder={addMode === "question"
+									? "Add an open question to explore…"
+									: "Add a seed note or hypothesis…"}
+								bind:value={addText}
+							/>
+							<div class="composer-actions">
+								<button
+									type="submit"
+									class="primary-mini-btn"
+									disabled={isSubmittingAdd || !addText.trim()}
+								>
+									{isSubmittingAdd ? "Saving…" : "Save"}
+								</button>
+								<button
+									type="button"
+									class="quiet-btn"
+									onclick={() => {
+										showAddComposer = false;
+										addText = "";
+									}}
+								>
+									Cancel
+								</button>
+							</div>
+						</form>
+					{/if}
+				</header>
 
-				{#if curationView.dismissedKeyPoints.length > 0}
-					<div class="dismissed-drawer">
-						<button
-							type="button"
-							class="quiet-btn"
-							data-testid="theme-toggle-dismissed"
-							onclick={() => (showDismissed = !showDismissed)}
-						>
-							{showDismissed
-								? "Hide dismissed"
-								: `Show ${curationView.dismissedKeyPoints.length} dismissed`}
-						</button>
-						{#if showDismissed}
-							<ul class="dismissed-list" data-testid="theme-dismissed-list">
-								{#each curationView.dismissedKeyPoints as row (row.dismissCuration.curationId)}
-									<li class="dismissed-row">
-										<span class="dismissed-text">{row.item.text}</span>
+				{#if curationError}
+					<p class="curation-error" role="alert" data-testid="theme-curation-error">
+						{curationError}
+					</p>
+				{/if}
+
+				{#if readerItemsFailed}
+					<div class="notice">
+						<Notice tone="warn" data-testid="theme-reader-items-error">
+							Could not load your pins, questions and notes for this theme.
+							{#snippet action()}
+								<Button
+									variant="quiet"
+									onclick={() => theme && void loadReaderItems(theme)}
+								>
+									Retry
+								</Button>
+							{/snippet}
+						</Notice>
+					</div>
+				{/if}
+
+				{#if theme.whatChanged.length > 0}
+					<Section title="What changed" data-testid="theme-section-what-changed">
+						<ul class="changes">
+							{#each theme.whatChanged as item, idx (idx)}
+								<li>
+									<ThemeText
+										text={item.text}
+										sourceArticleIds={item.sourceArticleIds}
+										sources={theme.sources}
+										onopen={openSourceAt}
+									/>
+								</li>
+							{/each}
+						</ul>
+					</Section>
+				{/if}
+
+				{#if theme.keyPoints.length > 0}
+					<Section title="Key points" data-testid="theme-section-key-points">
+						<ul class="sentence-list">
+							{#each curationView.visibleKeyPoints as row (row.hash + row.item.text)}
+								<li
+									class="entry-row"
+									class:entry-row--pinned={Boolean(row.pinCuration)}
+									data-testid="theme-keypoint-row"
+								>
+									{#if row.pinCuration}
+										<span class="status-tag">Pinned</span>
+									{/if}
+									<ThemeText
+										text={row.item.text}
+										sourceArticleIds={row.item.sourceArticleIds}
+										sources={theme.sources}
+										onopen={openSourceAt}
+									/>
+									<div class="entry-actions" data-testid="theme-keypoint-actions">
+										<button
+											type="button"
+											class="quiet-btn"
+											aria-pressed={Boolean(row.pinCuration)}
+											disabled={isPending(`kp:${row.hash}`)}
+											onclick={() =>
+												void handleTogglePin(
+													row.item.text,
+													row.hash,
+													row.pinCurations,
+												)}
+										>
+											{row.pinCuration ? "Pinned" : "Pin"}
+										</button>
 										<button
 											type="button"
 											class="quiet-btn"
 											disabled={isPending(`kp:${row.hash}`)}
 											onclick={() =>
-												void handleRemoveCurations(
-													row.dismissCurations.map((c) => c.curationId),
-													`kp:${row.hash}`,
+												void handleDismissKeyPoint(
+													row.item.text,
+													row.hash,
+													row.pinCurations,
 												)}
 										>
-											Restore
+											Dismiss
 										</button>
-									</li>
-								{/each}
-							</ul>
+									</div>
+								</li>
+							{/each}
+						</ul>
+
+						{#if curationView.dismissedKeyPoints.length > 0}
+							<div class="dismissed-drawer">
+								<button
+									type="button"
+									class="quiet-btn"
+									data-testid="theme-toggle-dismissed"
+									onclick={() => (showDismissed = !showDismissed)}
+								>
+									{showDismissed
+										? "Hide dismissed"
+										: `Show ${curationView.dismissedKeyPoints.length} dismissed`}
+								</button>
+								{#if showDismissed}
+									<ul class="dismissed-list" data-testid="theme-dismissed-list">
+										{#each curationView.dismissedKeyPoints as row (row.dismissCuration.curationId)}
+											<li class="dismissed-row">
+												<span class="dismissed-text">{row.item.text}</span>
+												<button
+													type="button"
+													class="quiet-btn"
+													disabled={isPending(`kp:${row.hash}`)}
+													onclick={() =>
+														void handleRemoveCurations(
+															row.dismissCurations.map((c) => c.curationId),
+															`kp:${row.hash}`,
+														)}
+												>
+													Restore
+												</button>
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							</div>
 						{/if}
-					</div>
+					</Section>
 				{/if}
-			</section>
-		{/if}
 
-		{#if theme.timeline.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-timeline"
-				data-testid="theme-section-timeline"
-			>
-				<div class="section-head">
-					<h2 id="heading-timeline" class="section-heading">Timeline</h2>
-				</div>
-				<ul class="timeline-list">
-					{#each theme.timeline as entry, idx (idx)}
-						{@const markers = resolveSourceMarkers(
-							entry.sourceArticleIds,
-							theme.sources,
-						)}
-						{@const formattedDate = formatCalendarDate(entry.date)}
-						<li
-							class="entry-row timeline-row"
-							class:entry-row--has-markers={markers.length > 0}
-						>
-							{#if formattedDate}
-								<span class="timeline-date">{formattedDate}</span>
-							{/if}
-							<div class="timeline-body">
-								{@render entryBody(entry.text, markers)}
-							</div>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
+				{#if theme.timeline.length > 0}
+					<ThemeTimeline
+						entries={theme.timeline}
+						sources={theme.sources}
+						onopen={openSourceAt}
+					/>
+				{/if}
+			</div>
 
-		{#if theme.whatChanged.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-what-changed"
-				data-testid="theme-section-what-changed"
-			>
-				<div class="section-head">
-					<h2 id="heading-what-changed" class="section-heading">What changed</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each theme.whatChanged as item, idx (idx)}
-						{@const markers = resolveSourceMarkers(
-							item.sourceArticleIds,
-							theme.sources,
-						)}
-						<li
-							class="entry-row"
-							class:entry-row--has-markers={markers.length > 0}
-						>
-							{@render entryBody(item.text, markers)}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
+			<div class="side">
+				{#if curationView.openQuestionRows.length > 0}
+					<Section title="Open questions" data-testid="theme-section-open-questions">
+						<ul class="sentence-list">
+							{#each curationView.openQuestionRows as row (row.userCurationId ?? row.hash + row.text)}
+								<li
+									class="entry-row"
+									class:entry-row--resolved={Boolean(row.resolvedCuration)}
+									data-testid="theme-open-question-row"
+								>
+									<div class="question-badges">
+										{#if row.isUserAdded}
+											<span class="status-tag">Your question</span>
+										{/if}
+										{#if row.resolvedCuration}
+											<span class="status-tag status-tag--resolved">Resolved</span>
+										{/if}
+									</div>
+									<ThemeText
+										text={row.text}
+										sourceArticleIds={row.sourceArticleIds}
+										sources={theme.sources}
+										onopen={openSourceAt}
+									/>
 
-		{#if curationView.openQuestionRows.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-open-questions"
-				data-testid="theme-section-open-questions"
-			>
-				<div class="section-head">
-					<h2 id="heading-open-questions" class="section-heading">
-						Open questions
-					</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each curationView.openQuestionRows as row (row.userCurationId ?? row.hash + row.text)}
-						{@const markers = resolveSourceMarkers(
-							row.sourceArticleIds,
-							theme.sources,
-						)}
-						<li
-							class="entry-row"
-							class:entry-row--resolved={Boolean(row.resolvedCuration)}
-							data-testid="theme-open-question-row"
-						>
-							<div class="question-badges">
-								{#if row.isUserAdded}
-									<span class="status-tag">Your question</span>
-								{/if}
-								{#if row.resolvedCuration}
-									<span class="status-tag status-tag--resolved">Resolved</span>
-								{/if}
-							</div>
-							{@render entryBody(row.text, markers)}
-
-							{#if row.resolvedCuration}
-								{#if row.resolvedCuration.userNote}
-									<p class="resolution-note">
-										{row.resolvedCuration.userNote}
-									</p>
-								{/if}
-								<div class="entry-actions">
-									<button
-										type="button"
-										class="quiet-btn"
-										disabled={isPending(`oq:${row.hash}`)}
-										onclick={() =>
-											void handleRemoveCurations(
-												row.resolvedCurations.map((c) => c.curationId),
-												`oq:${row.hash}`,
-											)}
-									>
-										Reopen
-									</button>
-									{#if row.userCurationId}
-										<button
-											type="button"
-											class="quiet-btn"
-											disabled={isPending(`cur:${row.userCurationId}`)}
-											onclick={() =>
-												void handleRemoveCuration(row.userCurationId ?? "")}
-										>
-											Remove
-										</button>
-									{/if}
-								</div>
-							{:else}
-								<div class="entry-actions">
-									<a
-										href={buildThemeAugurHref({
-											question: row.text,
-											themeId: theme.themeId,
-											themeTitle: theme.title,
-										})}
-										class="quiet-link"
-									>
-										Ask Augur
-									</a>
-									<button
-										type="button"
-										class="quiet-btn"
-										onclick={() => {
-											if (resolvingQuestionHash === row.hash) {
-												closeResolve();
-												return;
-											}
-											resolvingQuestionHash = row.hash;
-											resolveNote = "";
-										}}
-									>
-										Resolve
-									</button>
-									{#if row.userCurationId}
-										<button
-											type="button"
-											class="quiet-btn"
-											disabled={isPending(`cur:${row.userCurationId}`)}
-											onclick={() =>
-												void handleRemoveCuration(row.userCurationId ?? "")}
-										>
-											Remove
-										</button>
-									{/if}
-								</div>
-
-								{#if resolvingQuestionHash === row.hash}
-									<form
-										class="resolve-form"
-										onsubmit={(e) => {
-											e.preventDefault();
-											void handleResolveQuestion(row.text, row.hash);
-										}}
-									>
-										<input
-											type="text"
-											class="composer-input"
-											maxlength={MAX_CURATION_TEXT_LENGTH}
-											placeholder="Optional resolution note…"
-											bind:value={resolveNote}
-										/>
-										<div class="composer-actions">
-											<button
-												type="submit"
-												class="primary-mini-btn"
-												disabled={isSubmittingResolve}
-											>
-												Mark resolved
-											</button>
+									{#if row.resolvedCuration}
+										{#if row.resolvedCuration.userNote}
+											<p class="resolution-note">
+												{row.resolvedCuration.userNote}
+											</p>
+										{/if}
+										<div class="entry-actions">
 											<button
 												type="button"
 												class="quiet-btn"
-												onclick={() => closeResolve()}
+												disabled={isPending(`oq:${row.hash}`)}
+												onclick={() =>
+													void handleRemoveCurations(
+														row.resolvedCurations.map((c) => c.curationId),
+														`oq:${row.hash}`,
+													)}
 											>
-												Cancel
+												Reopen
 											</button>
+											{#if row.userCurationId}
+												<button
+													type="button"
+													class="quiet-btn"
+													disabled={isPending(`cur:${row.userCurationId}`)}
+													onclick={() =>
+														void handleRemoveCuration(row.userCurationId ?? "")}
+												>
+													Remove
+												</button>
+											{/if}
 										</div>
-									</form>
-								{/if}
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
+									{:else}
+										<div class="entry-actions">
+											<a
+												href={buildThemeAugurHref({
+													question: row.text,
+													themeId: theme.themeId,
+													themeTitle: theme.title,
+												})}
+												class="quiet-link"
+											>
+												Ask Augur
+											</a>
+											<button
+												type="button"
+												class="quiet-btn"
+												onclick={() => {
+													if (resolvingQuestionHash === row.hash) {
+														closeResolve();
+														return;
+													}
+													resolvingQuestionHash = row.hash;
+													resolveNote = "";
+												}}
+											>
+												Resolve
+											</button>
+											{#if row.userCurationId}
+												<button
+													type="button"
+													class="quiet-btn"
+													disabled={isPending(`cur:${row.userCurationId}`)}
+													onclick={() =>
+														void handleRemoveCuration(row.userCurationId ?? "")}
+												>
+													Remove
+												</button>
+											{/if}
+										</div>
 
-		{#if curationView.promotedInsights.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-promoted-insights"
-				data-testid="theme-section-promoted-insights"
-			>
-				<div class="section-head">
-					<h2 id="heading-promoted-insights" class="section-heading">
-						Promoted from Augur
-					</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each curationView.promotedInsights as insight (insight.curationId)}
-						<li class="entry-row">
-							{#if insight.targetText}
-								<p class="insight-question">{insight.targetText}</p>
-							{/if}
-							{#if insight.userNote}
-								<p class="entry-sentence">{insight.userNote}</p>
-							{/if}
-							<div class="entry-actions">
-								{#if insight.augurConversationId}
-									<a
-										href={promotedThreadHref(insight.augurConversationId)}
-										class="quiet-link"
-									>
-										Open thread
-									</a>
-								{/if}
-								<button
-									type="button"
-									class="quiet-btn"
-									disabled={isPending(`cur:${insight.curationId}`)}
-									onclick={() => void handleRemoveCuration(insight.curationId)}
-								>
-									Remove
-								</button>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		{#if curationView.seedNotes.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-seed-notes"
-				data-testid="theme-section-seed-notes"
-			>
-				<div class="section-head">
-					<h2 id="heading-seed-notes" class="section-heading">Your notes</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each curationView.seedNotes as seed (seed.curationId)}
-						<li class="entry-row">
-							<p class="entry-sentence">{seed.targetText}</p>
-							<div class="entry-actions">
-								<button
-									type="button"
-									class="quiet-btn"
-									onclick={() => void handleRemoveCuration(seed.curationId)}
-								>
-									Remove
-								</button>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		{#if sourceAnnotations.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-source-takeaways"
-				data-testid="theme-section-takeaways"
-			>
-				<div class="section-head">
-					<h2 id="heading-source-takeaways" class="section-heading">
-						Your takeaways
-					</h2>
-				</div>
-				<ul class="sentence-list">
-					{#each sourceAnnotations as ann (ann.annotationId)}
-						{@const sourceIdx = sourceIndexById.get(ann.articleId)}
-						{@const src =
-							sourceIdx !== undefined ? theme.sources[sourceIdx] : undefined}
-						<li class="entry-row">
-							<TakeawayEntry
-								stance={ann.stance}
-								note={ann.note}
-								excerpt={ann.excerpt}
-								title={src ? sourceTitleOf(src.title, src.url) : null}
-								sourceLabel={src ? sourceHostOf(src.url) : null}
-								savedAt={ann.createdAt}
-							>
-								{#snippet actions()}
-									{#if sourceIdx !== undefined}
-										<button type="button" onclick={() => openSourceAt(sourceIdx)}>
-											Open source [{sourceIdx + 1}]
-										</button>
+										{#if resolvingQuestionHash === row.hash}
+											<form
+												class="resolve-form"
+												onsubmit={(e) => {
+													e.preventDefault();
+													void handleResolveQuestion(row.text, row.hash);
+												}}
+											>
+												<input
+													type="text"
+													class="composer-input"
+													maxlength={MAX_CURATION_TEXT_LENGTH}
+													placeholder="Optional resolution note…"
+													bind:value={resolveNote}
+												/>
+												<div class="composer-actions">
+													<button
+														type="submit"
+														class="primary-mini-btn"
+														disabled={isSubmittingResolve}
+													>
+														Mark resolved
+													</button>
+													<button
+														type="button"
+														class="quiet-btn"
+														onclick={() => closeResolve()}
+													>
+														Cancel
+													</button>
+												</div>
+											</form>
+										{/if}
 									{/if}
-								{/snippet}
-							</TakeawayEntry>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
+								</li>
+							{/each}
+						</ul>
+					</Section>
+				{/if}
 
-		{#if theme.sources.length > 0}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-sources"
-				data-testid="theme-section-sources"
-			>
-				<div class="section-head">
-					<h2 id="heading-sources" class="section-heading">Sources</h2>
-				</div>
-				<ol class="sources-list">
-					{#each theme.sources as source, index (source.articleId)}
-						<li class="source-list-item">
-							<button
-								type="button"
-								class="source-row"
-								data-testid="theme-source-row"
-								onclick={() => openSourceAt(index)}
-							>
-								<span class="source-index">[{index + 1}]</span>
-								<span class="source-title">
-									{sourceTitleOf(source.title, source.url)}
-								</span>
-							</button>
-						</li>
-					{/each}
-				</ol>
-			</section>
-		{/if}
+				{#if curationView.promotedInsights.length > 0}
+					<Section title="Promoted from Augur" data-testid="theme-section-promoted-insights">
+						<ul class="sentence-list">
+							{#each curationView.promotedInsights as insight (insight.curationId)}
+								<li class="entry-row">
+									{#if insight.targetText}
+										<p class="insight-question">{insight.targetText}</p>
+									{/if}
+									{#if insight.userNote}
+										<p class="entry-sentence">{insight.userNote}</p>
+									{/if}
+									<div class="entry-actions">
+										{#if insight.augurConversationId}
+											<a
+												href={promotedThreadHref(insight.augurConversationId)}
+												class="quiet-link"
+											>
+												Open thread
+											</a>
+										{/if}
+										<button
+											type="button"
+											class="quiet-btn"
+											disabled={isPending(`cur:${insight.curationId}`)}
+											onclick={() => void handleRemoveCuration(insight.curationId)}
+										>
+											Remove
+										</button>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</Section>
+				{/if}
 
-		{#if theme.versions.length > 1}
-			<section
-				class="theme-section"
-				aria-labelledby="heading-versions"
-				data-testid="theme-section-versions"
-			>
-				<div class="section-head">
-					<h2 id="heading-versions" class="section-heading">Versions</h2>
-				</div>
-				<ul class="versions-list">
-					{#each theme.versions as ver (ver.version)}
-						{@const label = formatThemeVersionRow(
-							ver.version,
-							ver.createdAt,
-							ver.articleCount,
-						)}
-						<li class="version-row">
-							{#if ver.version === theme.version}
-								<span class="version-current">{label}</span>
-							{:else}
-								<a href={`${latestHref}?version=${ver.version}`} class="version-link">
-									{label}
-								</a>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
+				{#if curationView.seedNotes.length > 0}
+					<Section title="Your notes" data-testid="theme-section-seed-notes">
+						<ul class="sentence-list">
+							{#each curationView.seedNotes as seed (seed.curationId)}
+								<li class="entry-row">
+									<p class="entry-sentence">{seed.targetText}</p>
+									<div class="entry-actions">
+										<button
+											type="button"
+											class="quiet-btn"
+											onclick={() => void handleRemoveCuration(seed.curationId)}
+										>
+											Remove
+										</button>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</Section>
+				{/if}
+
+				{#if sourceAnnotations.length > 0}
+					<Section title="Your takeaways" data-testid="theme-section-takeaways">
+						<ul class="sentence-list">
+							{#each sourceAnnotations as ann (ann.annotationId)}
+								{@const sourceIdx = sourceIndexById.get(ann.articleId)}
+								{@const src =
+									sourceIdx !== undefined ? theme.sources[sourceIdx] : undefined}
+								<li class="entry-row">
+									<TakeawayEntry
+										stance={ann.stance}
+										note={ann.note}
+										excerpt={ann.excerpt}
+										title={src ? sourceTitleOf(src.title, src.url) : null}
+										sourceLabel={src ? sourceHostOf(src.url) : null}
+										savedAt={ann.createdAt}
+									>
+										{#snippet actions()}
+											{#if sourceIdx !== undefined}
+												<button type="button" onclick={() => openSourceAt(sourceIdx)}>
+													Open source [{sourceIdx + 1}]
+												</button>
+											{/if}
+										{/snippet}
+									</TakeawayEntry>
+								</li>
+							{/each}
+						</ul>
+					</Section>
+				{/if}
+
+				{#if theme.sources.length > 0}
+					<ThemeSources sources={theme.sources} onopen={openSourceAt} />
+				{/if}
+
+				{#if theme.versions.length > 1}
+					<ThemeVersions
+						versions={theme.versions}
+						current={theme.version}
+						href={latestHref}
+					/>
+				{/if}
+			</div>
+		</div>
 	{/if}
 </div>
 
 <style>
-	.theme-page {
-		max-width: 42rem;
-		margin: 0 auto;
-		padding: 0.75rem 1.25rem 2.5rem;
-		background: var(--surface-bg);
-		color: var(--alt-charcoal);
-		font-family: var(--font-body);
-		box-sizing: border-box;
+	.columns {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.back-nav {
-		margin-bottom: 0.25rem;
+	.main,
+	.side {
+		min-width: 0;
+	}
+
+	.theme-title {
+		margin-top: var(--space-5);
+	}
+
+	.built {
+		margin-top: var(--space-2);
+	}
+
+	.notice {
+		margin-top: var(--space-3);
+	}
+
+	.changes {
+		display: grid;
+		gap: var(--space-3);
+		margin-top: var(--space-2);
+	}
+
+	@media (width >= 64rem) {
+		.columns {
+			grid-template-columns: minmax(0, var(--measure)) minmax(16rem, 18.75rem);
+			justify-content: space-between;
+			column-gap: var(--space-7);
+			align-items: start;
+		}
+
+		.theme-title {
+			margin-top: var(--space-7);
+		}
+
+		.theme-title.is-short {
+			font-size: var(--text-lead);
+			line-height: var(--text-lead--line-height);
+		}
+
+		.side > :global(.a-section:first-child) {
+			border-top: 0;
+		}
 	}
 
 	.quiet-link,
@@ -1031,33 +956,6 @@ async function handleResolveQuestion(text: string, hash: string) {
 	.quiet-link:active,
 	.quiet-btn:active {
 		color: var(--alt-charcoal);
-	}
-
-	.theme-header {
-		display: flex;
-		flex-direction: column;
-		gap: 0.35rem;
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.theme-title {
-		font-family: var(--font-display);
-		font-size: 1.5rem;
-		font-weight: 700;
-		line-height: 1.2;
-		color: var(--alt-charcoal);
-		margin: 0;
-		overflow-wrap: anywhere;
-	}
-
-	.theme-meta {
-		margin: 0;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		line-height: 1.4;
-		color: var(--alt-ash);
-		overflow-wrap: anywhere;
 	}
 
 	.header-toolbar {
@@ -1142,63 +1040,8 @@ async function handleResolveQuestion(text: string, hash: string) {
 		color: var(--alt-error);
 	}
 
-	.older-notice {
-		margin: 0.25rem 0 0;
-		padding: 0.35rem 0.75rem;
-		border-left: 3px solid var(--alt-charcoal);
-		background: var(--surface-2);
-		font-size: 0.85rem;
-		line-height: 1.4;
-		color: var(--alt-charcoal);
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.35rem;
-	}
-
-	.inline-mono-link {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		min-width: 44px;
-		padding: 0 0.25rem;
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		color: var(--alt-primary);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		touch-action: manipulation;
-	}
-
-	.theme-section {
-		margin-top: 1.35rem;
-	}
-
-	.section-head {
-		padding-bottom: 0.5rem;
-		border-bottom: 1px solid var(--alt-charcoal);
-	}
-
-	.section-heading {
-		font-family: var(--font-body);
-		font-size: 0.78rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
 	.sentence-list,
-	.timeline-list,
-	.versions-list,
 	.dismissed-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-
-	.sources-list {
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -1215,12 +1058,8 @@ async function handleResolveQuestion(text: string, hash: string) {
 		border-left: 2px solid var(--alt-charcoal);
 	}
 
-	.entry-row--resolved .entry-sentence {
+	.entry-row--resolved > :global(p) {
 		color: var(--alt-slate);
-	}
-
-	.entry-row--has-markers {
-		padding-bottom: 0;
 	}
 
 	.entry-row:last-child {
@@ -1299,189 +1138,5 @@ async function handleResolveQuestion(text: string, hash: string) {
 		font-size: 0.88rem;
 		color: var(--alt-ash);
 		overflow-wrap: anywhere;
-	}
-
-	.marker-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0;
-	}
-
-	.source-marker {
-		display: inline-flex;
-		align-items: center;
-		justify-content: flex-start;
-		min-width: 44px;
-		min-height: 44px;
-		padding: 0;
-		border: none;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-slate);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.source-marker:active {
-		color: var(--alt-charcoal);
-	}
-
-	.timeline-row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-	}
-
-	.timeline-date {
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		line-height: 1.55;
-		color: var(--alt-ash);
-		flex-shrink: 0;
-	}
-
-	.timeline-body {
-		min-width: 0;
-	}
-
-	.source-list-item {
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.source-row {
-		width: 100%;
-		min-height: 44px;
-		padding: 0.65rem 0;
-		border: none;
-		background: transparent;
-		text-align: left;
-		display: flex;
-		align-items: baseline;
-		gap: 0.5rem;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.source-row:active .source-title {
-		text-decoration: underline;
-	}
-
-	.source-index {
-		flex-shrink: 0;
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		color: var(--alt-ash);
-	}
-
-	.source-title {
-		min-width: 0;
-		font-family: var(--font-body);
-		font-size: 0.95rem;
-		line-height: 1.4;
-		color: var(--alt-primary);
-		overflow-wrap: anywhere;
-	}
-
-	.version-row {
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.version-current {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		color: var(--alt-charcoal);
-	}
-
-	.version-link {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		min-width: 44px;
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		color: var(--alt-primary);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		touch-action: manipulation;
-	}
-
-	.state-block {
-		padding: 1.5rem 0;
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.state-loading {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.loading-dot {
-		width: 8px;
-		height: 8px;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.state-text {
-		font-size: 0.85rem;
-		color: var(--alt-slate);
-	}
-
-	.state-error {
-		border-left: 3px solid var(--alt-error);
-		padding-left: 0.75rem;
-	}
-
-	.error-text {
-		margin: 0 0 0.5rem;
-		font-size: 0.85rem;
-		color: var(--alt-error);
-	}
-
-	.empty-sentence {
-		margin: 0 0 0.5rem;
-		font-size: 0.92rem;
-		color: var(--alt-slate);
-	}
-
-	@media (min-width: 30rem) {
-		.timeline-row {
-			display: grid;
-			grid-template-columns: 7rem minmax(0, 1fr);
-			column-gap: 0.75rem;
-			align-items: baseline;
-		}
-
-		.timeline-date {
-			grid-column: 1;
-		}
-
-		.timeline-body {
-			grid-column: 2;
-		}
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.loading-dot {
-			animation: none;
-			opacity: 0.6;
-		}
 	}
 </style>

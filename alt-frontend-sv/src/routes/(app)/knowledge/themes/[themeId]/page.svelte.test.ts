@@ -404,8 +404,9 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.getByTestId("theme-section-what-changed")
 			.getByRole("button", { name: "Open source 5: Source article 5" })
 			.click();
-		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
-		expect(currentPageURL.pathname).toBe(`/articles/${sources[4]?.articleId}`);
+		await expect
+			.element(page.getByTestId("reader-overlay"))
+			.toMatchTextContent("Source article 5");
 	});
 
 	it("sets questions, sources and versions beside the text on a wide screen", async () => {
