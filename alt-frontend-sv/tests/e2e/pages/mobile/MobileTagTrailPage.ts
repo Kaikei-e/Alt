@@ -10,8 +10,6 @@ export class MobileTagTrailPage extends BasePage {
 	readonly refreshButton: Locator;
 	readonly tagButtons: Locator;
 	readonly articleList: Locator;
-	readonly backButton: Locator;
-	readonly welcomeState: Locator;
 	readonly generatingTags: Locator;
 	readonly errorMessage: Locator;
 
@@ -20,16 +18,14 @@ export class MobileTagTrailPage extends BasePage {
 
 		this.feedTitle = page.getByRole("heading").first();
 		this.refreshButton = page.getByRole("button", {
-			name: /another random feed/i,
+			name: "Another article",
 		});
 		this.tagButtons = page.getByRole("button").filter({
 			hasNotText: /new random feed|back|open floating/i,
 		});
 		this.articleList = page.getByRole("list");
-		this.backButton = page.getByRole("button", { name: /back/i });
-		this.welcomeState = page.getByText(/start your tag trail/i);
 		this.generatingTags = page.getByText(/generating tags/i);
-		this.errorMessage = page.getByText(/error|failed/i).first();
+		this.errorMessage = page.getByText(/could not/i).first();
 	}
 
 	get url(): string {
@@ -40,9 +36,9 @@ export class MobileTagTrailPage extends BasePage {
 	 * Wait for feed to load.
 	 */
 	async waitForFeedLoaded(): Promise<void> {
-		await expect(
-			this.feedTitle.or(this.welcomeState).or(this.errorMessage).first(),
-		).toBeVisible({ timeout: 15000 });
+		await expect(this.feedTitle.or(this.errorMessage).first()).toBeVisible({
+			timeout: 15000,
+		});
 	}
 
 	/**
