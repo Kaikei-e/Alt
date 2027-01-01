@@ -80,7 +80,7 @@ describe("/settings/feeds page inflow integration", () => {
 		});
 
 		await expect
-			.element(page.getByRole("heading", { name: "Inflow, last 30 days" }))
+			.element(page.getByRole("heading", { level: 1, name: "Feeds" }))
 			.toBeVisible();
 		const row = page.getByTestId("inflow-row").first();
 		await expect.element(row).toBeVisible();
@@ -121,6 +121,11 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 		isSubscribed: true,
 		createdAt: "2026-04-01T00:00:00Z",
 	};
+	const subscribe = () =>
+		page.getByRole("button", { name: "Subscribe to feed" });
+	const unsubscribe = () =>
+		page.getByRole("button", { name: "Unsubscribe from feed" });
+	const UNFOLLOWED = { ...SUBSCRIBED, isSubscribed: false };
 	const VIEWPORTS = [
 		{ name: "desktop", width: 1280, height: 800 },
 		{ name: "mobile", width: 393, height: 851 },
@@ -154,18 +159,16 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 			await render(Page, { data: { feedLinks: FEED_LINKS } });
 
 			await expect.element(subscriptionAlert()).toBeInTheDocument();
-			expect(page.getByRole("switch").elements()).toHaveLength(0);
+			expect(subscribe().elements()).toHaveLength(0);
 
 			await subscriptionAlert().getByRole("button", { name: "Retry" }).click();
 
-			await expect
-				.element(page.getByRole("switch", { name: "Unsubscribe" }))
-				.toBeInTheDocument();
+			await expect.element(unsubscribe()).toBeInTheDocument();
 			expect(subscriptionAlert().elements()).toHaveLength(0);
 		},
 	);
 
-	it("does not offer the switch before the subscriptions have arrived", async () => {
+	it("does not offer to subscribe before the subscriptions have arrived", async () => {
 		let deliver: (subscriptions: (typeof SUBSCRIBED)[]) => void = () => {};
 		vi.mocked(listSubscriptionsClient).mockImplementationOnce(
 			() => new Promise((resolve) => (deliver = resolve)),
@@ -174,29 +177,27 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 		await page.viewport(1280, 800);
 		await render(Page, { data: { feedLinks: FEED_LINKS } });
 		await expect
-			.element(page.getByText("https://example.com/feed.xml").first())
+			.element(page.getByText("example.com").first())
 			.toBeInTheDocument();
-		expect(page.getByRole("switch").elements()).toHaveLength(0);
+		expect(subscribe().elements()).toHaveLength(0);
 
-		deliver([SUBSCRIBED]);
+		deliver([UNFOLLOWED]);
 
-		await expect
-			.element(page.getByRole("switch", { name: "Unsubscribe" }))
-			.toBeInTheDocument();
+		await expect.element(subscribe()).toBeInTheDocument();
 	});
 
-	it("stops offering the switch when a failed change cannot be checked", async () => {
+	it("stops offering to subscribe when a failed change cannot be checked", async () => {
 		vi.mocked(listSubscriptionsClient)
-			.mockResolvedValueOnce([SUBSCRIBED])
+			.mockResolvedValueOnce([UNFOLLOWED])
 			.mockRejectedValueOnce(new Error("upstream"));
-		vi.mocked(unsubscribeClient).mockRejectedValueOnce(new Error("upstream"));
+		vi.mocked(subscribeClient).mockRejectedValueOnce(new Error("upstream"));
 
 		await page.viewport(1280, 800);
 		await render(Page, { data: { feedLinks: FEED_LINKS } });
-		await page.getByRole("switch", { name: "Unsubscribe" }).click();
+		await subscribe().click();
 
 		await expect.element(subscriptionAlert()).toBeInTheDocument();
-		expect(page.getByRole("switch").elements()).toHaveLength(0);
+		expect(subscribe().elements()).toHaveLength(0);
 	});
 
 	it("follows a feed that is missing from the loaded subscriptions", async () => {
@@ -205,11 +206,9 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 
 		await page.viewport(1280, 800);
 		await render(Page, { data: { feedLinks: FEED_LINKS } });
-		await page.getByRole("switch", { name: "Subscribe" }).click();
+		await subscribe().click();
 
-		await expect
-			.element(page.getByRole("switch", { name: "Unsubscribe" }))
-			.toBeInTheDocument();
+		await expect.element(unsubscribe()).toBeInTheDocument();
 		expect(subscribeClient).toHaveBeenCalledWith(SUBSCRIBED.id);
 	});
 
@@ -245,16 +244,24 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 		}
 
 		const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
-		const switchOf = (index: number) => page.getByRole("switch").nth(index);
+		const rowOf = (index: number) => page.getByTestId("inflow-row").nth(index);
+		const followed = (index: number) =>
+			rowOf(index).getByRole("button", { name: "Unsubscribe from feed" });
+		const offered = (index: number) =>
+			rowOf(index).getByRole("button", { name: "Subscribe to feed" });
 		const off = (subscription: typeof SUBSCRIBED) => ({
 			...subscription,
 			isSubscribed: false,
 		});
+		const on = (subscription: typeof SUBSCRIBED) => ({
+			...subscription,
+			isSubscribed: true,
+		});
 
 		beforeEach(async () => {
 			vi.mocked(listSubscriptionsClient).mockResolvedValueOnce([
-				SUBSCRIBED,
-				SECOND,
+				off(SUBSCRIBED),
+				off(SECOND),
 			]);
 			await page.viewport(1280, 800);
 		});
@@ -262,62 +269,62 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 		it.each(["an older list", "a failure"])(
 			"keeps the newest subscriptions when an earlier reload brings %s late",
 			async (late) => {
-				vi.mocked(unsubscribeClient).mockRejectedValue(new Error("upstream"));
+				vi.mocked(subscribeClient).mockRejectedValue(new Error("upstream"));
 				const earlier = heldSubscriptions();
 				vi.mocked(listSubscriptionsClient).mockResolvedValueOnce([
-					SUBSCRIBED,
-					off(SECOND),
+					off(SUBSCRIBED),
+					on(SECOND),
 				]);
 
 				await render(Page, { data: { feedLinks: LINKS } });
-				await switchOf(0).click();
-				await switchOf(1).click();
-				await expect.element(switchOf(1)).not.toBeChecked();
+				await offered(0).click();
+				await offered(1).click();
+				await expect.element(followed(1)).toBeInTheDocument();
 
 				if (late === "a failure") earlier.fail();
-				else earlier.answer([SUBSCRIBED, SECOND]);
+				else earlier.answer([off(SUBSCRIBED), off(SECOND)]);
 				await settle();
 
 				expect(subscriptionAlert().elements()).toHaveLength(0);
-				await expect.element(switchOf(0)).toBeChecked();
-				await expect.element(switchOf(1)).not.toBeChecked();
+				await expect.element(offered(0)).toBeInTheDocument();
+				await expect.element(followed(1)).toBeInTheDocument();
 			},
 		);
 
 		it("keeps a change that succeeded while the reload after a failed one was open", async () => {
-			vi.mocked(unsubscribeClient)
+			vi.mocked(subscribeClient)
 				.mockRejectedValueOnce(new Error("upstream"))
 				.mockResolvedValueOnce("ok");
 			const reload = heldSubscriptions();
 			vi.mocked(listSubscriptionsClient).mockResolvedValue([
-				SUBSCRIBED,
-				off(SECOND),
+				off(SUBSCRIBED),
+				on(SECOND),
 			]);
 
 			await render(Page, { data: { feedLinks: LINKS } });
-			await switchOf(0).click();
-			await switchOf(1).click();
-			await expect.element(switchOf(1)).not.toBeChecked();
+			await offered(0).click();
+			await offered(1).click();
+			await expect.element(followed(1)).toBeInTheDocument();
 
-			reload.answer([SUBSCRIBED, SECOND]);
+			reload.answer([off(SUBSCRIBED), off(SECOND)]);
 			await settle();
 
-			await expect.element(switchOf(0)).toBeChecked();
-			await expect.element(switchOf(1)).not.toBeChecked();
+			await expect.element(offered(0)).toBeInTheDocument();
+			await expect.element(followed(1)).toBeInTheDocument();
 		});
 	});
 
 	it.each(VIEWPORTS)(
 		"announces a failed change, and drops the message once the change goes through on $name",
 		async ({ width, height }) => {
-			vi.mocked(listSubscriptionsClient).mockResolvedValue([SUBSCRIBED]);
-			vi.mocked(unsubscribeClient)
+			vi.mocked(listSubscriptionsClient).mockResolvedValue([UNFOLLOWED]);
+			vi.mocked(subscribeClient)
 				.mockRejectedValueOnce(new Error("The change was not saved."))
 				.mockResolvedValueOnce("ok");
 
 			await page.viewport(width, height);
 			await render(Page, { data: { feedLinks: FEED_LINKS } });
-			await page.getByRole("switch", { name: "Unsubscribe" }).click();
+			await subscribe().click();
 
 			await expect
 				.element(page.getByText("The change was not saved."))
@@ -327,10 +334,8 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 				.filter({ hasText: "The change was not saved." })
 				.elements().length;
 
-			await page.getByRole("switch", { name: "Unsubscribe" }).click();
-			await expect
-				.element(page.getByRole("switch", { name: "Subscribe", exact: true }))
-				.toBeInTheDocument();
+			await subscribe().click();
+			await expect.element(unsubscribe()).toBeInTheDocument();
 
 			expect.soft(announced).toBe(1);
 			expect(
@@ -361,11 +366,17 @@ describe("/settings/feeds page tells the reader what happened", () => {
 		await page
 			.getByPlaceholder("https://example.com/feed.xml")
 			.fill("https://example.com/releases.atom");
-		await page.getByRole("button", { name: "Add Feed" }).click();
+		await page.getByRole("button", { name: "Add feed" }).click();
 
+		const field = page.getByRole("textbox", { name: "Add a feed" });
 		await expect
-			.element(page.getByRole("alert"))
-			.toHaveTextContent("✕ Error: No feed was found at this URL (404).");
+			.element(field)
+			.toHaveAccessibleDescription(
+				expect.stringContaining(
+					"Could not add the feed. No feed was found at this URL (404).",
+				),
+			);
+		await expect.element(field).toHaveFocus();
 		expect(registerRssFeedClient).toHaveBeenCalledWith(
 			"https://example.com/releases.atom",
 		);
@@ -376,6 +387,15 @@ describe("/settings/feeds page tells the reader what happened", () => {
 		["mobile", 390],
 	])("calls removing a feed unsubscribing on %s", async (_name, width) => {
 		vi.mocked(deleteFeedLinkClient).mockResolvedValue();
+		vi.mocked(listSubscriptionsClient).mockResolvedValue([
+			{
+				id: "11111111-1111-4111-8111-111111111111",
+				url: "https://example.com/feed.xml",
+				title: "Example Feed",
+				isSubscribed: true,
+				createdAt: "2026-04-01T00:00:00Z",
+			},
+		]);
 
 		await page.viewport(width, 800);
 		await render(Page, { data: { feedLinks: FEED_LINKS } });
@@ -385,6 +405,9 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			.element(page.getByText("The source stays in this list"))
 			.toBeInTheDocument();
 		expect(page.getByText(/cannot be undone/).elements()).toHaveLength(0);
+		await expect
+			.element(page.getByRole("button", { name: "Keep it" }))
+			.toHaveFocus();
 
 		await page
 			.getByRole("button", { name: "Unsubscribe", exact: true })

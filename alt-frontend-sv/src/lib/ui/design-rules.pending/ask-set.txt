@@ -1,6 +1,3 @@
-lib/components/feeds/FeedHealthBadge.svelte
-lib/components/feeds/FeedInflowSection.svelte
-lib/components/feeds/HealthSummaryBar.svelte
 lib/components/feeds/OpmlSection.svelte
 lib/components/mobile/acolyte/MobileAcolyteNew.svelte
 lib/components/ui/card/card-content.svelte
@@ -9,7 +6,6 @@ lib/components/ui/card/card-footer.svelte
 lib/components/ui/card/card-title.svelte
 lib/components/ui/card/card.svelte
 routes/(app)/acolyte/new/+page.svelte
-routes/(app)/settings/feeds/+page.svelte
 routes/(app)/settings/notifications/+page.svelte
 routes/auth/login/+page.svelte
 routes/error/+page.svelte

@@ -4,6 +4,8 @@ import { render } from "vitest-browser-svelte";
 import type { FeedInflowStatItem } from "#lib/connect/feeds.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
 import FeedInflowSection from "./FeedInflowSection.svelte";
+// Target sizes come from the tokens.
+import "../../../routes/layout.css";
 
 const FEED_LINKS: FeedLink[] = [
 	{
@@ -76,12 +78,9 @@ describe("FeedInflowSection", () => {
 		});
 
 		await expect
-			.element(page.getByRole("heading", { name: "Inflow, last 30 days" }))
-			.toBeVisible();
-		await expect
 			.element(
 				page.getByText(
-					"A daily cap limits how many articles from a feed appear in Swipe and Gallery each day. Search still finds the rest.",
+					"A cap limits how many articles from a feed reach Swipe and Gallery each day. Search still finds the rest.",
 				),
 			)
 			.toBeVisible();
@@ -89,7 +88,11 @@ describe("FeedInflowSection", () => {
 		const rows = page.getByTestId("inflow-row").elements();
 		expect(rows).toHaveLength(3);
 
-		// Default sort: Most inflow -> high-volume (1,200), alpha-well-read (100), quiet (0)
+		await userEvent.selectOptions(
+			page.getByTestId("inflow-sort-select"),
+			"most-inflow",
+		);
+		rows.splice(0, 3, ...page.getByTestId("inflow-row").elements());
 		// Hostname strips leading www. and path + query sits on the second line
 		expect(rows[0]?.textContent).toContain("high-volume.example");
 		expect(rows[0]?.textContent).not.toContain("www.high-volume.example");
@@ -164,7 +167,9 @@ describe("FeedInflowSection", () => {
 			onSaveCap,
 		});
 
-		const firstRow = page.getByTestId("inflow-row").first();
+		const firstRow = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
 		const editBtn = firstRow.getByTestId("inflow-cap-edit");
 		expect(
 			editBtn.element().getBoundingClientRect().height,
@@ -207,7 +212,9 @@ describe("FeedInflowSection", () => {
 			onSaveCap,
 		});
 
-		const firstRow = page.getByTestId("inflow-row").first();
+		const firstRow = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
 		await firstRow.getByTestId("inflow-cap-edit").click();
 		await firstRow.getByTestId("inflow-cap-input").fill("0");
 		await firstRow.getByTestId("inflow-cap-save").click();
@@ -253,6 +260,78 @@ describe("FeedInflowSection", () => {
 			onRetry,
 			onSaveCap: vi.fn(),
 		});
-		await expect.element(page.getByText("No subscribed feeds.")).toBeVisible();
+		await expect.element(page.getByText("No feeds yet.")).toBeVisible();
+	});
+
+	const props = (extra = {}) => ({
+		stats: makeStats(),
+		feedLinks: FEED_LINKS,
+		isLoading: false,
+		error: null,
+		onRetry: vi.fn(),
+		onSaveCap: vi.fn(),
+		...extra,
+	});
+	const ids = () =>
+		page
+			.getByTestId("inflow-row")
+			.elements()
+			.map((row) => row.getAttribute("data-feed-link-id")?.slice(0, 1));
+
+	it("lists by name, the feeds that need a look first", async () => {
+		await render(
+			FeedInflowSection,
+			props({
+				feedLinks: FEED_LINKS.map((link) =>
+					link.url.includes("quiet")
+						? {
+								...link,
+								healthStatus: "error" as const,
+								consecutiveFailures: 4,
+								lastFailureReason: "404 Not Found",
+							}
+						: link,
+				),
+			}),
+		);
+
+		expect(ids()).toEqual(["2", "3", "1"]);
+		const row = page.getByTestId("inflow-row").first();
+		await expect.element(row.getByText("Failed")).toBeInTheDocument();
+		await expect
+			.element(row.getByText("4 failures in a row"))
+			.toBeInTheDocument();
+		await expect.element(row.getByText("404 Not Found")).not.toBeVisible();
+	});
+
+	it("lists a feed that has no figures, and finds feeds by name", async () => {
+		await render(FeedInflowSection, props({ stats: makeStats().slice(0, 1) }));
+		expect(ids()).toHaveLength(3);
+
+		await page.viewport(1280, 800);
+		await page.getByRole("textbox", { name: "Find a feed" }).fill("quiet");
+
+		expect(ids()).toEqual(["2"]);
+		await page.getByRole("textbox", { name: "Find a feed" }).fill("zzz");
+		await expect
+			.element(page.getByText("No feed matches that."))
+			.toBeInTheDocument();
+	});
+
+	it("offers to subscribe only where it is known that the feed is not followed", async () => {
+		const onSubscribe = vi.fn();
+		const onUnsubscribe = vi.fn();
+		const view = await render(
+			FeedInflowSection,
+			props({ subscriptions: null, onSubscribe, onUnsubscribe }),
+		);
+		const subscribe = page.getByRole("button", { name: "Subscribe to feed" });
+		expect(subscribe.elements()).toHaveLength(0);
+
+		await view.rerender({ subscriptions: [] });
+		await subscribe.first().click();
+
+		expect(onSubscribe).toHaveBeenCalledWith(FEED_LINKS[2]?.id);
+		expect(onUnsubscribe).not.toHaveBeenCalled();
 	});
 });
