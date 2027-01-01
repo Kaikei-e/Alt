@@ -189,7 +189,7 @@ describe("useSummarize", () => {
 			],
 			[
 				new ConnectError("circuit breaker is open", Code.Unavailable),
-				"The summary is temporarily unavailable. Please try again shortly.",
+				"Could not summarize this article. Retry in a moment.",
 			],
 			[
 				new ConnectError("model exploded", Code.Internal),

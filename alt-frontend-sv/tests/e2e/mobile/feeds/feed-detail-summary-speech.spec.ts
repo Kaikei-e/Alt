@@ -177,7 +177,7 @@ test.describe("Feed Detail Modal — AI summary speech playback", () => {
 
 		const speechBtn = dialog.getByTestId("summary-speech-button");
 		await expect(speechBtn).toBeVisible({ timeout: 15000 });
-		await expect(speechBtn).toHaveText(/Play summary/i);
+		await expect(speechBtn).toHaveAccessibleName("Play summary");
 
 		await speechBtn.click();
 

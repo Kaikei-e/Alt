@@ -29,3 +29,10 @@ export interface ReaderOpenContext {
 	onSelectItem?: (item: ReaderArticleItem, index: number) => void;
 	onArticlesRead?: (articleIds: string[]) => void;
 }
+
+export interface NextArticle {
+	heading: string;
+	title: string;
+	meta: string;
+	onread: () => void;
+}

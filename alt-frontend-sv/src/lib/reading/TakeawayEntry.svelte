@@ -12,6 +12,8 @@ interface Props {
 	title?: string | null;
 	sourceLabel?: string | null;
 	savedAt?: Date | string | null;
+	/** Replaces the stance and the saved date, as in "Your question, Dec 20". */
+	label?: string;
 	now?: Date;
 	reason?: string;
 	onOpen?: () => void;
@@ -25,6 +27,7 @@ const {
 	title = null,
 	sourceLabel = null,
 	savedAt = null,
+	label,
 	now,
 	reason = "",
 	onOpen,
@@ -39,7 +42,7 @@ const host = $derived(
 
 <div class="a-take" data-testid="takeaway-entry">
 	<p class="t-meta slate">
-		<span class="yours" data-testid="takeaway-stance">{stanceLabel(stance)}</span>
+		<span class="yours" data-testid="takeaway-stance">{label ?? stanceLabel(stance)}</span>
 		{#if saved}
 			· <span data-testid="takeaway-saved">{saved}</span>
 		{/if}

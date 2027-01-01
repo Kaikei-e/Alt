@@ -11,7 +11,6 @@ import {
 	buildThemeAugurHref,
 	clampMicroText,
 	deriveThemeCurationView,
-	formatReadDate,
 	formatRevisitCount,
 	groupTakeawaysByMonth,
 	hashTargetSentence,
@@ -246,13 +245,6 @@ describe("curation-helpers", () => {
 		it("shows 500+ when capped", () => {
 			expect(formatRevisitCount(42, false)).toBe("42");
 			expect(formatRevisitCount(500, true)).toBe("500+");
-		});
-	});
-
-	describe("formatReadDate", () => {
-		it("renders 'Read Mon D' and empty for missing dates", () => {
-			expect(formatReadDate(new Date(2026, 10, 3, 12))).toBe("Read Nov 3");
-			expect(formatReadDate(null)).toBe("");
 		});
 	});
 

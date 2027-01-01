@@ -313,7 +313,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 		});
 
 		await expect
-			.element(view.label("PARTIALLY TRANSLATED · JA"))
+			.element(view.label("Partly translated · Japanese"))
 			.toBeInTheDocument();
 		await expect
 			.element(view.partialNotice)
@@ -329,7 +329,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			buttonState: "success",
 		});
 
-		await expect.element(view.label("TRANSLATED · JA")).toBeInTheDocument();
+		await expect.element(view.label("Japanese")).toBeInTheDocument();
 		await expect.element(view.partialNotice).not.toBeInTheDocument();
 		await view.leave();
 	});
@@ -342,7 +342,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 		});
 
 		await expect
-			.element(view.label("TRANSLATION INTERRUPTED · JA"))
+			.element(view.label("Interrupted · Japanese"))
 			.toBeInTheDocument();
 		await expect
 			.element(testPage.getByTestId("translation-interrupted"))
@@ -402,6 +402,45 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			.toHaveTextContent("This source is for reading only.");
 		expect(testPage.getByText("SUMMARIZE ERROR").query()).toBeNull();
 		expect(testPage.getByRole("alert").query()).toBeNull();
+
+		await unmount();
+		cleanup();
+	});
+
+	it("says what could not be loaded, offers Retry and the original, and shows what the feed sent", async () => {
+		mockGetFeedContent.mockRejectedValueOnce(new Error("down"));
+		let reader!: ReturnType<typeof createArticleReader>;
+		const cleanup = $effect.root(() => {
+			reader = createArticleReader({
+				getArticleId: () => "art-down",
+				getUrl: () => "https://example.com/down",
+				getTitle: () => "Down Article",
+				getSurface: () => ReadingSurface.ARTICLE_PAGE,
+			});
+		});
+
+		const { unmount } = await render(ArticleReaderBody, {
+			props: { reader, fallbackDescription: "The feed's own words." },
+		});
+
+		const failed = testPage.getByTestId("article-content-failed");
+		await expect
+			.element(failed)
+			.toMatchTextContent("Could not load the full text.");
+		await expect
+			.element(failed.getByRole("button", { name: "Retry" }))
+			.toBeInTheDocument();
+		await expect
+			.element(failed.getByRole("link", { name: "Open original" }))
+			.toBeInTheDocument();
+		await expect
+			.element(testPage.getByRole("heading", { name: "What the feed sent" }))
+			.toBeInTheDocument();
+		// One way to the original, and nothing that needs the missing text.
+		expect(
+			testPage.getByRole("link", { name: "Open original" }).elements(),
+		).toHaveLength(1);
+		expect(testPage.getByTestId("translate-button").query()).toBeNull();
 
 		await unmount();
 		cleanup();

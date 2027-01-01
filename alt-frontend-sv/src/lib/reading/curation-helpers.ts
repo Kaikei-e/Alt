@@ -400,16 +400,6 @@ export function formatRevisitCount(total: number, capped: boolean): string {
 	return capped ? `${total}+` : String(total);
 }
 
-const READ_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
-	month: "short",
-	day: "numeric",
-});
-
-export function formatReadDate(readAt: Date | null | undefined): string {
-	if (!readAt || Number.isNaN(readAt.getTime())) return "";
-	return `Read ${READ_DATE_FORMAT.format(readAt)}`;
-}
-
 const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", {
 	month: "long",
 	year: "numeric",
