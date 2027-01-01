@@ -8,7 +8,6 @@ import {
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
-import { createPressHold } from "#lib/lists/press-hold.js";
 import { uuidv7 } from "#lib/utils/uuidv7.js";
 
 // The list lags a few seconds behind writes, so what this tab just saved or removed is laid over what the server returns.
@@ -34,8 +33,6 @@ export class ArticleTakeaways {
 	errorMessage = $state<string | null>(null);
 	/** Questions known to be unanswered. */
 	openQuestions = $state<string[]>([]);
-	/** Holds presses while a Resolve that arrived late moves the buttons beside it. */
-	readonly presses = createPressHold();
 
 	#loadSeq = 0;
 	#removedAt = -Infinity;
@@ -91,7 +88,7 @@ export class ArticleTakeaways {
 					if (resolvedAt) this.#open.delete(annotationId);
 					else this.#open.add(annotationId);
 				}
-				if (this.#showOpenQuestions()) this.presses.start();
+				this.#showOpenQuestions();
 				const last = listed.items.at(-1)?.createdAt?.getTime();
 				pageToken = listed.nextPageToken;
 				if (!pageToken || (last !== undefined && last < oldest)) return;
@@ -101,12 +98,10 @@ export class ArticleTakeaways {
 		}
 	}
 
-	/** Returns whether a question joined the list. */
-	#showOpenQuestions(): boolean {
-		const open = [...this.#open].filter((id) => !this.#answered.has(id));
-		const hasNew = open.some((id) => !this.openQuestions.includes(id));
-		this.openQuestions = open;
-		return hasNew;
+	#showOpenQuestions(): void {
+		this.openQuestions = [...this.#open].filter(
+			(id) => !this.#answered.has(id),
+		);
 	}
 
 	async resolve(annotationId: string, note: string): Promise<boolean> {

@@ -147,7 +147,6 @@ async function handleSave() {
 		class="a-section capture"
 		aria-label="Article takeaways"
 		data-testid="article-capture-bar"
-		onclickcapture={takeaways.presses.drop}
 	>
 		{#key takeaways}
 			<ArticleTakeawayList {takeaways} {articleTitle} />

@@ -715,7 +715,9 @@ describe("ArticleCaptureBar", () => {
 				await page.getByRole("button", { name: "Insight" }).click();
 				await page.getByRole("textbox", { name: "Your note" }).fill("Noted");
 				// Kept from leaving the test page; a dropped press never gets this far.
-				const followed = vi.fn((event: Event) => event.preventDefault());
+				const followed = vi.fn((event: Event) => {
+					if ((event.target as Element).closest("a")) event.preventDefault();
+				});
 				document.addEventListener("click", followed);
 
 				answer.resolve(listing([listed(annotationId)]));
