@@ -370,6 +370,8 @@ async function retry(source: { fetchData: () => Promise<void> } = admin) {
 					runs={admin.reprojectRuns}
 					liveVersion={admin.health?.activeVersion}
 					disableActions={admin.acting}
+					running={admin.running}
+					runningId={admin.activeJobId}
 					failure={failureOf(admin, "compare", "swap", "rollback")}
 					ondismiss={dismiss}
 					onCompare={(run: ReprojectRunData) => admin.compareReproject(run.reprojectRunId)}

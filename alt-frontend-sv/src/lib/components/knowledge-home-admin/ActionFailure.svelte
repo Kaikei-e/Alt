@@ -6,7 +6,13 @@ import Notice from "#lib/ui/Notice.svelte";
 let {
 	failure,
 	ondismiss,
-}: { failure: ActionFailure | null; ondismiss?: () => void } = $props();
+	returnTo,
+}: {
+	failure: ActionFailure | null;
+	ondismiss?: () => void;
+	/** Where the focus goes when no section heading encloses the notice. */
+	returnTo?: () => HTMLElement | null | undefined;
+} = $props();
 </script>
 
 {#if failure}
@@ -20,8 +26,9 @@ let {
 			<Button
 				variant="quiet"
 				onclick={(event) => {
-					// The button goes with the notice; the section's heading takes the focus.
-					(event.currentTarget as HTMLElement).closest("section")?.querySelector("h2")?.focus();
+					// The button goes with the notice, so the focus has to be put somewhere first.
+					const heading = (event.currentTarget as HTMLElement).closest("section")?.querySelector("h2");
+					(returnTo?.() ?? heading)?.focus();
 					ondismiss?.();
 				}}
 			>

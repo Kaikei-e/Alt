@@ -18,7 +18,8 @@ const rate = $derived(
 			<Figure label="Disconnects" value={formatCount(stream.disconnectsTotal)} />
 			<Figure
 				label="Reconnects"
-				value={stream.reconnectsTotal ? formatCount(stream.reconnectsTotal) : "Not reported"}
+				value={stream.reconnectsTotal ? formatCount(stream.reconnectsTotal) : "—"}
+				compare={stream.reconnectsTotal ? undefined : "Not reported"}
 			/>
 			<Figure label="Deliveries" value={formatCount(stream.deliveriesTotal)} />
 			<Figure

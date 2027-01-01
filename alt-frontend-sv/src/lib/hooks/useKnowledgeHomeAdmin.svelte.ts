@@ -197,7 +197,11 @@ export function useKnowledgeHomeAdmin(
 				await actionRunner?.(action);
 				await fetchData();
 			},
-			"jobId" in action ? action.jobId : null,
+			"jobId" in action
+				? action.jobId
+				: "reprojectRunId" in action
+					? action.reprojectRunId
+					: null,
 		);
 
 	/** For the actions whose answer is shown, which the runner does not return. */
@@ -260,6 +264,7 @@ export function useKnowledgeHomeAdmin(
 						}
 					: null;
 			},
+			reprojectRunId,
 		);
 	};
 

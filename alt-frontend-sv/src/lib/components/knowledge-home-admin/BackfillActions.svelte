@@ -32,6 +32,7 @@ let asked = $state<{ version: number } | "links">();
 let lastAsked: "links" | "start" = "start";
 let startButton = $state<HTMLElement | null>(null);
 let linksButton = $state<HTMLElement | null>(null);
+let keepButton = $state<HTMLElement>();
 
 async function answer() {
 	const question = asked;
@@ -43,8 +44,17 @@ async function answer() {
 }
 </script>
 
-<ActionFailure {failure} {ondismiss} />
+<ActionFailure
+	{failure}
+	{ondismiss}
+	returnTo={() => {
+		const used = failure?.kind === "links" ? linksButton : startButton;
+		// While a question is open its buttons are gone; Keep it is the safe one there.
+		return used?.isConnected ? used : keepButton?.querySelector<HTMLElement>(".a-btnrow button:last-child");
+	}}
+/>
 {#if asked}
+	<div bind:this={keepButton}>
 	<ArmedConfirm
 		disabled={acting}
 		title={asked === "links" ? "Fix empty links?" : `Start a backfill of version ${asked.version}?`}
@@ -56,6 +66,7 @@ async function answer() {
 		onconfirm={() => void answer()}
 		oncancel={() => (asked = undefined)}
 	/>
+	</div>
 {:else}
 	<div class="acts">
 		<Button

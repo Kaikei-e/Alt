@@ -14,6 +14,7 @@ let {
 	liveVersion,
 	disableActions = false,
 	running = null,
+	runningId = null,
 	failure = null,
 	ondismiss,
 	onCompare,
@@ -24,7 +25,9 @@ let {
 	/** The version readers see now. */
 	liveVersion?: number;
 	disableActions?: boolean;
+	/** The action under way, and the run it works on. */
 	running?: string | null;
+	runningId?: string | null;
 	failure?: Failure | null;
 	ondismiss?: () => void;
 	onCompare?: (run: ReprojectRunData) => Promise<void> | void;
@@ -59,6 +62,11 @@ const open = $derived(
 
 const stamp = $derived((iso: string) =>
 	iso ? `${formatDate(iso)}, ${formatTime(iso)}` : "—",
+);
+
+const busy = $derived(
+	(run: ReprojectRunData, action: string) =>
+		running === action && runningId === run.reprojectRunId,
 );
 
 const range = $derived((run: ReprojectRunData) =>
@@ -119,16 +127,16 @@ async function answer(run: ReprojectRunData) {
 								oncancel={() => (asked = undefined)}
 							/>
 						{:else if run.status === "swappable"}
-							<Button variant="quiet" aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) void onCompare?.(run); }}>
+							<Button variant="quiet" busy={busy(run, "compare")} busyLabel="Comparing…" aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) void onCompare?.(run); }}>
 								Compare
 							</Button>
 							{#if run.mode !== "dry_run"}
-								<Button variant="quiet" data-ask={run.reprojectRunId} aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) asked = { id: run.reprojectRunId, action: "swap" }; }}>
+								<Button variant="quiet" data-ask={run.reprojectRunId} busy={busy(run, "swap")} busyLabel="Swapping…" aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) asked = { id: run.reprojectRunId, action: "swap" }; }}>
 									Swap
 								</Button>
 							{/if}
 						{:else if run.status === "swapped"}
-							<Button variant="quiet" data-ask={run.reprojectRunId} aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) asked = { id: run.reprojectRunId, action: "rollback" }; }}>
+							<Button variant="quiet" data-ask={run.reprojectRunId} busy={busy(run, "rollback")} busyLabel="Rolling back…" aria-disabled={disableActions || undefined} onclick={() => { if (!disableActions) asked = { id: run.reprojectRunId, action: "rollback" }; }}>
 								Roll back
 							</Button>
 						{/if}
