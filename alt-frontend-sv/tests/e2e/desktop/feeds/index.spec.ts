@@ -108,7 +108,7 @@ test.describe("Desktop Feeds", () => {
 		await feedsPage.goto();
 		await feedsPage.waitForFeedsLoaded();
 
-		// Get initial feed count
+		await expect(feedsPage.getFeedCards().first()).toBeVisible();
 		const initialCount = await feedsPage.getFeedCount();
 
 		// Open first feed and mark as read

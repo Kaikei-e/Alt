@@ -41,10 +41,10 @@ export class DesktopFeedsPage extends BasePage {
 		// Page elements
 		this.pageTitle = page.getByRole("heading", { name: /feeds/i }).first();
 		this.feedGrid = page.locator(".grid");
-		// `.animate-shimmer-warm` covers the skeleton the wire now shows while it
+		// `.skeleton-line` covers the skeleton the wire now shows while it
 		// loads — the same one the phone list always had.
 		this.loadingSpinner = page
-			.locator(".a-wait, .loading-pulse, .animate-spin, .animate-shimmer-warm")
+			.locator(".a-wait, .loading-pulse, .animate-spin, .skeleton-line")
 			.first();
 		// The empty wire is now the labelled region the phone list always had —
 		// a heading, a sentence, and a link to add a first feed — rather than the

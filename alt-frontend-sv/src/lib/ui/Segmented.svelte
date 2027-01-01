@@ -6,6 +6,8 @@ interface Props {
 	/** The choice is the reader's own judgement, not a way of looking at the screen. */
 	yours?: boolean;
 	disabled?: boolean;
+	/** While the choice is being saved: unlike `disabled` it keeps the focus. */
+	busy?: boolean;
 	onchange?: (value: T) => void;
 }
 
@@ -15,6 +17,7 @@ const {
 	value,
 	yours = false,
 	disabled = false,
+	busy = false,
 	onchange,
 }: Props = $props();
 </script>
@@ -24,8 +27,9 @@ const {
 		<button
 			type="button"
 			{disabled}
+			aria-disabled={busy || undefined}
 			aria-pressed={option.value === value}
-			onclick={() => onchange?.(option.value)}
+			onclick={() => { if (!busy) onchange?.(option.value); }}
 		>{option.label}</button>
 	{/each}
 </div>

@@ -173,10 +173,8 @@ const CLIPPINGS_LIST_CLASS = "grid grid-cols-1 gap-0 lg:grid-cols-3 lg:gap-4";
 	}
 
 	.clippings-body {
-		/* The phone list held its clippings to a readable measure and centred
-		   them; the desk grid runs the full column width. */
+		/* The phone list held its clippings to a readable measure; the desk grid runs the full column width. */
 		max-width: 42rem;
-		margin: 0 auto;
 		padding: 0 1.25rem 1.25rem;
 		width: 100%;
 	}

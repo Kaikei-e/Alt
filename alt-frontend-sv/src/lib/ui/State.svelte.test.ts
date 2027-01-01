@@ -153,6 +153,25 @@ describe("Confirm", () => {
 		},
 	);
 
+	it("cannot be called off once it is under way", async () => {
+		const oncancel = vi.fn();
+		await render(Confirm, {
+			props: {
+				title: "Delete this report?",
+				confirmLabel: "Delete report",
+				busy: true,
+				returnTo: () => null,
+				onconfirm: vi.fn(),
+				oncancel,
+			},
+		});
+		const keep = page.getByRole("button", { name: "Keep it" });
+		await expect.element(keep).toHaveAttribute("aria-disabled", "true");
+		(keep.element() as HTMLElement).click();
+		await userEvent.keyboard("{Escape}");
+		expect(oncancel).not.toHaveBeenCalled();
+	});
+
 	it("keeps its buttons to a hand's width on a desktop", async () => {
 		await page.viewport(1280, 800);
 		const { container } = await render(Confirm, {
