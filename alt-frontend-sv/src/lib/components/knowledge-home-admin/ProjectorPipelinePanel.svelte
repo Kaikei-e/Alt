@@ -1,172 +1,55 @@
 <script lang="ts">
-import AdminMetricCard from "./AdminMetricCard.svelte";
+import type { ProjectorMetricsData } from "#lib/connect/knowledge_home_admin.js";
+import Figure from "#lib/ui/Figure.svelte";
+import { formatCount } from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
+import { formatLag, LAG_WARNING_SECONDS, type Lag } from "./overview.js";
 
 let {
 	projector,
+	lag = null,
 }: {
-	projector: {
-		eventsProcessed: number;
-		lagSeconds: number;
-		batchDurationMsP50: number;
-		batchDurationMsP95: number;
-		batchDurationMsP99: number;
-		errors: number;
-	} | null;
+	projector: ProjectorMetricsData | null;
+	/** What the SLO measured, beside the projector's own counter. */
+	lag?: Lag;
 } = $props();
-
-const lagStatus = $derived<"ok" | "warning" | "error" | "neutral">(
-	!projector
-		? "neutral"
-		: projector.lagSeconds < 60
-			? "ok"
-			: projector.lagSeconds < 300
-				? "warning"
-				: "error",
-);
-
-const errorsStatus = $derived<"ok" | "warning" | "error" | "neutral">(
-	!projector ? "neutral" : projector.errors === 0 ? "ok" : "error",
-);
 </script>
 
-<div class="panel" data-role="projector-pipeline">
-	<h3 class="section-heading">Projector Pipeline</h3>
-	<div class="heading-rule"></div>
-
-	{#if !projector}
-		<div class="loading-state">
-			<span class="loading-pulse"></span>
-			<span class="loading-text">Loading projector data</span>
-		</div>
-	{:else}
-		<div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-			<AdminMetricCard
-				label="Events Processed"
-				value={projector.eventsProcessed.toLocaleString()}
-				status="neutral"
+<Section title="Projector" data-role="projector-pipeline">
+	{#if projector}
+		<div class="a-figs figs">
+			<Figure label="Events processed" value={formatCount(projector.eventsProcessed)} />
+			<Figure
+				label="Projector lag"
+				value={formatLag(projector.lagSeconds)}
+				compare={lag && lag !== "unmeasured" ? `SLO lag ${formatLag(lag.seconds)}` : undefined}
+				tone={projector.lagSeconds >= 300
+					? "bad"
+					: projector.lagSeconds >= LAG_WARNING_SECONDS
+						? "warn"
+						: undefined}
 			/>
-			<AdminMetricCard
-				label="Lag"
-				value="{projector.lagSeconds}s"
-				status={lagStatus}
-			/>
-			<AdminMetricCard
+			<Figure
 				label="Errors"
-				value={projector.errors}
-				status={errorsStatus}
+				value={formatCount(projector.errors)}
+				tone={projector.errors ? "bad" : undefined}
+				compare={projector.errors ? "Since the process started" : undefined}
 			/>
 		</div>
-
-		<div class="percentile-row">
-			<span class="percentile-label">Batch Duration</span>
-			<div class="percentile-values">
-				<span class="percentile-item">
-					<span class="percentile-key">P50</span>
-					<span class="percentile-val">{projector.batchDurationMsP50}ms</span>
-				</span>
-				<span class="percentile-item">
-					<span class="percentile-key">P95</span>
-					<span class="percentile-val">{projector.batchDurationMsP95}ms</span>
-				</span>
-				<span class="percentile-item">
-					<span class="percentile-key">P99</span>
-					<span class="percentile-val">{projector.batchDurationMsP99}ms</span>
-				</span>
-			</div>
-		</div>
+		<p class="t-meta slate num batch">
+			Batch duration: p50 {projector.batchDurationMsP50} ms · p95 {projector.batchDurationMsP95} ms ·
+			p99 {projector.batchDurationMsP99} ms
+		</p>
+	{:else}
+		<p class="t-body slate">Could not read the projector metrics.</p>
 	{/if}
-</div>
+</Section>
 
 <style>
-	.panel {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		min-width: 0;
+	.figs {
+		padding-top: var(--space-3);
 	}
-
-	.section-heading {
-		font-family: var(--font-display);
-		font-size: 1.05rem;
-		font-weight: 700;
-		line-height: 1.3;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
-	.heading-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-bottom: 0.25rem;
-	}
-
-	.percentile-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem 1rem;
-		padding: 0.6rem 0.75rem;
-		border: 1px solid var(--surface-border);
-		background: var(--surface-bg);
-	}
-
-	.percentile-label {
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-	}
-
-	.percentile-values {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem 1rem;
-	}
-
-	.percentile-item {
-		display: flex;
-		align-items: baseline;
-		gap: 0.25rem;
-	}
-
-	.percentile-key {
-		font-family: var(--font-mono);
-		font-size: 0.6rem;
-		color: var(--alt-ash);
-	}
-
-	.percentile-val {
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		font-weight: 700;
-		color: var(--alt-charcoal);
-	}
-
-	.loading-state {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.loading-text {
-		font-family: var(--font-display);
-		font-size: 0.8rem;
-		font-style: italic;
-		color: var(--alt-ash);
-	}
-
-	@keyframes pulse {
-		0%, 100% { opacity: 0.3; }
-		50% { opacity: 1; }
+	.batch {
+		margin-top: var(--space-3);
 	}
 </style>

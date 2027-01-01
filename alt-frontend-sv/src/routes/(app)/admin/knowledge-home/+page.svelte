@@ -7,12 +7,14 @@ import AuditActions from "#lib/components/knowledge-home-admin/AuditActions.svel
 import AuditResultPanel from "#lib/components/knowledge-home-admin/AuditResultPanel.svelte";
 import BackfillJobsTable from "#lib/components/knowledge-home-admin/BackfillJobsTable.svelte";
 import DiffSummaryPanel from "#lib/components/knowledge-home-admin/DiffSummaryPanel.svelte";
-import ErrorBudgetBurnRatePanel from "#lib/components/knowledge-home-admin/ErrorBudgetBurnRatePanel.svelte";
 import FeatureFlagPanel from "#lib/components/knowledge-home-admin/FeatureFlagPanel.svelte";
 import GlanceFigures from "#lib/components/knowledge-home-admin/GlanceFigures.svelte";
 import InteractionFunnelPanel from "#lib/components/knowledge-home-admin/InteractionFunnelPanel.svelte";
 import ObservabilityPanel from "#lib/components/knowledge-home-admin/observability/ObservabilityPanel.svelte";
-import { headline } from "#lib/components/knowledge-home-admin/overview.js";
+import {
+	headline,
+	lagOf,
+} from "#lib/components/knowledge-home-admin/overview.js";
 import ProjectionStatusPanel from "#lib/components/knowledge-home-admin/ProjectionStatusPanel.svelte";
 import ProjectorPipelinePanel from "#lib/components/knowledge-home-admin/ProjectorPipelinePanel.svelte";
 import ReasonDistributionChart from "#lib/components/knowledge-home-admin/ReasonDistributionChart.svelte";
@@ -309,10 +311,7 @@ async function retry() {
 				<SLOSummaryPanel sloStatus={admin.sloStatus} />
 			</div>
 			<div class="ops-section">
-				<ErrorBudgetBurnRatePanel slis={admin.sloStatus?.slis ?? []} />
-			</div>
-			<div class="ops-section">
-				<AlertStatusPanel alerts={admin.sloStatus?.activeAlerts ?? []} />
+				<AlertStatusPanel alerts={admin.sloStatus?.activeAlerts ?? null} />
 			</div>
 			<div class="grid min-w-0 gap-6 lg:grid-cols-2 ops-section">
 				<InteractionFunnelPanel funnel={admin.systemMetrics?.tracking
@@ -343,7 +342,10 @@ async function retry() {
 				<ServiceHealthGrid services={admin.systemMetrics?.serviceHealth ?? []} />
 			</div>
 			<div class="ops-section">
-				<ProjectorPipelinePanel projector={admin.systemMetrics?.projector ?? null} />
+				<ProjectorPipelinePanel
+					projector={admin.systemMetrics?.projector ?? null}
+					lag={lagOf(admin.sloStatus)}
+				/>
 			</div>
 			<div class="ops-section">
 				<StreamHealthPanel stream={admin.systemMetrics?.stream ?? null} />
