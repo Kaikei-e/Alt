@@ -502,4 +502,113 @@ describe("Library on a desk", () => {
 		expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
 		expect(getArticleTagsClient).toHaveBeenCalledTimes(1);
 	});
+
+	const slowReload = () => {
+		const page1 =
+			Promise.withResolvers<
+				Awaited<ReturnType<typeof getFeedsWithCursorClient>>
+			>();
+		for (const fn of [getFeedsWithCursorClient, getAllFeedsWithCursorClient]) {
+			vi.mocked(fn).mockReturnValue(page1.promise);
+		}
+		return page1;
+	};
+
+	it("keeps the article through two recoveries in a row", async () => {
+		await desk();
+		await row(TWO).click();
+		slowReload();
+
+		recover();
+		await pause(50);
+		recover();
+		await pause(200);
+
+		await expect.element(shown()).toHaveTextContent(TWO.title);
+	});
+
+	it("drops the kept article as soon as the filter changes", async () => {
+		await desk();
+		slowReload();
+		recover();
+		await pause(100);
+
+		await page.getByRole("button", { name: "Unread", exact: true }).click();
+
+		await expect.element(panel()).not.toBeInTheDocument();
+	});
+
+	it("opens the article itself from Read while the list is reloading", async () => {
+		await desk();
+		await row(TWO).click();
+		slowReload();
+		recover();
+		await pause(100);
+
+		await button("Read").click();
+
+		const context = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];
+		expect(context?.items?.map((item) => item.url)).toEqual([
+			TWO.normalizedUrl,
+		]);
+		expect(context?.currentIndex).toBe(0);
+	});
+
+	const MANY = Array.from(
+		{ length: 40 },
+		(_, i): RenderFeed => ({
+			...createRenderFeed(`long-${i}`, `https://example.com/long-${i}`),
+		}),
+	);
+
+	it("keeps the list where it was when a touched panel is hidden", async () => {
+		await desk(MANY);
+		await page.viewport(1180, 820);
+		(button("Read").element() as HTMLElement).focus();
+		window.scrollTo(0, 1500);
+
+		await page.viewport(820, 1180);
+		await pause(200);
+
+		expect(window.scrollY).toBeGreaterThan(1000);
+	});
+
+	it("takes no focus once it has left the panel", async () => {
+		await desk();
+		(button("Read").element() as HTMLElement).focus();
+		(document.activeElement as HTMLElement).blur();
+
+		await page.viewport(820, 1180);
+		await pause(200);
+
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	it("keeps the focus in the panel when Retry goes", async () => {
+		vi.mocked(registerFavoriteFeedClient).mockRejectedValueOnce(
+			new Error("boom"),
+		);
+		let streams = 0;
+		vi.mocked(streamSummarizeWithAbortAdapter).mockImplementation(
+			(_transport, _options, _chunk, _meta, _done, onError) => {
+				// The hook tries a transient failure once more by itself.
+				if (++streams <= 2) setTimeout(() => onError?.(new Error("boom")), 20);
+				return new AbortController();
+			},
+		);
+		await desk();
+
+		await button("Add to Favorites").click();
+		await expect.element(button("Retry")).toBeInTheDocument();
+		(button("Retry").element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(panel().getByRole("status")).toHaveFocus();
+
+		await button("Summarize").click();
+		await expect.element(button("Retry")).toBeInTheDocument();
+		(button("Retry").element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await pause(50);
+		expect(document.activeElement?.textContent).toContain("Summar");
+	});
 });
