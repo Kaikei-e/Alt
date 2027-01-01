@@ -138,20 +138,20 @@ describe("TagTrailScreen article loading", () => {
 		await settle();
 
 		await expect
-			.element(page.getByText("No articles found with this tag"))
+			.element(page.getByText("No articles have this tag."))
 			.not.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.toBeInTheDocument();
 
-		await page.getByRole("button", { name: "Try again" }).click();
+		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
 
 		await expect
 			.element(page.getByText("Article From Tag A"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.not.toBeInTheDocument();
 		expect(fetchArticlesByTagMock).toHaveBeenCalledTimes(2);
 	});
@@ -163,7 +163,7 @@ describe("TagTrailScreen article loading", () => {
 				fetchArticlesByTagMock.mockRejectedValueOnce(new Error("RPC failure"));
 				await page.getByRole("button", { name: "TagA" }).click();
 			},
-			says: "Failed to load articles.",
+			says: "Could not load articles.",
 		},
 		{
 			failure: "the tags of an article",
@@ -184,20 +184,18 @@ describe("TagTrailScreen article loading", () => {
 				}) as unknown as () => AbortController);
 				await page.getByRole("button", { name: "TagA" }).click();
 			},
-			says: "Failed to load tags.",
+			says: "Could not load tags.",
 		},
 		{
 			failure: "another feed",
 			fail: async () => {
 				fetchRandomFeedMock.mockRejectedValueOnce(new Error("RPC failure"));
-				await page
-					.getByRole("button", { name: /shuffle|refresh|another/i })
-					.click();
+				await page.getByRole("button", { name: "Another feed" }).click();
 			},
-			says: "Failed to load",
+			says: "Could not load another feed.",
 		},
 	])(
-		"announces a failure to load $failure, with a Try again a thumb can hit",
+		"announces a failure to load $failure, with a Retry a thumb can hit",
 		async ({ fail, says }) => {
 			await page.viewport(393, 851);
 			await render(TagTrailScreen, { props: { initialFeed: INITIAL_FEED } });
@@ -206,7 +204,7 @@ describe("TagTrailScreen article loading", () => {
 			const alert = page.getByRole("alert");
 			await expect.element(alert).toMatchTextContent(says);
 			const { height } = alert
-				.getByRole("button", { name: "Try again" })
+				.getByRole("button", { name: "Retry" })
 				.element()
 				.getBoundingClientRect();
 			expect(height).toBeGreaterThanOrEqual(44);
@@ -239,17 +237,17 @@ describe("TagTrailScreen article loading", () => {
 			.element(page.getByText("Article From Tag B"))
 			.toBeInTheDocument();
 
-		await page.getByRole("button", { name: "Load More" }).click();
+		await page.getByRole("button", { name: "Load more" }).click();
 		await settle();
 
 		await expect
 			.element(page.getByText("Article From Tag B"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.toBeInTheDocument();
 
-		await page.getByRole("button", { name: "Try again" }).click();
+		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
 
 		await expect
@@ -259,7 +257,7 @@ describe("TagTrailScreen article loading", () => {
 			.element(page.getByText("Second Article From Tag B", { exact: true }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.not.toBeInTheDocument();
 		expect(fetchArticlesByTagMock).toHaveBeenNthCalledWith(
 			3,
@@ -410,10 +408,10 @@ describe("TagTrailScreen article loading", () => {
 		await settle(150);
 
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.not.toBeInTheDocument();
 		await expect
-			.element(page.getByText("No articles found with this tag"))
+			.element(page.getByText("No articles have this tag."))
 			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Loading articles"))
@@ -432,5 +430,103 @@ describe("TagTrailScreen article loading", () => {
 		await expect
 			.element(page.getByText("Loading articles"))
 			.not.toBeInTheDocument();
+	});
+});
+
+describe("TagTrailScreen layout", () => {
+	beforeEach(() => {
+		fetchArticlesByTagMock.mockReset().mockResolvedValue({
+			articles: [ARTICLE_A],
+			nextCursor: null,
+			hasMore: false,
+		});
+		fetchRandomFeedMock.mockReset();
+		streamArticleTagsMock.mockReset();
+		streamArticleTagsMock.mockImplementation(() => new AbortController());
+	});
+
+	const open = async () => {
+		await page.viewport(393, 851);
+		await render(TagTrailScreen, { props: { initialFeed: INITIAL_FEED } });
+	};
+	const tag = () => page.getByRole("button", { name: "TagA", exact: true });
+
+	it("puts the trail above where it started, and moves focus to the articles", async () => {
+		await open();
+		await tag().click();
+
+		const heading = page.getByRole("heading", {
+			level: 2,
+			name: "1 article tagged TagA",
+		});
+		await expect.element(heading).toHaveFocus();
+		const origin = page.getByRole("heading", { name: "You started from" });
+		expect(origin.element().getBoundingClientRect().top).toBeGreaterThan(
+			heading.element().getBoundingClientRect().top,
+		);
+		await expect
+			.element(page.getByRole("link", { name: "Open feed" }))
+			.toHaveAttribute("href", "https://example.com/feed");
+	});
+
+	it("returns to the feed's tags from All its tags", async () => {
+		await open();
+		await tag().click();
+		await page.getByRole("button", { name: "All its tags" }).click();
+
+		await expect.element(tag()).toBeVisible();
+		await expect
+			.element(page.getByRole("heading", { name: "You started from" }))
+			.toHaveFocus();
+		expect(page.getByText("Article From Tag A").elements()).toHaveLength(0);
+	});
+
+	it("keeps the feed on screen when another one cannot be loaded", async () => {
+		fetchRandomFeedMock.mockRejectedValueOnce(new Error("upstream"));
+		await open();
+		await page.getByRole("button", { name: "Another feed" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load another feed.");
+		await expect.element(tag()).toBeVisible();
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Tag Trail" }))
+			.toBeVisible();
+	});
+
+	it("claims no total while more articles are still to be read", async () => {
+		fetchArticlesByTagMock.mockResolvedValue({
+			articles: [ARTICLE_A],
+			nextCursor: "cursor-1",
+			hasMore: true,
+		});
+		await open();
+		await tag().click();
+
+		await expect
+			.element(page.getByRole("heading", { name: "Articles tagged TagA" }))
+			.toBeVisible();
+	});
+
+	it("moves focus to the first added article when the last page takes Load more away", async () => {
+		fetchArticlesByTagMock
+			.mockResolvedValueOnce({
+				articles: [ARTICLE_A],
+				nextCursor: "cursor-1",
+				hasMore: true,
+			})
+			.mockResolvedValueOnce({
+				articles: [ARTICLE_B],
+				nextCursor: null,
+				hasMore: false,
+			});
+		await open();
+		await tag().click();
+		await page.getByRole("button", { name: "Load more" }).click();
+
+		await expect
+			.element(page.getByRole("link", { name: /Article From Tag B/ }))
+			.toHaveFocus();
 	});
 });
