@@ -16,6 +16,8 @@ interface Props {
 	label?: string;
 	now?: Date;
 	reason?: string;
+	/** What was written when the question was closed. */
+	resolution?: string;
 	onOpen?: () => void;
 	actions?: Snippet;
 }
@@ -30,6 +32,7 @@ const {
 	label,
 	now,
 	reason = "",
+	resolution = "",
 	onOpen,
 	actions,
 }: Props = $props();
@@ -56,6 +59,9 @@ const host = $derived(
 	{#if excerpt}
 		<div data-testid="takeaway-excerpt"><Passage text={excerpt} /></div>
 	{/if}
+	{#if resolution}
+		<p class="t-body resolution" lang={langOf(resolution)} data-testid="takeaway-resolution">{resolution}</p>
+	{/if}
 	{#if title}
 		<p class="t-meta slate source" data-testid="takeaway-source">
 			{#if onOpen}
@@ -78,6 +84,10 @@ const host = $derived(
 </div>
 
 <style>
+	.resolution {
+		overflow-wrap: anywhere;
+	}
+
 	.source {
 		overflow-wrap: anywhere;
 	}

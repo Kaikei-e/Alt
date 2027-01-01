@@ -20,27 +20,32 @@ test.describe("Desktop Feeds Search - Error Handling", () => {
 
 	test("displays search input and button", async ({ page }) => {
 		// Verify search UI elements are present
-		await expect(page.getByPlaceholder(/search by title/i)).toBeVisible();
-		await expect(page.getByRole("button", { name: /search/i })).toBeVisible();
+		await expect(page.getByRole("searchbox")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Search", exact: true }),
+		).toBeVisible();
 	});
 
 	test("shows initial state with search prompt", async ({ page }) => {
 		// Verify initial state message
 		await expect(
-			page.getByText(/enter a query to search the archive/i),
+			page.getByText("Search your articles by title, content or author."),
 		).toBeVisible();
 	});
 
 	test("disables search button when input is empty", async ({ page }) => {
-		const searchButton = page.getByRole("button", { name: /search/i });
+		const searchButton = page.getByRole("button", {
+			name: "Search",
+			exact: true,
+		});
 		await expect(searchButton).toBeDisabled();
 
 		// Type something
-		await page.getByPlaceholder(/search by title/i).fill("test");
+		await page.getByRole("searchbox").fill("test");
 		await expect(searchButton).toBeEnabled();
 
 		// Clear input
-		await page.getByPlaceholder(/search by title/i).fill("");
+		await page.getByRole("searchbox").fill("");
 		await expect(searchButton).toBeDisabled();
 	});
 
@@ -61,11 +66,11 @@ test.describe("Desktop Feeds Search - Error Handling", () => {
 		);
 
 		// Enter search query and submit
-		await page.getByPlaceholder(/search by title/i).fill("test");
-		await page.getByRole("button", { name: /search/i }).click();
+		await page.getByRole("searchbox").fill("test");
+		await page.getByRole("button", { name: "Search", exact: true }).click();
 
 		// Wait for error message - should show error text
-		await expect(page.getByText(/error searching/i)).toBeVisible({
+		await expect(page.getByText("Could not search.")).toBeVisible({
 			timeout: 10000,
 		});
 	});
@@ -75,8 +80,8 @@ test.describe("Desktop Feeds Search - Error Handling", () => {
 			fulfillJson(route, CONNECT_SEARCH_HTML_RESPONSE),
 		);
 
-		await page.getByPlaceholder(/search by title/i).fill("memory");
-		await page.getByRole("button", { name: /search/i }).click();
+		await page.getByRole("searchbox").fill("memory");
+		await page.getByRole("button", { name: "Search", exact: true }).click();
 
 		await expect(page.getByText("Memory<T> and friends")).toBeVisible();
 		await expect(page.getByText('She said "ship it" & left')).toBeVisible();
@@ -97,11 +102,11 @@ test.describe("Desktop Feeds Search - Error Handling", () => {
 		);
 
 		// Enter search query and submit
-		await page.getByPlaceholder(/search by title/i).fill("test");
-		await page.getByRole("button", { name: /search/i }).click();
+		await page.getByRole("searchbox").fill("test");
+		await page.getByRole("button", { name: "Search", exact: true }).click();
 
 		// Wait for error message with Error ID
-		await expect(page.getByText(/error searching/i)).toBeVisible({
+		await expect(page.getByText("Could not search.")).toBeVisible({
 			timeout: 10000,
 		});
 		// The error message should be visible (contains the error text from API)

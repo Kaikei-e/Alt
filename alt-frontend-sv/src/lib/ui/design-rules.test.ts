@@ -250,10 +250,9 @@ describe("screens", () => {
 		},
 	);
 
-	it("lists a file as pending only while it breaks a rule", () => {
-		const done = pending.filter(
-			(file) => !files.includes(file) || violations(file).length === 0,
-		);
-		expect(done, "remove these lines from design-rules.pending/").toEqual([]);
+	it.each(pending)("%s is pending because it breaks a rule", (file) => {
+		const message = "remove its line from design-rules.pending/";
+		expect(files, message).toContain(file);
+		expect(violations(file), message).not.toEqual([]);
 	});
 });

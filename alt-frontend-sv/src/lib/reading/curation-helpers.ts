@@ -299,21 +299,6 @@ export function deriveThemeCurationView(
 	}
 
 	const openQuestionRows: ThemeOpenQuestionRow[] = [];
-	for (const item of openQuestions) {
-		const hash = hashTargetSentence(item.text);
-		const matchingResolutions = resolutions.filter((c) =>
-			matchesTarget(c, hash, item.text),
-		);
-		openQuestionRows.push({
-			text: item.text,
-			sourceArticleIds: [...item.sourceArticleIds],
-			hash,
-			isUserAdded: false,
-			userCurationId: null,
-			resolvedCuration: matchingResolutions[0] ?? null,
-			resolvedCurations: matchingResolutions,
-		});
-	}
 	for (const q of userQuestions) {
 		const text = q.targetText.trim();
 		if (!text) continue;
@@ -331,7 +316,21 @@ export function deriveThemeCurationView(
 			resolvedCurations: matchingResolutions,
 		});
 	}
-
+	for (const item of openQuestions) {
+		const hash = hashTargetSentence(item.text);
+		const matchingResolutions = resolutions.filter((c) =>
+			matchesTarget(c, hash, item.text),
+		);
+		openQuestionRows.push({
+			text: item.text,
+			sourceArticleIds: [...item.sourceArticleIds],
+			hash,
+			isUserAdded: false,
+			userCurationId: null,
+			resolvedCuration: matchingResolutions[0] ?? null,
+			resolvedCurations: matchingResolutions,
+		});
+	}
 	return {
 		visibleKeyPoints: [...pinnedRows, ...unpinnedRows],
 		dismissedKeyPoints,
@@ -400,7 +399,8 @@ export function formatRevisitCount(total: number, capped: boolean): string {
 	return capped ? `${total}+` : String(total);
 }
 
-const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", {
+const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", { month: "long" });
+const MONTH_YEAR_FORMAT = new Intl.DateTimeFormat("en-US", {
 	month: "long",
 	year: "numeric",
 });
@@ -411,26 +411,36 @@ export interface MonthGroup<T> {
 	items: T[];
 }
 
+/** Items saved in the last seven days come under "This week", older ones under their month. */
 export function groupTakeawaysByMonth<T extends { createdAt: Date | null }>(
 	items: readonly T[],
+	now = new Date(),
 ): MonthGroup<T>[] {
+	const weekStart = new Date(
+		now.getFullYear(),
+		now.getMonth(),
+		now.getDate() - 6,
+	);
 	const groups: MonthGroup<T>[] = [];
 	for (const item of items) {
 		const date = item.createdAt;
-		const valid = date !== null && !Number.isNaN(date.getTime());
-		const key = valid
-			? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
-			: "undated";
+		let key = "undated";
+		let label = "Undated";
+		if (date !== null && !Number.isNaN(date.getTime())) {
+			const thisYear = date.getFullYear() === now.getFullYear();
+			key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+			label = (thisYear ? MONTH_FORMAT : MONTH_YEAR_FORMAT).format(date);
+			if (date >= weekStart) {
+				key = "week";
+				label = "This week";
+			}
+		}
 		const last = groups[groups.length - 1];
 		if (last && last.key === key) {
 			last.items.push(item);
 			continue;
 		}
-		groups.push({
-			key,
-			label: valid ? MONTH_FORMAT.format(date) : "Undated",
-			items: [item],
-		});
+		groups.push({ key, label, items: [item] });
 	}
 	return groups;
 }

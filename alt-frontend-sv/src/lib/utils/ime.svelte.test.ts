@@ -1,6 +1,6 @@
 // The Enter that confirms a Japanese conversion must not send. Safari does not mark it `isComposing`, only with the legacy key code 229.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 const { pageState, send } = vi.hoisted(() => ({
@@ -57,14 +57,14 @@ const FIELDS = [
 ] as const;
 
 function pressEnter(field: Element, mark: object) {
-	field.dispatchEvent(
-		new KeyboardEvent("keydown", {
-			key: "Enter",
-			bubbles: true,
-			cancelable: true,
-			...mark,
-		}),
-	);
+	const event = new KeyboardEvent("keydown", {
+		key: "Enter",
+		bubbles: true,
+		cancelable: true,
+		...mark,
+	});
+	field.dispatchEvent(event);
+	return event;
 }
 
 describe.each(FIELDS)("Enter in %s", (_name, Field, width) => {
@@ -79,13 +79,23 @@ describe.each(FIELDS)("Enter in %s", (_name, Field, width) => {
 		const box = page.elementLocator(field);
 		await box.fill("半導体の動き");
 
-		pressEnter(field, { isComposing: true });
-		pressEnter(field, { keyCode: 229 });
+		const composing = [
+			pressEnter(field, { isComposing: true }),
+			pressEnter(field, { keyCode: 229 }),
+		];
+		// A synthetic press never submits a form, so the field must be seen to refuse it.
+		if (_name.startsWith("/")) {
+			expect(composing.map((event) => event.defaultPrevented)).toEqual([
+				true,
+				true,
+			]);
+		}
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(send).not.toHaveBeenCalled();
 		await expect.element(box).toHaveValue("半導体の動き");
 
-		pressEnter(field, { keyCode: 13 });
+		field.focus();
+		await userEvent.keyboard("{Enter}");
 		await expect.poll(() => send.mock.calls.length).toBe(1);
 	});
 });

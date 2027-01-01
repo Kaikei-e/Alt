@@ -7,7 +7,6 @@ import { BasePage } from "../BasePage";
 export class DesktopTagArticlesPage extends BasePage {
 	readonly pageTitle: Locator;
 	readonly articleList: Locator;
-	readonly articleGrid: Locator;
 	readonly loadMoreButton: Locator;
 	readonly emptyState: Locator;
 	readonly errorMessage: Locator;
@@ -21,11 +20,10 @@ export class DesktopTagArticlesPage extends BasePage {
 
 		this.pageTitle = page.getByRole("heading", { level: 1 });
 		this.articleList = page.getByTestId("article-list");
-		this.articleGrid = page.getByTestId("article-grid");
 		this.loadMoreButton = page.getByRole("button", { name: /load more/i });
 		this.emptyState = page.getByTestId("empty-state");
 		this.errorMessage = page.getByText(/failed|error/i).first();
-		this.backLink = page.getByRole("link", { name: /today/i }).first();
+		this.backLink = page.getByRole("link", { name: "Tag Trail" }).first();
 		this.detailPanel = page.getByTestId("reader-overlay");
 		this.fetchContentButton = this.detailPanel.getByTestId("fetch-button");
 		this.closeDetailButton = this.detailPanel.getByTestId(
