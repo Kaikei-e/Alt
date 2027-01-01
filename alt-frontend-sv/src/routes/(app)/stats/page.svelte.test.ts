@@ -413,4 +413,93 @@ describe("Stats page", () => {
 		frame(0);
 		await expect.element(unsummarized).toMatchTextContent("0");
 	});
+
+	/** A promise the test settles when it has looked at the waiting screen. */
+	function held<T>() {
+		let release: (value: T) => void = () => {};
+		const promise = new Promise<T>((resolve) => (release = resolve));
+		return { promise, release };
+	}
+
+	it("keeps each Retry under the focus until there is an answer", async () => {
+		const unread = held<{ count: number }>();
+		vi.mocked(getUnreadCountClient)
+			.mockRejectedValueOnce(new Error("boom"))
+			.mockReturnValueOnce(unread.promise);
+		const trends = held<TrendDataResponse>();
+		vi.mocked(getTrendStats)
+			.mockRejectedValueOnce(new Error("boom"))
+			.mockReturnValueOnce(trends.promise);
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+
+		const retries = page.getByRole("button", { name: "Retry" });
+		await expect.poll(() => retries.elements()).toHaveLength(2);
+		for (const answer of [
+			() => unread.release({ count: 7 }),
+			() => trends.release(trend("hourly", 24)),
+		]) {
+			const button = retries.first();
+			await button.click();
+			await settle();
+			const pressed = document.activeElement;
+			expect(pressed?.getAttribute("aria-busy")).toBe("true");
+			answer();
+			await expect.poll(() => pressed?.isConnected).toBe(false);
+			await expect
+				.poll(() => document.activeElement !== document.body)
+				.toBe(true);
+		}
+	});
+
+	it("reads out a bar that is pressed, until it is pressed again", async () => {
+		vi.mocked(getTrendStats).mockResolvedValue(trend("daily", 4));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		const bar = page.getByRole("button", { name: /^Apr 2\b/ });
+
+		await bar.click();
+		await expect.element(page.getByText("on Apr 2")).toBeVisible();
+		await bar.click();
+		await expect.element(page.getByText("on Apr 2")).not.toBeInTheDocument();
+	});
+
+	it("puts each date under its own point", async () => {
+		vi.mocked(getTrendStats).mockResolvedValue(trend("daily", 7));
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+		await expect.poll(() => axisLabels()).toHaveLength(7);
+
+		const chart = document.querySelector('[data-testid="trend-chart"]');
+		const centre = (el: Element) => {
+			const box = el.getBoundingClientRect();
+			return box.x + box.width / 2;
+		};
+		const points = [...(chart?.querySelectorAll("button") ?? [])];
+		const dates = [...(chart?.querySelectorAll(".tick") ?? [])];
+		expect(dates).toHaveLength(4);
+		for (const [date, point] of [
+			[1, 2],
+			[2, 4],
+		] as const) {
+			const apart =
+				centre(dates[date] as Element) - centre(points[point] as Element);
+			expect(Math.abs(apart)).toBeLessThan(2);
+		}
+	});
+
+	it("counts feed entries, and speaks of sources on their own line", async () => {
+		vi.mocked(listRSSFeedLinks).mockResolvedValue({ links: [feed("error")] });
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByTestId("stat-total-feeds"))
+			.toMatchTextContent("Feed entries");
+		const note = page.getByText("1 source needs a look");
+		await expect.element(note).toBeVisible();
+		expect(
+			page.getByTestId("stat-total-feeds").element().contains(note.element()),
+		).toBe(false);
+	});
 });
