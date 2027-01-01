@@ -74,7 +74,7 @@ const absentFeature = $derived(
 	{#if absentFeature}
 		<div class="a-page">
 			<ScreenHeader title={absentFeature.name} />
-			<StackNotSetUp stack={absentFeature.stack} />
+			<StackNotSetUp stack={absentFeature.stack} name={absentFeature.name} />
 		</div>
 	{:else}
 		{@render children()}

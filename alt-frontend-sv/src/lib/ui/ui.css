@@ -237,6 +237,7 @@
 /* Both labels take the same cell, so the button is as wide as the longer one from the start. */
 .a-btn__labels {
 	display: inline-grid;
+	justify-items: center;
 }
 .a-btn__labels > * {
 	grid-area: 1 / 1;
@@ -263,15 +264,17 @@
 .a-seg {
 	display: grid;
 	grid-auto-flow: column;
-	grid-auto-columns: minmax(0, 1fr);
+	/* Equal shares, unless a word needs more than its own. */
+	grid-auto-columns: minmax(min-content, 1fr);
 	border: var(--rule-control) solid var(--alt-charcoal);
 }
 .a-seg > * {
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	min-width: var(--target-min);
 	min-height: var(--target-min);
-	padding: 0 var(--space-2);
+	padding: 0 var(--space-1);
 	font-family: var(--font-body);
 	font-size: var(--text-ui);
 	line-height: 1.3;
@@ -517,6 +520,7 @@ li:last-child > .a-take {
 	margin-top: var(--space-1);
 }
 .a-src > li {
+	position: relative;
 	display: grid;
 	grid-template-columns: 24px minmax(0, 1fr);
 	padding: var(--space-3) 0;
@@ -539,6 +543,11 @@ li:last-child > .a-take {
 	display: inline;
 	text-align: left;
 	text-underline-offset: 4px;
+}
+.a-src__open::after {
+	position: absolute;
+	inset: 0;
+	content: "";
 }
 .a-src__open:active {
 	text-decoration: underline;
@@ -754,6 +763,9 @@ textarea.a-input {
 	border-top: var(--rule-row) solid currentColor;
 	border-bottom: var(--rule-row) solid currentColor;
 }
+.a-notice > :not(.a-notice__text) {
+	flex: none;
+}
 .a-notice__text {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -832,7 +844,13 @@ textarea.a-input {
 	margin-top: var(--space-3);
 }
 .a-confirm .a-btnrow {
+	display: flex;
+	flex-wrap: wrap;
 	max-width: 420px;
+}
+.a-confirm .a-btnrow > * {
+	flex: 1 1 auto;
+	white-space: nowrap;
 }
 
 /* Figure, DataTable */

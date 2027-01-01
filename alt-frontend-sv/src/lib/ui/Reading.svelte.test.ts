@@ -167,6 +167,19 @@ describe("SourceList and Cite", () => {
 		expect(style.textDecorationLine).toBe("none");
 	});
 
+	it("opens from anywhere on a source's row", async () => {
+		const onopen = vi.fn();
+		const { container } = await render(SourceList, {
+			props: { sources, onopen },
+		});
+		const row = (container as HTMLElement).querySelectorAll(
+			"li",
+		)[1] as HTMLElement;
+		const { right, bottom } = row.getBoundingClientRect();
+		const hit = document.elementFromPoint(right - 4, bottom - 4);
+		expect(hit?.closest("button")?.textContent).toBe("止まるまでを測る");
+	});
+
 	it("can open a source in place", async () => {
 		const onopen = vi.fn();
 		await render(SourceList, { props: { sources, onopen } });

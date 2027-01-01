@@ -6,7 +6,11 @@ import { goto } from "$app/navigation";
 
 const history = useAugurHistory({ pageSize: 20 });
 
+// Nothing is known to be empty until it has been asked for.
+let asked = $state(false);
+
 onMount(() => {
+	asked = true;
 	void history.refresh();
 });
 
@@ -28,12 +32,12 @@ async function handleLoadMore() {
 </script>
 
 <svelte:head>
-	<title>Ask Augur · History</title>
+	<title>History - Alt</title>
 </svelte:head>
 
 <ConversationList
 	conversations={history.conversations}
-	isLoading={history.isLoading}
+	isLoading={!asked || history.isLoading}
 	errorMessage={history.errorMessage}
 	hasMore={history.hasMore}
 	onOpen={handleOpen}

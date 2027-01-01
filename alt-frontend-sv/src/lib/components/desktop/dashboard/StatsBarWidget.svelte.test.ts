@@ -28,7 +28,7 @@ describe("StatsBarWidget", () => {
 			.element(page.getByRole("heading", { name: "Alt so far" }))
 			.toBeInTheDocument();
 		for (const text of [
-			"Feeds",
+			"Feed entries",
 			"127",
 			"Articles",
 			"4,231",
