@@ -80,8 +80,10 @@ export function linkCitations(
 			index % 2
 				? part
 				: part.replace(MARKER, (marker, list: string) => {
-						const found = list.split(",").map((n) => numberOf[Number(n) - 1]);
-						return found.every((n) => n !== undefined)
+						const found = list
+							.split(",")
+							.flatMap((n) => numberOf[Number(n) - 1] ?? []);
+						return found.length > 0
 							? [...new Set(found)].map(anchor).join(" ")
 							: marker;
 					}),

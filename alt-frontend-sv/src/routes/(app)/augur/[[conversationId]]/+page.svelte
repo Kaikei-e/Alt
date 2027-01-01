@@ -98,6 +98,13 @@ async function startNew() {
 	chatNumber++;
 }
 
+function dropQuestion() {
+	const params = new URLSearchParams(page.url.search);
+	for (const key of ["q", "context", "articleId"]) params.delete(key);
+	const qs = params.toString();
+	void goto(qs ? `/augur?${qs}` : "/augur", { replace: true, reset: false });
+}
+
 function showInUrl(id: string, afresh = false) {
 	shownId = id;
 	const params = new URLSearchParams();
@@ -164,6 +171,7 @@ $effect(() => {
 				resolvesId={takeawayId}
 				onConversationIdChange={showInUrl}
 				onNew={() => void startNew()}
+				onStopUnnamed={dropQuestion}
 			/>
 		{/key}
 	</div>

@@ -28,7 +28,7 @@ const related = $derived(groupSources(relatedCitations).sources);
 
 	{#if related.length > 0}
 		<section class="also" aria-labelledby="rail-related-heading">
-			<h2 id="rail-related-heading" class="t-section">Also read on this</h2>
+			<h2 id="rail-related-heading" class="t-section">Related</h2>
 			<ul class="rail-list-related">
 				{#each related as item}
 					<li>

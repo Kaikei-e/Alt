@@ -11,6 +11,7 @@
  * a citation rail beside it, versus a full-bleed phone shell — is a difference
  * in width, so it is settled in CSS below and never by mounting a second chat.
  */
+import { Code, ConnectError } from "@connectrpc/connect";
 import { onDestroy, onMount, tick, untrack } from "svelte";
 import {
 	type AugurCitation,
@@ -25,6 +26,7 @@ import {
 	ThemeCurationKind,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import {
 	clampMicroText,
 	MAX_CURATION_TEXT_LENGTH,
@@ -67,6 +69,8 @@ type Message = {
 		text: string;
 		detail?: string;
 		retry?: boolean;
+		/** The sentence goes on to name History, as a link. */
+		history?: boolean;
 	};
 };
 
@@ -81,6 +85,8 @@ interface Props {
 	resolvesId?: string | null;
 	/** `afresh` when it leaves behind what the address was opened from. */
 	onConversationIdChange?: (id: string, afresh?: boolean) => void;
+	/** The address still holds the question that was stopped, and going back to it would ask again. */
+	onStopUnnamed?: () => void;
 	/** Clears the screen when the address alone would not. */
 	onNew?: () => void;
 }
@@ -95,6 +101,7 @@ const {
 	resolvesId = null,
 	onConversationIdChange,
 	onNew,
+	onStopUnnamed,
 }: Props = $props();
 
 let messages = $state<Message[]>(untrack(() => [...initialMessages]));
@@ -119,6 +126,11 @@ let olderTakeaways = $state(false);
 let resolved = $state(false);
 // A stopped answer is saved when the server finishes it, which would file it under whatever was asked next.
 let stopped = false;
+const settled = createPressHold();
+// A loaded thread that ends on a question is one the server has not finished answering.
+const unanswered = untrack(() =>
+	initialMessages.at(-1)?.role === "user" ? initialMessages.length : 0,
+);
 let afresh = $state(false);
 let stopTurn: (() => void) | null = null;
 let inputEl = $state<HTMLTextAreaElement | null>(null);
@@ -136,6 +148,7 @@ const sourceCount = $derived(
 	groupSources(latestAnswer?.citations ?? []).sources.length,
 );
 const isPhoneThread = $derived(hasMessages && !isDesktop());
+const firstQuestionId = $derived(messages.find((m) => m.role === "user")?.id);
 
 const openQuestions = $derived(
 	takeaways?.filter(
@@ -314,6 +327,14 @@ async function handleSubmit() {
 	await handleSend(typed);
 }
 
+function failureText(error: unknown, arrived: string, wrapped: boolean) {
+	if (arrived) return "Could not finish the answer.";
+	const kept = wrapped ? "" : " Your question is still here.";
+	return error instanceof ConnectError && error.code === Code.ResourceExhausted
+		? `Could not ask yet. Augur is still answering your earlier questions.${kept}`
+		: `Could not get an answer.${kept}`;
+}
+
 const isEnvelope = (text: string) =>
 	/^(Regarding the article:|Context:\n)/.test(text);
 
@@ -398,6 +419,8 @@ async function handleSend(messageText: string) {
 		isProvisional = false;
 		currentAbortController = null;
 		stopTurn = null;
+		// "Save insight" can appear where Stop was.
+		settled.start();
 		void showAnswerEnd(heldStop);
 	};
 
@@ -420,9 +443,7 @@ async function handleSend(messageText: string) {
 			failed: true,
 			note: {
 				tone: "bad",
-				text: bufferedContent
-					? "Could not finish the answer."
-					: "Could not get an answer. Your question is still here.",
+				text: failureText(error, bufferedContent, isEnvelope(text)),
 				detail: error instanceof Error ? error.message : "Unknown error",
 				retry: true,
 			},
@@ -484,9 +505,7 @@ async function handleSend(messageText: string) {
 				// Ensure final content is rendered
 				endTurn({
 					message: result.answer || bufferedContent,
-					...(result.citations.length > 0 && {
-						citations: convertCitations(result.citations),
-					}),
+					citations: convertCitations(result.citations),
 					relatedCitations: convertCitations(result.relatedCitations),
 				});
 			},
@@ -532,10 +551,12 @@ async function handleSend(messageText: string) {
 				failed: !bufferedContent,
 				note: {
 					tone: "warn",
-					text: "Stopped. Your next question starts a new conversation; this one stays in History.",
+					text: "Stopped. Your next question starts a new conversation. This one stays in",
+					history: true,
 					retry: isEnvelope(text),
 				},
 			});
+			if (!conversationId) onStopUnnamed?.();
 			void tick().then(() => inputEl?.focus());
 		};
 	} catch (error) {
@@ -654,7 +675,7 @@ $effect(() => {
 						role={msg.role}
 						citations={msg.citations}
 						index={idx}
-						headingLevel={isPhoneThread && idx === 0 ? 1 : 2}
+						headingLevel={isPhoneThread && msg.id === firstQuestionId ? 1 : 2}
 						streaming={isTurnStreaming}
 						sourcesInRail={msg.id === latestAnswer?.id}
 						canPromoteToTheme={Boolean(
@@ -665,13 +686,18 @@ $effect(() => {
 						)}
 						isPromotedToTheme={Boolean(promotedMessageIds[msg.id])}
 						isPromotingToTheme={promotingMessageId === msg.id}
-						onPromoteToTheme={() => void handlePromoteInsight(msg, idx)}
+						onPromoteToTheme={() => {
+							if (!settled.held()) void handlePromoteInsight(msg, idx);
+						}}
 					>
 						{#snippet after()}
 							{#if msg.note}
 								<div class="turn-note">
 									<Notice tone={msg.note.tone} role="status">
 										{msg.note.text}
+										{#if msg.note.history}
+											<a href="/augur/history">History</a>.
+										{/if}
 										{#snippet action()}
 											{#if isLast && msg.note?.retry}
 												<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
@@ -701,6 +727,14 @@ $effect(() => {
 					{/if}
 				{/each}
 
+				{#if unanswered && messages.length === unanswered && !isLoading}
+					<div class="turn-note">
+						<Notice tone="warn">
+							The answer is still being written. Open this conversation again from
+							<a href="/augur/history">History</a> in a moment.
+						</Notice>
+					</div>
+				{/if}
 				{#if resolved}
 					<p class="t-meta slate" role="status">Question resolved.</p>
 				{/if}
@@ -802,10 +836,6 @@ $effect(() => {
 		display: none;
 	}
 
-	.augur-questions {
-		margin-top: var(--space-7);
-	}
-
 	.theme-context {
 		display: flex;
 		flex-shrink: 0;
@@ -895,7 +925,7 @@ $effect(() => {
 	}
 	.is-empty .augur-input-area {
 		border-top: 0;
-		padding-top: var(--space-5);
+		padding: var(--space-5) 0 0;
 	}
 
 	@media (width >= 64rem) {
@@ -908,7 +938,7 @@ $effect(() => {
 			display: grid;
 			grid-template-columns: minmax(0, 1.92fr) minmax(0, 1fr);
 			grid-template-rows: minmax(0, 1fr);
-			column-gap: var(--space-16);
+			column-gap: calc(var(--space-16) + var(--space-5));
 		}
 		/* A short thread leaves the field right under it; a long one pins it to the foot. */
 		.augur-thread {
@@ -917,6 +947,10 @@ $effect(() => {
 		.augur-input-area {
 			border-top: 0;
 			padding-top: var(--space-5);
+		}
+		.augur-input-area,
+		.theme-context {
+			max-width: var(--measure);
 		}
 		.hint {
 			display: block;
