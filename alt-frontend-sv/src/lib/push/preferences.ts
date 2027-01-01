@@ -49,7 +49,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
 	summary_ready: "Summary finished",
 	acolyte_report_ready: "Acolyte report finished",
 	recap_ready: "Recap finished",
-	today_entrance_ready: "Today's entrance is ready",
+	today_entrance_ready: "Today is ready",
 };
 
 export const KIND_DESCRIPTIONS: Record<NotificationKind, string> = {
