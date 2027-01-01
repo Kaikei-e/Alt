@@ -8,12 +8,8 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	// Page header
 	readonly pageTitle: Locator;
 
-	// Tab navigation
-	readonly tabOverview: Locator;
-	readonly tabSlo: Locator;
-	readonly tabReproject: Locator;
-	readonly tabStorage: Locator;
-	readonly tabAudit: Locator;
+	// Section menu
+	readonly sectionSelect: Locator;
 
 	// Storage tab elements
 	readonly storageStatsPanel: Locator;
@@ -22,6 +18,7 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	readonly createSnapshotButton: Locator;
 	readonly runRetentionButton: Locator;
 	readonly confirmDialog: Locator;
+	readonly liveRetentionConfirm: Locator;
 	readonly confirmDialogConfirmButton: Locator;
 
 	// Audit tab elements
@@ -41,30 +38,32 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		super(page);
 
 		this.pageTitle = page.getByRole("heading", {
-			name: "Knowledge Home Operations",
+			level: 1,
+			name: "Knowledge Home",
 		});
 
-		// Tabs
-		this.tabOverview = page.getByRole("button", { name: "Overview" });
-		this.tabSlo = page.getByRole("button", { name: "SLO" });
-		this.tabReproject = page.getByRole("button", { name: "Reproject" });
-		this.tabStorage = page.getByRole("button", { name: "Storage" });
-		this.tabAudit = page.getByRole("button", { name: "Audit" });
+		this.sectionSelect = page.getByRole("combobox", { name: "Section" });
 
 		// Storage tab
 		this.storageStatsPanel = page.getByTestId("storage-stats-panel");
 		this.snapshotListPanel = page.getByTestId("snapshot-list-panel");
 		this.retentionStatusPanel = page.getByTestId("retention-status-panel");
 		this.createSnapshotButton = page.getByRole("button", {
-			name: "Create Snapshot",
+			name: "Create snapshot",
+			exact: true,
 		});
 		this.runRetentionButton = page.getByRole("button", {
 			name: "Run Retention (Dry Run)",
 		});
-		this.confirmDialog = page.getByTestId("confirm-action-dialog");
-		this.confirmDialogConfirmButton = page.getByTestId(
-			"confirm-action-confirm",
-		);
+		this.confirmDialog = page.getByRole("group", {
+			name: "Create a projection snapshot?",
+		});
+		this.liveRetentionConfirm = page.getByRole("group", {
+			name: "Run live retention?",
+		});
+		this.confirmDialogConfirmButton = page.getByRole("button", {
+			name: "Create the snapshot",
+		});
 
 		// Audit tab
 		this.auditActionsPanel = page.getByTestId("audit-actions-panel");
@@ -81,7 +80,7 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		this.urlBackfillResultSummary = page.getByTestId(
 			"url-backfill-result-summary",
 		);
-		this.errorBanner = page.locator('[data-role="error-banner"]');
+		this.errorBanner = page.locator('[data-role="action-error"]');
 	}
 
 	get url(): string {
@@ -89,11 +88,18 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 	}
 
 	async switchToStorageTab(): Promise<void> {
-		await this.tabStorage.click();
+		await this.sectionSelect.selectOption("storage");
 	}
 
 	async switchToAuditTab(): Promise<void> {
-		await this.tabAudit.click();
+		await this.sectionSelect.selectOption("audit");
+	}
+
+	async fixEmptyLinks(): Promise<void> {
+		await this.emitUrlBackfillButton.click();
+		await this.page
+			.getByRole("button", { name: "Add correcting events" })
+			.click();
 	}
 
 	async waitForAdminLoaded(): Promise<void> {

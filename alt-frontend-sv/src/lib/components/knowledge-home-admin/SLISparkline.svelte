@@ -4,8 +4,8 @@ let {
 	width = 120,
 	height = 32,
 	threshold,
-	stroke = "var(--obs-spark-stroke, var(--alt-primary))",
-	thresholdStroke = "var(--obs-spark-threshold, var(--alt-warning))",
+	stroke = "var(--alt-charcoal)",
+	thresholdStroke = "var(--alt-warning)",
 }: {
 	values: number[];
 	width?: number;
@@ -82,7 +82,6 @@ const thresholdY = $derived(() => {
 				stroke={thresholdStroke}
 				stroke-width="1"
 				stroke-dasharray="3 3"
-				opacity="0.6"
 				data-testid="sparkline-threshold"
 			/>
 		{/if}

@@ -9,12 +9,13 @@ import type {
 	SLOStatusData,
 	SystemMetricsData,
 } from "#lib/connect/knowledge_home_admin.js";
+import type { ActionFailure } from "./actionFailure.js";
 
 interface Snapshot {
 	health: ProjectionHealthData | null;
 	flags: FeatureFlagsConfigData | null;
 	sloStatus: SLOStatusData | null;
-	reprojectRuns: ReprojectRunData[];
+	reprojectRuns: ReprojectRunData[] | null;
 	systemMetrics: SystemMetricsData | null;
 }
 
@@ -69,8 +70,11 @@ export function useKnowledgeHomeAdmin(
 	let health = $state<ProjectionHealthData | null>(null);
 	let flags = $state<FeatureFlagsConfigData | null>(null);
 	let sloStatus = $state<SLOStatusData | null>(null);
-	let reprojectRuns = $state<ReprojectRunData[]>([]);
-	let reprojectDiff = $state<ReprojectDiffSummaryData | null>(null);
+	let reprojectRuns = $state<ReprojectRunData[] | null>([]);
+	let reprojectDiff = $state<
+		| (ReprojectDiffSummaryData & { fromVersion?: string; toVersion?: string })
+		| null
+	>(null);
 	let auditResult = $state<ProjectionAuditData | null>(null);
 	let urlBackfillResult = $state<ArticleUrlBackfillResultData | null>(null);
 	let systemMetrics = $state<SystemMetricsData | null>(null);
@@ -78,8 +82,11 @@ export function useKnowledgeHomeAdmin(
 	let error = $state<Error | null>(null);
 	let refreshing = $state(false);
 	let lastUpdatedAt = $state<Date | null>(null);
-	let acting = $state(false);
+	let stale = $state(false);
+	let running = $state<string | null>(null);
 	let activeJobId = $state<string | null>(null);
+	// Kept apart from `error`: the next poll must not take a refusal away.
+	let actionError = $state<ActionFailure | null>(null);
 
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 	let inFlight: Promise<void> | null = null;
@@ -114,9 +121,11 @@ export function useKnowledgeHomeAdmin(
 				}
 
 				error = null;
+				stale = false;
 				lastUpdatedAt = new Date();
 			} catch (err) {
 				error = err instanceof Error ? err : new Error("Unknown error");
+				stale = true;
 			} finally {
 				refreshing = false;
 				inFlight = null;
@@ -148,27 +157,76 @@ export function useKnowledgeHomeAdmin(
 		reprojectRuns = snapshot.reprojectRuns;
 		systemMetrics = snapshot.systemMetrics ?? null;
 		error = seedError;
-		lastUpdatedAt = new Date();
+		stale = seedError !== null;
+		if (!seedError) lastUpdatedAt = new Date();
 	};
 
-	const runAction = async (action: KnowledgeHomeAdminActionRequest) => {
+	const perform = async (
+		kind: string,
+		what: string,
+		work: () => Promise<void>,
+		jobId: string | null = null,
+	) => {
 		if (!actionRunner) {
 			throw new Error("Admin actions are unavailable.");
 		}
 
-		acting = true;
-		activeJobId = "jobId" in action ? action.jobId : null;
-
+		actionError = null;
+		running = kind;
+		activeJobId = jobId;
 		try {
-			await actionRunner(action);
-			await fetchData();
+			await work();
 		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
+			const reason = err instanceof Error ? err.message : "Unknown error";
+			actionError = { kind, what, reason };
 		} finally {
-			acting = false;
+			running = null;
 			activeJobId = null;
 		}
 	};
+
+	const runAction = async (
+		kind: string,
+		what: string,
+		action: KnowledgeHomeAdminActionRequest,
+	) =>
+		perform(
+			kind,
+			what,
+			async () => {
+				await actionRunner?.(action);
+				await fetchData();
+			},
+			"jobId" in action
+				? action.jobId
+				: "reprojectRunId" in action
+					? action.reprojectRunId
+					: null,
+		);
+
+	/** For the actions whose answer is shown, which the runner does not return. */
+	const ask = async (body: object) => {
+		const csrfToken = await getClientCSRFToken();
+		const response = await fetch("/api/admin/knowledge-home", {
+			method: "POST",
+			credentials: "include",
+			headers: {
+				"Content-Type": "application/json",
+				...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+			},
+			body: JSON.stringify(body),
+		});
+		if (!response.ok) {
+			const answer = await response.json().catch(() => null);
+			throw new Error(
+				answer?.error ?? `The server answered ${response.status}.`,
+			);
+		}
+		return await response.json();
+	};
+
+	const versionsOf = (reprojectRunId: string) =>
+		reprojectRuns?.find((run) => run.reprojectRunId === reprojectRunId);
 
 	const startReprojectAction = async (
 		mode: string,
@@ -177,7 +235,7 @@ export function useKnowledgeHomeAdmin(
 		rangeStart?: string,
 		rangeEnd?: string,
 	) =>
-		runAction({
+		runAction("start", "start the reprojection", {
 			action: "start_reproject",
 			mode,
 			fromVersion,
@@ -187,111 +245,74 @@ export function useKnowledgeHomeAdmin(
 		});
 
 	const compareReprojectAction = async (reprojectRunId: string) => {
-		if (!actionRunner) {
-			throw new Error("Admin actions are unavailable.");
-		}
-
-		acting = true;
-		try {
-			const csrfToken = await getClientCSRFToken();
-			const response = await fetch("/api/admin/knowledge-home", {
-				method: "POST",
-				credentials: "include",
-				headers: {
-					"Content-Type": "application/json",
-					...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-				},
-				body: JSON.stringify({ action: "compare_reproject", reprojectRunId }),
-			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to compare reproject.");
-			}
-			const result = await response.json();
-			reprojectDiff = result.diff ?? null;
-		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
-		} finally {
-			acting = false;
-		}
+		const run = versionsOf(reprojectRunId);
+		return perform(
+			"compare",
+			run
+				? `compare ${run.fromVersion} and ${run.toVersion}`
+				: "compare that run",
+			async () => {
+				const result = await ask({
+					action: "compare_reproject",
+					reprojectRunId,
+				});
+				reprojectDiff = result.diff
+					? {
+							...result.diff,
+							fromVersion: run?.fromVersion,
+							toVersion: run?.toVersion,
+						}
+					: null;
+			},
+			reprojectRunId,
+		);
 	};
 
 	const swapReprojectAction = async (reprojectRunId: string) =>
-		runAction({ action: "swap_reproject", reprojectRunId });
+		runAction(
+			"swap",
+			`swap to ${versionsOf(reprojectRunId)?.toVersion ?? "that version"}`,
+			{
+				action: "swap_reproject",
+				reprojectRunId,
+			},
+		);
 
 	const rollbackReprojectAction = async (reprojectRunId: string) =>
-		runAction({ action: "rollback_reproject", reprojectRunId });
+		runAction(
+			"rollback",
+			`roll back to ${versionsOf(reprojectRunId)?.fromVersion ?? "the earlier version"}`,
+			{ action: "rollback_reproject", reprojectRunId },
+		);
 
 	const emitArticleUrlBackfillAction = async (
 		maxArticles: number,
 		dryRun: boolean,
-	) => {
-		if (!actionRunner) throw new Error("Admin actions are unavailable.");
-		acting = true;
-		try {
-			const csrfToken = await getClientCSRFToken();
-			const response = await fetch("/api/admin/knowledge-home", {
-				method: "POST",
-				credentials: "include",
-				headers: {
-					"Content-Type": "application/json",
-					...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-				},
-				body: JSON.stringify({
-					action: "emit_article_url_backfill",
-					maxArticles,
-					dryRun,
-				}),
+	) =>
+		perform("links", "fix the empty links", async () => {
+			const result = await ask({
+				action: "emit_article_url_backfill",
+				maxArticles,
+				dryRun,
 			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to emit article URL backfill.");
-			}
-			const result = await response.json();
 			urlBackfillResult = (result.result ??
 				null) as ArticleUrlBackfillResultData | null;
-		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
-		} finally {
-			acting = false;
-		}
-	};
+		});
 
 	const runAuditAction = async (
 		projectionName: string,
 		projectionVersion: string,
 		sampleSize: number,
-	) => {
-		if (!actionRunner) throw new Error("Admin actions are unavailable.");
-		acting = true;
-		try {
-			const csrfToken = await getClientCSRFToken();
-			const response = await fetch("/api/admin/knowledge-home", {
-				method: "POST",
-				credentials: "include",
-				headers: {
-					"Content-Type": "application/json",
-					...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-				},
-				body: JSON.stringify({
-					action: "run_audit",
-					projectionName,
-					projectionVersion,
-					sampleSize,
-				}),
+	) =>
+		perform("audit", "run the audit", async () => {
+			const result = await ask({
+				action: "run_audit",
+				projectionName,
+				projectionVersion,
+				sampleSize,
 			});
-			if (!response.ok) {
-				const body = await response.json().catch(() => null);
-				throw new Error(body?.error ?? "Failed to run audit.");
-			}
-			const result = await response.json();
 			auditResult = result.audit ?? null;
-		} catch (err) {
-			error = err instanceof Error ? err : new Error("Unknown error");
-		} finally {
-			acting = false;
-		}
-	};
+		});
 
 	return {
 		seed,
@@ -329,22 +350,36 @@ export function useKnowledgeHomeAdmin(
 			return refreshing;
 		},
 		get acting() {
-			return acting;
+			return running !== null;
+		},
+		get running() {
+			return running;
+		},
+		get actionError() {
+			return actionError;
+		},
+		dismissActionError: () => {
+			actionError = null;
 		},
 		get activeJobId() {
 			return activeJobId;
 		},
-		get lastUpdatedLabel() {
-			if (!lastUpdatedAt) return "never";
-			return lastUpdatedAt.toLocaleTimeString("ja-JP");
+		get lastUpdatedAt() {
+			return lastUpdatedAt;
+		},
+		get stale() {
+			return stale;
 		},
 		triggerBackfill: async (projectionVersion: number) =>
-			runAction({ action: "trigger", projectionVersion }),
+			runAction("backfill", "start the backfill", {
+				action: "trigger",
+				projectionVersion,
+			}),
 		emitArticleUrlBackfill: emitArticleUrlBackfillAction,
 		pauseBackfill: async (jobId: string) =>
-			runAction({ action: "pause", jobId }),
+			runAction("pause", "pause that backfill", { action: "pause", jobId }),
 		resumeBackfill: async (jobId: string) =>
-			runAction({ action: "resume", jobId }),
+			runAction("resume", "resume that backfill", { action: "resume", jobId }),
 		startReproject: startReprojectAction,
 		compareReproject: compareReprojectAction,
 		swapReproject: swapReprojectAction,

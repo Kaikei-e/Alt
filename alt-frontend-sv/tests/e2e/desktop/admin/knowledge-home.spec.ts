@@ -36,8 +36,7 @@ test.describe("Knowledge Home Admin - Storage Tab", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		// Storage tab should be visible in navigation
-		await expect(adminPage.tabStorage).toBeVisible();
+		await expect(adminPage.sectionSelect).toBeVisible();
 		await adminPage.switchToStorageTab();
 
 		// Storage stats panel should show table data (wait for sovereign data via client-side polling)
@@ -121,13 +120,19 @@ test.describe("Knowledge Home Admin - Storage Tab", () => {
 		await expect(adminPage.runRetentionButton).toBeVisible();
 		await adminPage.runRetentionButton.click();
 
-		await expect(adminPage.confirmDialog).not.toBeVisible();
+		await expect(adminPage.liveRetentionConfirm).toHaveCount(0);
 		await expect
 			.poll(() => retentionRequestBody, { timeout: 10000 })
 			.toEqual({ action: "run_retention", dry_run: true });
 		await expect(
-			adminPage.retentionStatusPanel.getByText("dry_run"),
+			adminPage.retentionStatusPanel.getByText("Dry run", { exact: true }),
 		).toBeVisible({ timeout: 10000 });
+
+		// The same locator does find the question a live run asks.
+		await page
+			.getByRole("button", { name: "Run retention", exact: true })
+			.click();
+		await expect(adminPage.liveRetentionConfirm).toBeVisible();
 	});
 });
 
@@ -152,7 +157,7 @@ test.describe("Knowledge Home Admin - Audit Tab", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await expect(adminPage.tabAudit).toBeVisible();
+		await expect(adminPage.sectionSelect).toBeVisible();
 		await adminPage.switchToAuditTab();
 
 		await expect(adminPage.auditActionsPanel).toBeVisible();
@@ -184,14 +189,37 @@ test.describe("Knowledge Home Admin - Audit Tab", () => {
 
 		// Result should appear with mismatch count
 		await expect(adminPage.auditResultPanel).toBeVisible();
-		await expect(
-			adminPage.auditResultPanel.getByText("2", { exact: true }),
-		).toBeVisible();
+		await expect(adminPage.auditResultPanel.getByText("2 of 3")).toBeVisible();
 	});
 });
 
-test.describe("Knowledge Home Admin - Tab Navigation", () => {
-	test("all 5 tabs are present", async ({ page }) => {
+test.describe("Knowledge Home Admin - a poll that stops answering", () => {
+	test("stops saying the projection is up to date", async ({ page }) => {
+		await page.clock.install();
+		await page.route(SOVEREIGN_API, (route) =>
+			fulfillJson(route, SOVEREIGN_ADMIN_SNAPSHOT),
+		);
+		let polls = 0;
+		await page.route(ADMIN_API, (route) => {
+			polls += 1;
+			// Only the first poll is answered; the rest hang.
+			if (polls === 1) return fulfillJson(route, KNOWLEDGE_HOME_ADMIN_SNAPSHOT);
+		});
+		const adminPage = new DesktopKnowledgeHomeAdminPage(page);
+
+		await adminPage.goto();
+		await adminPage.waitForAdminLoaded();
+		await expect.poll(() => polls).toBeGreaterThan(0);
+		await page.clock.fastForward(40_000);
+
+		await expect(page.locator('[data-role="headline"]')).toHaveText(
+			/last checked at|Could not check/,
+		);
+	});
+});
+
+test.describe("Knowledge Home Admin - Section menu", () => {
+	test("offers all seven sections", async ({ page }) => {
 		const adminPage = new DesktopKnowledgeHomeAdminPage(page);
 
 		await page.route(SOVEREIGN_API, (route) =>
@@ -204,10 +232,14 @@ test.describe("Knowledge Home Admin - Tab Navigation", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await expect(adminPage.tabOverview).toBeVisible();
-		await expect(adminPage.tabSlo).toBeVisible();
-		await expect(adminPage.tabReproject).toBeVisible();
-		await expect(adminPage.tabStorage).toBeVisible();
-		await expect(adminPage.tabAudit).toBeVisible();
+		await expect(adminPage.sectionSelect.getByRole("option")).toHaveText([
+			"Overview, 1 of 7",
+			"SLO, 2 of 7",
+			"System, 3 of 7",
+			"Reproject, 4 of 7",
+			"Storage, 5 of 7",
+			"Audit, 6 of 7",
+			"Observability, 7 of 7",
+		]);
 	});
 });

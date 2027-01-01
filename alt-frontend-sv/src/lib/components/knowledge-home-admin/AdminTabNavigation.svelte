@@ -18,74 +18,14 @@ const tabs = [
 ];
 </script>
 
-<nav
-	class="tab-bar"
+<select
+	class="a-input"
 	data-role="admin-tab-nav"
-	aria-label="Operations sections"
+	aria-label="Section"
+	value={activeTab}
+	onchange={(event) => onTabChange(event.currentTarget.value)}
 >
-	{#each tabs as tab (tab.id)}
-		<button
-			type="button"
-			class="tab-item"
-			class:active={activeTab === tab.id}
-			aria-current={activeTab === tab.id ? "page" : undefined}
-			onclick={() => onTabChange(tab.id)}
-		>
-			{tab.label}
-		</button>
+	{#each tabs as tab, i (tab.id)}
+		<option value={tab.id}>{tab.label}, {i + 1} of {tabs.length}</option>
 	{/each}
-</nav>
-
-<style>
-	.tab-bar {
-		display: flex;
-		flex-wrap: nowrap;
-		gap: 0;
-		max-width: 100%;
-		min-width: 0;
-		overflow-x: auto;
-		-webkit-overflow-scrolling: touch;
-		overscroll-behavior-x: contain;
-		scrollbar-width: none;
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.tab-bar::-webkit-scrollbar {
-		display: none;
-	}
-
-	.tab-item {
-		display: inline-flex;
-		align-items: center;
-		flex-shrink: 0;
-		white-space: nowrap;
-		padding: 0.5rem 1rem;
-		font-family: var(--font-body);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-		background: transparent;
-		border: none;
-		border-bottom: 2px solid transparent;
-		cursor: pointer;
-		transition: color 0.15s, border-color 0.15s;
-	}
-
-	.tab-item:hover {
-		color: var(--alt-slate);
-	}
-
-	.tab-item.active {
-		color: var(--alt-charcoal);
-		border-bottom-color: var(--alt-charcoal);
-	}
-
-	@media (max-width: 48rem) {
-		.tab-item {
-			min-height: 2.75rem;
-			padding: 0.65rem 0.8rem;
-		}
-	}
-</style>
+</select>

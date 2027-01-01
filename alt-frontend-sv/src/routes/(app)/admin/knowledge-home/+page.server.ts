@@ -13,10 +13,10 @@ export const load = async ({ locals }) => {
 				health: null,
 				flags: null,
 				sloStatus: null,
-				reprojectRuns: [],
+				reprojectRuns: null,
 				systemMetrics: null,
 			},
-			error: "Failed to load admin data.",
+			error: "Could not load admin data.",
 		};
 	}
 
@@ -35,10 +35,10 @@ export const load = async ({ locals }) => {
 				health: null,
 				flags: null,
 				sloStatus: null,
-				reprojectRuns: [],
+				reprojectRuns: null,
 				systemMetrics: null,
 			},
-			error: "Failed to load admin data.",
+			error: "Could not load admin data.",
 		};
 	}
 };

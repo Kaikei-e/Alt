@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { triggerKnowledgeHomeBackfill } = vi.hoisted(() => ({
@@ -98,5 +99,46 @@ describe("POST /api/admin/knowledge-home — CSRF", () => {
 
 		expect(res.status).toBe(200);
 		expect(triggerKnowledgeHomeBackfill).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("POST /api/admin/knowledge-home — refusals", () => {
+	const trigger = () =>
+		POST(
+			makeEvent(
+				{ action: "trigger", projectionVersion: 1 },
+				{ csrfHeader: "expected-token" },
+			),
+		);
+
+	it("passes on why the server refused an action", async () => {
+		triggerKnowledgeHomeBackfill.mockRejectedValueOnce(
+			new ConnectError(
+				"no backfill executor is wired",
+				Code.FailedPrecondition,
+			),
+		);
+		const res = await trigger();
+
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({
+			error: "no backfill executor is wired",
+		});
+	});
+
+	it("keeps every other failure, and any address, to itself", async () => {
+		for (const error of [
+			new ConnectError(
+				"dial http://alt-backend:9101: refused",
+				Code.FailedPrecondition,
+			),
+			new ConnectError("token abc rejected", Code.Internal),
+		]) {
+			triggerKnowledgeHomeBackfill.mockRejectedValueOnce(error);
+			const res = await trigger();
+			expect(await res.json()).toEqual({
+				error: "Failed to run admin action.",
+			});
+		}
 	});
 });

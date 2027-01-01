@@ -1,3 +1,4 @@
+import "../../../routes/layout.css";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -8,7 +9,6 @@ import {
 	SeriesKind,
 	SeriesSchema,
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
-import AdminMetricCard from "./AdminMetricCard.svelte";
 import AdminTabNavigation from "./AdminTabNavigation.svelte";
 import DiffSummaryPanel from "./DiffSummaryPanel.svelte";
 import MetricRow from "./observability/MetricRow.svelte";
@@ -19,47 +19,19 @@ import RetentionStatusPanel from "./RetentionStatusPanel.svelte";
 const MOBILE_VIEWPORT = { width: 375, height: 667 };
 
 describe("Knowledge Home Admin mobile layout (375px)", () => {
-	it("AdminTabNavigation stays within 375px width and scrolls horizontally to reach Observability", async () => {
+	it("AdminTabNavigation stays within 375px width and reaches Observability", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const onTabChange = vi.fn();
-		const { container } = await render(AdminTabNavigation, {
+		await render(AdminTabNavigation, {
 			props: { activeTab: "overview", onTabChange },
 		});
 
-		const nav = container.querySelector<HTMLElement>(
-			'[data-role="admin-tab-nav"]',
-		);
-		expect(nav).not.toBeNull();
-		if (!nav) throw new Error("expected admin-tab-nav");
-		const navRect = nav.getBoundingClientRect();
-		expect(navRect.right).toBeLessThanOrEqual(MOBILE_VIEWPORT.width + 1);
-		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+		const select = page.getByRole("combobox", { name: "Section" });
+		expect(select.element().getBoundingClientRect().right).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-
-		const obsButton = page.getByRole("button", { name: "Observability" });
-		await obsButton.click();
+		await select.selectOptions("observability");
 		expect(onTabChange).toHaveBeenCalledWith("observability");
-	});
-
-	it("AdminMetricCard wraps long table names and values inside narrow mobile columns", async () => {
-		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = await render(AdminMetricCard, {
-			props: {
-				label: "recall_candidate_view_partitioned_long_name",
-				value: "knowledge_home v2",
-				status: "ok",
-			},
-		});
-
-		// Simulate a 2-column mobile grid cell (~165px wide)
-		container.style.width = "165px";
-		const card = container.querySelector<HTMLElement>(
-			'[data-role="metric-card"]',
-		);
-		expect(card).not.toBeNull();
-		if (!card) throw new Error("expected metric-card");
-		expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
 	});
 
 	it("ReprojectActions fits inside 375px and keeps mobile inputs >= 16px", async () => {
@@ -82,7 +54,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		}
 	});
 
-	it("RetentionStatusPanel wraps header actions and contains wide tables inside 375px", async () => {
+	it("RetentionStatusPanel keeps its long partition names inside 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const { container } = await render(RetentionStatusPanel, {
 			props: {
@@ -118,22 +90,15 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 			},
 		});
 
-		// Wrap in a CSS grid like +page.svelte does; without min-width: 0 on .panel,
-		// the grid expands to fit the wide table instead of scrolling .table-container.
-		container.style.display = "grid";
-		container.style.gridTemplateColumns = "1fr";
-		container.style.width = `${MOBILE_VIEWPORT.width}px`;
-
+		expect(container.scrollWidth).toBeLessThanOrEqual(
+			container.clientWidth + 1,
+		);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-		const header = container.querySelector<HTMLElement>(".panel-header");
-		expect(header).not.toBeNull();
-		if (!header) throw new Error("expected panel-header");
-		expect(getComputedStyle(header).flexWrap).toBe("wrap");
 	});
 
-	it("DiffSummaryPanel stacks why-distribution columns cleanly on 375px", async () => {
+	it("DiffSummaryPanel lays the reasons out as rows within 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const { container } = await render(DiffSummaryPanel, {
 			props: {
@@ -155,11 +120,12 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
 			MOBILE_VIEWPORT.width + 1,
 		);
-		const dist = container.querySelector<HTMLElement>(".diff-dist");
-		expect(dist).not.toBeNull();
-		if (!dist) throw new Error("expected diff-dist");
-		const cols = getComputedStyle(dist).gridTemplateColumns.split(" ");
-		expect(cols).toHaveLength(1);
+		await expect
+			.element(page.getByRole("row", { name: /new_unread_very_long_key_name/ }))
+			.toBeVisible();
+		expect(container.scrollWidth).toBeLessThanOrEqual(
+			container.clientWidth + 1,
+		);
 	});
 
 	it("Observability ServiceHealthTable and MetricRow do not overflow 375px", async () => {

@@ -25,6 +25,7 @@ const PATHS = [
 	"feeds/tag-trail",
 	"feeds/tag-verse",
 	"dashboard",
+	"admin/knowledge-home",
 	"recap",
 	"recap/cards",
 	"recap/morning-letter",
