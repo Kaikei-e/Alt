@@ -30,26 +30,24 @@ export class LoginPage extends BasePage {
 		super(page);
 
 		// Card elements
-		this.cardTitle = page.getByRole("heading", { name: /login/i });
-		this.cardDescription = page.getByText(/enter your credentials/i);
+		this.cardTitle = page.getByRole("heading", { level: 1, name: "Log in" });
+		this.cardDescription = page.getByText("Alt", { exact: true });
 
 		// Form inputs - using labels
 		this.emailInput = page.getByLabel(/email/i);
 		this.passwordInput = page.getByLabel(/password/i);
-		this.submitButton = page.getByRole("button", { name: /login/i });
+		this.submitButton = page.getByRole("button", { name: "Log in" });
 
 		// Error messages
-		this.errorMessage = page.locator(
-			'[style*="#dc2626"], [style*="220, 38, 38"]',
-		);
-		this.emailError = page.locator("#identifier + p, #identifier ~ p").first();
-		this.passwordError = page.locator("#password + p, #password ~ p").first();
+		this.errorMessage = page.locator("form .a-field__err, form [role=alert]");
+		this.emailError = page.locator("#identifier ~ .a-field__err").first();
+		this.passwordError = page.locator("#password ~ .a-field__err").first();
 
 		// Navigation
-		this.registerLink = page.getByRole("link", { name: /register/i });
+		this.registerLink = page.getByRole("link", { name: "Create an account" });
 
 		// Loading state
-		this.redirectingText = page.getByText("Redirecting...");
+		this.redirectingText = page.getByText("Redirecting…");
 	}
 
 	get url(): string {

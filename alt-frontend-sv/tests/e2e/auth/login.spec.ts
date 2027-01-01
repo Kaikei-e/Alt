@@ -16,7 +16,7 @@ test.describe("Login Page", () => {
 		await loginPage.waitForFormReady();
 
 		await expect(loginPage.cardTitle).toBeVisible();
-		await expect(loginPage.cardTitle).toContainText("Login");
+		await expect(loginPage.cardTitle).toContainText("Log in");
 		await expect(loginPage.cardDescription).toBeVisible();
 	});
 
@@ -33,7 +33,7 @@ test.describe("Login Page", () => {
 		await loginPage.waitForFormReady();
 
 		await expect(loginPage.submitButton).toBeVisible();
-		await expect(loginPage.submitButton).toHaveText("Login");
+		await expect(loginPage.submitButton).toHaveText("Log in");
 	});
 
 	test("has link to register page", async () => {
@@ -41,7 +41,7 @@ test.describe("Login Page", () => {
 		await loginPage.waitForFormReady();
 
 		await expect(loginPage.registerLink).toBeVisible();
-		await expect(loginPage.registerLink).toContainText("Register");
+		await expect(loginPage.registerLink).toContainText("Create an account");
 	});
 
 	test("navigates to register page when clicking register link", async ({

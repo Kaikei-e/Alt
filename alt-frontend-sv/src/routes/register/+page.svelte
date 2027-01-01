@@ -1,16 +1,9 @@
 <script lang="ts">
 import type { UiNode } from "@ory/client";
-import { Button } from "#lib/components/ui/button/index.js";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "#lib/components/ui/card/index.js";
-import { Input } from "#lib/components/ui/input/index.js";
-import { Label } from "#lib/components/ui/label/index.js";
+import AuthFrame from "#lib/components/auth/AuthFrame.svelte";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import TextField from "#lib/ui/TextField.svelte";
 import type { PageData } from "./$types";
 
 const { data }: { data: PageData } = $props();
@@ -35,76 +28,53 @@ function getError(node: UiNode | undefined): string {
 </script>
 
 <svelte:head>
-	<title>Register - Alt</title>
+	<title>Create account - Alt</title>
 </svelte:head>
 
-<div class="flex items-center justify-center min-h-screen" style="background: var(--app-bg);">
-  <Card class="w-[350px]">
-    <CardHeader>
-      <CardTitle>Register</CardTitle>
-      <CardDescription>Create a new account.</CardDescription>
-    </CardHeader>
-    <CardContent>
-      <form action={flow.ui.action} method={(flow.ui.method || "post").toLowerCase() as "get" | "post"} class="space-y-4">
-        <!-- CSRF Token -->
-        {#if getNode("csrf_token")}
-          {@const csrfNode = getNode("csrf_token")}
-          <input type="hidden" name="csrf_token" value={getValue(csrfNode)} />
-        {/if}
+<AuthFrame title="Create your account">
+	<form action={flow.ui.action} method={(flow.ui.method || "post").toLowerCase() as "get" | "post"}>
+			<!-- CSRF Token -->
+			{#if getNode("csrf_token")}
+				{@const csrfNode = getNode("csrf_token")}
+				<input type="hidden" name="csrf_token" value={getValue(csrfNode)} />
+			{/if}
 
-        <!-- Method: password strategy -->
-        <input type="hidden" name="method" value="password" />
+			<!-- Method: password strategy -->
+			<input type="hidden" name="method" value="password" />
 
-        <!-- Email -->
-        {#if getNode("traits.email")}
-          {@const emailNode = getNode("traits.email")}
-          <div class="space-y-2">
-            <Label for="traits.email">Email</Label>
-            <Input
-              id="traits.email"
-              name="traits.email"
-              type="email"
-              value={getValue(emailNode)}
-              placeholder="m@example.com"
-              required
-            />
-            {#if getError(emailNode)}
-              <p class="text-sm font-medium text-center" style="color: #dc2626;">{getError(emailNode)}</p>
-            {/if}
-          </div>
-        {/if}
+			{#if getNode("traits.email")}
+				{@const identifierNode = getNode("traits.email")}
+				<TextField
+					label="Email"
+					id="traits.email"
+					name="traits.email"
+					type="email"
+					autocomplete="username"
+					value={getValue(identifierNode)}
+					placeholder="you@example.com"
+					error={getError(identifierNode) || undefined}
+					required
+				/>
+			{/if}
 
-        <!-- Password -->
-        {#if getNode("password")}
-          {@const passwordNode = getNode("password")}
-          <div class="space-y-2">
-            <Label for="password">Password</Label>
-            <Input id="password" name="password" type="password" required />
-            {#if getError(passwordNode)}
-              <p class="text-sm font-medium text-center" style="color: #dc2626;">{getError(passwordNode)}</p>
-            {/if}
-          </div>
-        {/if}
+			{#if getNode("password")}
+				{@const passwordNode = getNode("password")}
+				<TextField
+					label="Password"
+					id="password"
+					name="password"
+					type="password"
+					autocomplete="new-password"
+					error={getError(passwordNode) || undefined}
+					required
+				/>
+			{/if}
 
-        <!-- General Errors -->
-        {#if flow.ui.messages}
-          {#each flow.ui.messages as message}
-            <div
-              class="p-3 text-sm font-medium text-center"
-              style="color: #dc2626;"
-            >
-              {message.text}
-            </div>
-          {/each}
-        {/if}
+			{#each flow.ui.messages ?? [] as message}
+				<Notice tone={message.type === "error" || !message.type ? "bad" : "warn"}>{message.text}</Notice>
+			{/each}
 
-        <Button type="submit" class="w-full">Register</Button>
-      </form>
-    </CardContent>
-    <CardFooter class="flex justify-center">
-      <a href="/login" class="text-sm hover:underline" style="color: var(--text-muted);">
-        Already have an account? Login
-      </a>
-    </CardFooter>
-  </Card>
-</div>
+			<Button type="submit">Create account</Button>
+		</form>
+	<Button variant="quiet" href="/login">Log in instead</Button>
+</AuthFrame>

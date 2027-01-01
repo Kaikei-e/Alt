@@ -12,7 +12,7 @@ test.describe("Register Page", () => {
 		await registerPage.waitForFormReady();
 
 		await expect(registerPage.cardTitle).toBeVisible();
-		await expect(registerPage.cardTitle).toContainText("Register");
+		await expect(registerPage.cardTitle).toContainText("Create your account");
 	});
 
 	test("has email and password fields", async ({ page, registerPage }) => {
@@ -35,7 +35,7 @@ test.describe("Register Page", () => {
 		await registerPage.waitForFormReady();
 
 		await expect(registerPage.loginLink).toBeVisible();
-		await expect(registerPage.loginLink).toContainText("Login");
+		await expect(registerPage.loginLink).toContainText("Log in instead");
 	});
 
 	test("navigates to login page", async ({ page, registerPage }) => {

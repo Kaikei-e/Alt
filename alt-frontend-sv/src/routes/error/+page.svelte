@@ -1,13 +1,6 @@
 <script lang="ts">
-import { Button } from "#lib/components/ui/button/index.js";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "#lib/components/ui/card/index.js";
+import AuthFrame from "#lib/components/auth/AuthFrame.svelte";
+import Button from "#lib/ui/Button.svelte";
 import { resolve } from "$app/paths";
 import type { PageData } from "./$types";
 
@@ -19,45 +12,18 @@ const homePath = resolve("/");
 </script>
 
 <svelte:head>
-	<title>Error - Alt</title>
+	<title>{registrationClosed ? "Registration is closed" : "Could not sign you in"} - Alt</title>
 </svelte:head>
 
-<div class="flex items-center justify-center min-h-screen" style="background: var(--app-bg);">
-	<Card class="w-[350px]">
-		{#if registrationClosed}
-			<CardHeader>
-				<CardTitle>Registration Closed</CardTitle>
-				<CardDescription>
-					New account registration is closed on this instance.
-				</CardDescription>
-			</CardHeader>
-		{:else}
-			<CardHeader>
-				<CardTitle>Error Occurred</CardTitle>
-				<CardDescription>
-					An error occurred during authentication. Please try again.
-				</CardDescription>
-			</CardHeader>
-			<CardContent>
-				{#if errorId}
-					<div class="p-3 text-sm font-medium text-center" style="color: var(--text-muted);">
-						Error ID: {errorId}
-					</div>
-				{/if}
-				<div class="p-3 text-sm font-medium text-center" style="color: #dc2626;">
-					Sorry, an error occurred during authentication. Please try again.
-					<br />
-					Please try logging in again.
-				</div>
-			</CardContent>
+<AuthFrame title={registrationClosed ? "Registration is closed" : "Could not sign you in"}>
+	{#if registrationClosed}
+		<p class="t-body">New account registration is closed on this instance.</p>
+	{:else}
+		<p class="t-body">Nothing in your library has changed. Log in again to continue.</p>
+		{#if errorId}
+			<p class="t-meta slate">Error ID: <span class="t-code">{errorId}</span></p>
 		{/if}
-		<CardFooter class="flex flex-col gap-2">
-			<Button href={loginPath} class="w-full">
-				Go to Login Page
-			</Button>
-			<a href={homePath} class="text-sm hover:underline text-center" style="color: var(--text-muted);">
-				Go to Home
-			</a>
-		</CardFooter>
-	</Card>
-</div>
+	{/if}
+	<Button href={loginPath}>Log in</Button>
+	<Button variant="quiet" href={homePath}>Go to Home</Button>
+</AuthFrame>
