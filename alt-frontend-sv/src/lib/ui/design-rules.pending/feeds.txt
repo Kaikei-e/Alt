@@ -1,5 +1,0 @@
-lib/components/desktop/feeds/FeedFilters.svelte
-lib/components/desktop/feeds/VisualFeedCard.svelte
-lib/components/desktop/layout/PageHeader.svelte
-lib/components/mobile/feeds/gallery/MobileGalleryTile.svelte
-routes/(app)/feeds/visual-preview/+page.svelte
