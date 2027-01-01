@@ -63,7 +63,6 @@ const failure: Answer = {
 
 const box = () => page.getByRole("searchbox");
 const search = () => page.getByRole("button", { name: "Search", exact: true });
-const focused = () => document.activeElement?.getAttribute("type");
 const words = () =>
 	vi.mocked(searchFeedsClient).mock.calls.map(([asked]) => asked);
 
@@ -189,7 +188,9 @@ describe("/feeds/search", () => {
 		await page.getByRole("button", { name: "Retry" }).click();
 
 		await expect.element(page.getByText(HIT.title)).toBeVisible();
-		await expect.poll(focused).toBe("search");
+		await expect
+			.poll(() => document.activeElement?.getAttribute("type"))
+			.toBe("search");
 	});
 
 	it("asks once when the next page fails and again on Retry", async () => {
