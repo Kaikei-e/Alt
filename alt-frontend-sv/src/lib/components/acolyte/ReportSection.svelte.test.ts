@@ -44,7 +44,7 @@ describe("ReportSection", () => {
 		await render(ReportSection, { props });
 
 		await expect
-			.element(page.getByRole("heading", { level: 2 }))
+			.element(page.getByRole("heading", { level: 2 }).first())
 			.toHaveTextContent("Executive summary");
 		const cite = page.getByRole("link", { name: "Source 1" });
 		await expect.element(cite).toHaveAttribute("href", "#source-1");
