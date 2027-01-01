@@ -100,7 +100,7 @@ const LOADING_INDICATORS_SELECTOR = [
 	".loading-more:visible",
 	".loading-pulse:visible",
 	".loading-dot:visible",
-	".thumbnail-shimmer:visible",
+	'[data-testid="thumbnail-pending"]:visible',
 	".rail-skeleton:visible",
 	".a-wait:visible",
 	".animate-spin:visible",

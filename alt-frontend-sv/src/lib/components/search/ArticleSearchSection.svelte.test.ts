@@ -15,116 +15,118 @@ const sectionFixture: ArticleSectionData = {
 			title: "AI Research Breakthrough",
 			snippet: "New model achieves <em>state-of-the-art</em> results",
 			link: "https://example.com/ai-research",
-			tags: ["AI", "ML"],
+			tags: ["AI", "ML", "agents", "dropped"],
 			matchedFields: ["title", "content"],
+			publishedAt: "2020-03-04T00:00:00Z",
 		},
 		{
 			id: "a2",
 			title: "Web Development Trends",
 			snippet: "SvelteKit and modern frameworks",
 			link: "https://example.com/web-dev",
-			tags: ["web"],
-			matchedFields: ["title"],
+			tags: [],
+			matchedFields: [],
 		},
 	],
-	estimatedTotal: 42,
+	estimatedTotal: 1420,
 	hasMore: true,
 };
 
-describe("ArticleSearchSection Alt-Paper compliance", () => {
-	it("renders section with data-role attribute", async () => {
-		await render(ArticleSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
+const show = (section: ArticleSectionData, query = "model") =>
+	render(ArticleSearchSection, { props: { section, query } });
 
-		const section = document.querySelector(
-			"[data-role='reference-articles-section']",
-		);
-		expect(section).not.toBeNull();
-	});
-
-	it("renders ARTICLES section label in uppercase", async () => {
-		await render(ArticleSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
-
-		await expect.element(page.getByText(/ARTICLES/)).toBeInTheDocument();
-		await expect.element(page.getByText("(42)")).toBeInTheDocument();
-	});
-
-	it("renders see all button with text character instead of icon", async () => {
-		await render(ArticleSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
-
-		await expect.element(page.getByText(/See all/)).toBeInTheDocument();
-	});
-
-	it("renders article hit cards", async () => {
-		await render(ArticleSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
+describe("ArticleSearchSection", () => {
+	it("is a section headed Articles", async () => {
+		await show(sectionFixture);
 
 		await expect
-			.element(page.getByText("AI Research Breakthrough"))
+			.element(page.getByRole("heading", { name: "Articles" }))
 			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("Web Development Trends"))
-			.toBeInTheDocument();
+		expect(
+			document.querySelector("[data-role='reference-articles-section']"),
+		).not.toBeNull();
 	});
 
-	it("renders field badges and tag tokens", async () => {
-		await render(ArticleSearchSection, {
-			props: { section: sectionFixture, query: "AI" },
-		});
+	it("links the whole count to the full results", async () => {
+		await show(sectionFixture, "distributed systems");
 
-		// "content" badge appears only in the first hit's matchedFields
-		await expect.element(page.getByText("content")).toBeInTheDocument();
-		// "ML" tag appears only in the first hit
-		await expect.element(page.getByText("ML")).toBeInTheDocument();
+		await expect
+			.element(page.getByRole("link", { name: "All 1,420 articles" }))
+			.toHaveAttribute("href", "/feeds/search?q=distributed%20systems");
+	});
+
+	it("offers no All link when everything is already here", async () => {
+		await show({ ...sectionFixture, estimatedTotal: 2, hasMore: false });
+
+		await expect
+			.element(page.getByRole("link", { name: /^All/ }))
+			.not.toBeInTheDocument();
+	});
+
+	it("links each row to the article, with its address and title", async () => {
+		await show(sectionFixture);
+
+		await expect
+			.element(page.getByRole("link", { name: /AI Research Breakthrough/ }))
+			.toHaveAttribute(
+				"href",
+				"/articles/a1?url=https%3A%2F%2Fexample.com%2Fai-research&title=AI+Research+Breakthrough",
+			);
+	});
+
+	it("shows the date, up to three tags and what matched", async () => {
+		await show(sectionFixture);
+
+		const row = document.querySelectorAll("[data-role='article-hit']")[0];
+		const text = row?.textContent ?? "";
+		expect(text).toContain("Mar 4, 2020");
+		expect(text).toContain("AI, ML, agents");
+		expect(text).not.toContain("dropped");
+		expect(text).toContain("matched in title, content");
+	});
+
+	it("sets the words searched in bold", async () => {
+		await show(sectionFixture, "frameworks");
+
+		await expect
+			.poll(() =>
+				Array.from(
+					document.querySelectorAll("[data-role='article-hit'] b"),
+				).map((b) => b.textContent),
+			)
+			.toEqual(["frameworks"]);
 	});
 
 	it("renders the snippet as plain escaped text instead of HTML (XSS regression guard)", async () => {
-		const maliciousSection: ArticleSectionData = {
-			hits: [
-				{
-					id: "a3",
-					title: "Malicious Feed Article",
-					snippet: '<img src=x onerror="window.__xss = true">',
-					link: "https://example.com/malicious",
-					tags: [],
-					matchedFields: ["content"],
-				},
-			],
-			estimatedTotal: 1,
-			hasMore: false,
-		};
+		await show(
+			{
+				hits: [
+					{
+						id: "a3",
+						title: "Malicious Feed Article",
+						snippet: '<img src=x onerror="window.__xss = true">',
+						link: "https://example.com/malicious",
+						tags: [],
+						matchedFields: ["content"],
+					},
+				],
+				estimatedTotal: 1,
+				hasMore: false,
+			},
+			"img",
+		);
 
-		await render(ArticleSearchSection, {
-			props: { section: maliciousSection, query: "AI" },
-		});
-
-		// The snippet text must show up verbatim as text content...
 		await expect
 			.element(page.getByText(/<img src=x onerror=/))
 			.toBeInTheDocument();
-		// ...and must never be parsed into a real <img> element.
-		expect(document.querySelector(".ref-hit-snippet img")).toBeNull();
+		expect(document.querySelector("[data-role='article-hit'] img")).toBeNull();
 	});
 
-	it("shows empty state with italic text", async () => {
-		const emptySection: ArticleSectionData = {
-			hits: [],
-			estimatedTotal: 0,
-			hasMore: false,
-		};
-
-		await render(ArticleSearchSection, {
-			props: { section: emptySection, query: "AI" },
-		});
+	it("says so when no article matches", async () => {
+		await show({ hits: [], estimatedTotal: 0, hasMore: false });
 
 		await expect
-			.element(page.getByText(/No matching articles/))
+			.element(page.getByText("No matching articles."))
 			.toBeInTheDocument();
 	});
 });

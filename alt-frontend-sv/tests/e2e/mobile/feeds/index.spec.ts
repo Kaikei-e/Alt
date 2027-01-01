@@ -62,7 +62,9 @@ test.describe("mobile feeds routes", () => {
 		await expect(page).toHaveTitle("Library - Alt");
 
 		// The excerpt is part of the same target as the title.
+		await expect(page.locator("body.hydrated")).toBeAttached();
 		const excerpt = page.getByText("Deep dive into the ecosystem.");
+		await expect(excerpt).toBeVisible();
 		const box = await excerpt.boundingBox();
 		if (!box) throw new Error("the excerpt is not on screen");
 		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

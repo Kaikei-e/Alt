@@ -98,6 +98,19 @@ describe("VisualPreviewCard", () => {
 		});
 	});
 
+	it("marks Japanese text as Japanese", async () => {
+		await render(VisualPreviewCard, {
+			props: {
+				...defaultProps,
+				feed: { ...mockFeed, title: "光格子時計で高さを測る" },
+			},
+		});
+
+		await expect
+			.element(page.getByRole("heading", { level: 2 }))
+			.toHaveAttribute("lang", "ja");
+	});
+
 	describe("drag direction labels", () => {
 		it("shows Pass while dragging left and Read today while dragging right", async () => {
 			await render(VisualPreviewCard, {
@@ -146,13 +159,13 @@ describe("VisualPreviewCard", () => {
 			expect(onOpenArticle).toHaveBeenCalledTimes(1);
 		});
 
-		it("does not call onOpenArticle when the external title link is clicked", async () => {
+		it("does not call onOpenArticle when the link to the original is clicked", async () => {
 			const onOpenArticle = vi.fn();
 			await render(VisualPreviewCard, {
 				props: { ...defaultProps, onOpenArticle },
 			});
 
-			const link = page.getByRole("link", { name: /open article/i });
+			const link = page.getByRole("link", { name: "Open original" });
 			(link.element() as HTMLAnchorElement).addEventListener("click", (e) => {
 				e.preventDefault();
 			});
@@ -210,7 +223,7 @@ describe("VisualPreviewCard", () => {
 			);
 		});
 
-		it("keeps the shimmer while a transient failure is retried inside the loader", async () => {
+		it("keeps a still placeholder while a transient failure is retried inside the loader", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
 			await render(VisualPreviewCard, {
@@ -222,7 +235,7 @@ describe("VisualPreviewCard", () => {
 			);
 
 			await expect
-				.element(page.getByTestId("thumbnail-shimmer"))
+				.element(page.getByTestId("thumbnail-pending"))
 				.toBeInTheDocument();
 			await expect
 				.element(page.getByTestId("thumbnail-fallback"))
@@ -247,7 +260,7 @@ describe("VisualPreviewCard", () => {
 				.element(page.getByTestId("thumbnail-fallback"))
 				.toBeInTheDocument();
 			await expect
-				.element(page.getByTestId("thumbnail-shimmer"))
+				.element(page.getByTestId("thumbnail-pending"))
 				.not.toBeInTheDocument();
 		});
 
@@ -321,13 +334,13 @@ describe("VisualPreviewCard", () => {
 	});
 
 	describe("accessibility", () => {
-		it("has correct aria-label for external link", async () => {
+		it("names the link to the original", async () => {
 			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
 			await expect
-				.element(page.getByRole("link", { name: /open article/i }))
+				.element(page.getByRole("link", { name: "Open original" }))
 				.toBeInTheDocument();
 		});
 
