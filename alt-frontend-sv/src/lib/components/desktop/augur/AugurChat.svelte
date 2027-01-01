@@ -17,7 +17,14 @@ import {
 	createClientTransport,
 	streamAugurChat,
 } from "#lib/connect/index.js";
-import { curateThemeItem, ThemeCurationKind } from "#lib/connect/reading.js";
+import {
+	AnnotationStance,
+	curateThemeItem,
+	listTakeaways,
+	type TakeawayView,
+	ThemeCurationKind,
+} from "#lib/connect/reading.js";
+import { getReadingTransport } from "#lib/connect/reading-transport.js";
 import {
 	clampMicroText,
 	MAX_CURATION_TEXT_LENGTH,
@@ -38,6 +45,8 @@ import {
 	type TypewriterReveal,
 } from "#lib/utils/typewriterReveal.js";
 import CitationRail from "./CitationRail.svelte";
+import OpenQuestions from "./OpenQuestions.svelte";
+import ResolveQuestion from "./ResolveQuestion.svelte";
 import { type Citation, groupSources } from "./sources";
 import ThreadEntry from "./ThreadEntry.svelte";
 
@@ -68,6 +77,8 @@ interface Props {
 	initialConversationId?: string;
 	themeId?: string | null;
 	themeTitle?: string | null;
+	/** The saved question this conversation was opened from. */
+	resolvesId?: string | null;
 	onConversationIdChange?: (id: string) => void;
 	/** Clears the screen when the address alone would not. */
 	onNew?: () => void;
@@ -80,6 +91,7 @@ const {
 	initialConversationId = "",
 	themeId = null,
 	themeTitle = null,
+	resolvesId = null,
 	onConversationIdChange,
 	onNew,
 }: Props = $props();
@@ -100,6 +112,10 @@ let currentAbortController: AbortController | null = null;
 // The paced reveal for the assistant turn in flight. One per turn; stopped on
 // error, fallback, destroy — the cancel the old ChatWindow never did.
 let reveal: TypewriterReveal | null = null;
+let takeaways = $state<TakeawayView[] | null>(null);
+let takeawaysFailed = $state(false);
+let olderTakeaways = $state(false);
+let resolved = $state(false);
 let stopTurn: (() => void) | null = null;
 let inputEl = $state<HTMLTextAreaElement | null>(null);
 let stopEl = $state<HTMLElement | null>(null);
@@ -116,6 +132,37 @@ const sourceCount = $derived(
 	groupSources(latestAnswer?.citations ?? []).sources.length,
 );
 const isPhoneThread = $derived(hasMessages && !isDesktop());
+
+const openQuestions = $derived(
+	takeaways?.filter(
+		(t) => t.stance === AnnotationStance.QUESTION && !t.resolvedAt,
+	) ?? null,
+);
+const resolvable = $derived(
+	openQuestions?.find((t) => t.annotationId === resolvesId),
+);
+const otherQuestions = $derived(
+	openQuestions?.filter((t) => t.annotationId !== resolvesId) ?? null,
+);
+// Until the server names the thread, following a question would add it to this one.
+const canLeaveForQuestion = $derived(!hasMessages || conversationId !== "");
+
+async function loadQuestions() {
+	takeawaysFailed = false;
+	try {
+		const listed = await listTakeaways(getReadingTransport(), { pageSize: 50 });
+		takeaways = listed.items;
+		olderTakeaways = Boolean(listed.nextPageToken);
+	} catch {
+		takeawaysFailed = true;
+	}
+}
+
+function markResolved() {
+	takeaways = takeaways?.filter((t) => t.annotationId !== resolvesId) ?? null;
+	resolved = true;
+	inputEl?.focus();
+}
 
 // Before the server names the conversation the address may still hold `?q=`, which a link would not clear.
 function leave(event?: MouseEvent) {
@@ -461,6 +508,7 @@ async function handleSend(messageText: string) {
 }
 
 onMount(() => {
+	void loadQuestions();
 	void scrollToBottom().catch((err) => console.error("Scroll error:", err));
 });
 
@@ -502,12 +550,25 @@ $effect(() => {
 	const question = initialQuestion.trim();
 	if (!question) return;
 	if (question === lastAutoSentQuestion) return;
+	// `?q=` starts a conversation; a screen that already holds one is about to be replaced.
+	if (untrack(() => conversationId)) return;
 	lastAutoSentQuestion = question;
 	untrack(() => {
 		void handleSend(initialQuestion);
 	});
 });
 </script>
+
+{#snippet questions()}
+	<div class="augur-questions">
+		<OpenQuestions
+			questions={otherQuestions}
+			failed={takeawaysFailed}
+			more={olderTakeaways}
+			onretry={() => void loadQuestions()}
+		/>
+	</div>
+{/snippet}
 
 <div class="augur-shell a-page" class:is-empty={!hasMessages}>
 	{#if isPhoneThread}
@@ -569,7 +630,16 @@ $effect(() => {
 						isPromotedToTheme={Boolean(promotedMessageIds[msg.id])}
 						isPromotingToTheme={promotingMessageId === msg.id}
 						onPromoteToTheme={() => void handlePromoteInsight(msg, idx)}
-					/>
+					>
+						{#snippet actions()}
+							{#if resolvable && msg.id === latestAnswer?.id && !isLoading && !msg.failed}
+								<ResolveQuestion
+									annotationId={resolvable.annotationId}
+									onresolved={markResolved}
+								/>
+							{/if}
+						{/snippet}
+					</ThreadEntry>
 					{#if msg.note}
 						<div class="turn-note">
 							<Notice tone={msg.note.tone} role="status">
@@ -592,6 +662,10 @@ $effect(() => {
 						<div class="stage-hint t-meta slate" role="status">{statusText}</div>
 					{/if}
 				{/each}
+
+				{#if resolved}
+					<p class="t-meta slate" role="status">Question resolved.</p>
+				{/if}
 
 				{#if isLoading && messages[messages.length - 1]?.message === ""}
 					<div class="augur-loading">
@@ -633,6 +707,9 @@ $effect(() => {
 				</form>
 				<p class="hint t-meta slate">Enter sends. Shift and Enter adds a line.</p>
 			</div>
+			{#if !hasMessages && !isDesktop()}
+				{@render questions()}
+			{/if}
 		</div>
 
 		<div class="augur-rail-slot">
@@ -641,6 +718,9 @@ $effect(() => {
 				relatedCitations={latestAnswer?.relatedCitations ?? []}
 				answered={Boolean(latestAnswer?.message) && !latestAnswer?.failed && !isLoading}
 			/>
+			{#if isDesktop() && canLeaveForQuestion}
+				{@render questions()}
+			{/if}
 		</div>
 	</div>
 </div>
@@ -684,6 +764,10 @@ $effect(() => {
 		display: none;
 	}
 
+	.augur-questions {
+		margin-top: var(--space-7);
+	}
+
 	.theme-context {
 		display: flex;
 		flex-shrink: 0;
@@ -711,7 +795,9 @@ $effect(() => {
 		min-height: 0;
 		overflow-y: auto;
 		overflow-x: hidden;
-		padding-bottom: var(--space-5);
+		/* Room for the focus ring, which the clipping would otherwise cut. */
+		margin: 0 calc(-1 * var(--space-2));
+		padding: 0 var(--space-2) var(--space-5);
 		overscroll-behavior-y: contain;
 		-webkit-overflow-scrolling: touch;
 		/* pinToBottom() owns the pin; Chrome's scroll anchoring fighting the
@@ -801,6 +887,12 @@ $effect(() => {
 			display: block;
 			min-height: 0;
 			overflow-y: auto;
+			margin: 0 calc(-1 * var(--space-2));
+			padding: 0 var(--space-2);
+		}
+		.augur-rail-slot :global(.t-note) {
+			font-size: var(--text-ui);
+			line-height: var(--text-ui--line-height);
 		}
 	}
 </style>

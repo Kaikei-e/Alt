@@ -32,6 +32,7 @@ const themeLink = $derived(
 	}),
 );
 
+const takeawayId = $derived(page.url.searchParams.get("takeaway"));
 const conversationId = $derived(page.params.conversationId ?? "");
 let conversation = $state<AugurStoredConversation | null>(null);
 let isReady = $state(untrack(() => conversationId === ""));
@@ -100,6 +101,7 @@ async function startNew() {
 function showInUrl(id: string) {
 	shownId = id;
 	const params = new URLSearchParams();
+	if (takeawayId) params.set("takeaway", takeawayId);
 	if (themeLink.themeId) {
 		params.set("themeId", themeLink.themeId);
 		if (themeLink.themeTitle) {
@@ -159,6 +161,7 @@ $effect(() => {
 				initialConversationId={conversation?.id ?? ""}
 				themeId={themeLink.themeId}
 				themeTitle={themeLink.themeTitle}
+				resolvesId={takeawayId}
 				onConversationIdChange={showInUrl}
 				onNew={() => void startNew()}
 			/>

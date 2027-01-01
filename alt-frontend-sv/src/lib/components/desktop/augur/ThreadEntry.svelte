@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import Button from "#lib/ui/Button.svelte";
 import { langOf } from "#lib/ui/format.js";
@@ -25,6 +26,8 @@ type Props = {
 	isPromotedToTheme?: boolean;
 	isPromotingToTheme?: boolean;
 	onPromoteToTheme?: () => void;
+	/** What else can be done with this answer. */
+	actions?: Snippet;
 };
 
 let {
@@ -39,6 +42,7 @@ let {
 	isPromotedToTheme = false,
 	isPromotingToTheme = false,
 	onPromoteToTheme,
+	actions,
 }: Props = $props();
 
 let isUser = $derived(role === "user");
@@ -124,22 +128,25 @@ function citeLinks(node: HTMLElement) {
 				<SourceList sources={grouped.sources} idPrefix={prefix} />
 			</div>
 		{/if}
-		{#if !streaming && canPromoteToTheme && onPromoteToTheme}
-			<Button
-				variant="quiet"
-				data-testid="augur-promote-to-theme"
-				disabled={isPromotedToTheme || isPromotingToTheme}
-				onclick={onPromoteToTheme}
-			>
-				{#if isPromotedToTheme}
-					Saved to theme
-				{:else if isPromotingToTheme}
-					Saving…
-				{:else}
-					Save insight to theme
-				{/if}
-			</Button>
-		{/if}
+		<div class="entry-acts">
+			{#if !streaming && canPromoteToTheme && onPromoteToTheme}
+				<Button
+					variant="quiet"
+					data-testid="augur-promote-to-theme"
+					disabled={isPromotedToTheme || isPromotingToTheme}
+					onclick={onPromoteToTheme}
+				>
+					{#if isPromotedToTheme}
+						Saved to theme
+					{:else if isPromotingToTheme}
+						Saving…
+					{:else}
+						Save insight to theme
+					{/if}
+				</Button>
+			{/if}
+			{@render actions?.()}
+		</div>
 	{/if}
 </article>
 
@@ -226,6 +233,12 @@ function citeLinks(node: HTMLElement) {
 	   carries no trailing margin of its own. */
 	.entry-prose > :global(:last-child) {
 		margin-bottom: 0;
+	}
+
+	.entry-acts {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: var(--space-5);
 	}
 
 	.entry-sources {
