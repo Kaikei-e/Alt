@@ -1,7 +1,4 @@
-lib/components/desktop/augur/ArticleScopeCard.svelte
 lib/components/desktop/augur/AugurChat.svelte
-lib/components/desktop/augur/CitationRail.svelte
-lib/components/desktop/augur/ThreadEntry.svelte
 lib/components/feeds/FeedHealthBadge.svelte
 lib/components/feeds/FeedInflowSection.svelte
 lib/components/feeds/HealthSummaryBar.svelte
