@@ -500,6 +500,30 @@ describe("SwipeFeedScreen", () => {
 		}
 	});
 
+	it("can still take back a pass while a changed filter is reloading the pile", async () => {
+		listSubscriptionsClientMock.mockResolvedValue([
+			{ id: "link-1", url: "https://alpha.example/feed", title: "Alpha" },
+		]);
+		getFeedsWithCursorClientMock.mockReturnValue(new Promise(() => {}));
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(6), initialNextCursor: null },
+		});
+		await settle(200);
+		await press("pass");
+
+		await page.getByTestId("swipe-filter-trigger").click();
+		await page.getByTestId("exclude-source-item").click();
+		await expect
+			.element(page.getByRole("dialog", { name: "Filter" }))
+			.not.toBeInTheDocument();
+		await page.getByTestId("dispatch-undo").click();
+
+		await expect
+			.element(page.getByTestId("swipe-filter-trigger"))
+			.toHaveFocus();
+		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
+	});
+
 	it("says how much was read today only once the server has said so", async () => {
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
 			items: [],
@@ -983,6 +1007,9 @@ describe("SwipeFeedScreen", () => {
 					{ keepalive: true },
 				),
 			);
+			await expect
+				.element(page.getByTestId("dispatch-undo"))
+				.not.toBeInTheDocument();
 
 			// Pending queue flushed on visibilitychange -> hidden
 			await press("queue");
@@ -1176,7 +1203,9 @@ describe("SwipeFeedScreen", () => {
 
 			await press("pass");
 
-			await expect.element(page.getByText("Could not load feeds.")).toBeVisible();
+			await expect
+				.element(page.getByText("Could not load feeds."))
+				.toBeVisible();
 			const retryBtn = page.getByRole("button", { name: "Retry" });
 			await expect.element(retryBtn).toBeVisible();
 

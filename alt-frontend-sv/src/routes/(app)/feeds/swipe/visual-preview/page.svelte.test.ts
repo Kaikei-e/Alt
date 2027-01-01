@@ -271,7 +271,9 @@ describe("Swipe visual preview page first card", () => {
 				},
 			},
 		});
-		await expect.element(page.getByText("Swipe works on a phone.")).toBeVisible();
+		await expect
+			.element(page.getByText("Swipe works on a phone."))
+			.toBeVisible();
 		await settle();
 		expect(getText).not.toHaveBeenCalled();
 

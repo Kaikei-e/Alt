@@ -6,6 +6,12 @@ import { render } from "vitest-browser-svelte";
 
 import SwipeFilterSortSheet from "./SwipeFilterSortSheet.svelte";
 
+// The sheet takes a history entry, and there is no router here.
+vi.mock("$app/navigation", () => ({ goto: vi.fn(async () => {}) }));
+vi.mock("$app/state", () => ({
+	page: { state: {}, url: new URL("http://localhost/feeds/swipe") },
+}));
+
 const props = {
 	open: true,
 	sources: [
@@ -50,7 +56,7 @@ describe("SwipeFilterSortSheet", () => {
 
 		const hidden = page.getByTestId("exclude-chip-active");
 		await expect.element(hidden).toHaveAttribute("aria-pressed", "true");
-		await expect.element(hidden).toHaveTextContent("Hidden");
+		expect(hidden.element().textContent).toContain("Hidden");
 		await hidden.click();
 		expect(onClearExclusion).toHaveBeenCalledOnce();
 	});
