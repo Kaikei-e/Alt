@@ -575,6 +575,7 @@ describe("ArticleCaptureBar", () => {
 				annotationId: `question-${n}`,
 			};
 		};
+		const nextYear = new Date(new Date().getFullYear() + 1, 0, 1);
 		const resolve = page.getByRole("button", { name: "Resolve", exact: true });
 		const shown = () => resolve.elements().length;
 
@@ -634,7 +635,7 @@ describe("ArticleCaptureBar", () => {
 		});
 
 		it("looks on the next page for an older question", async () => {
-			const newer = listed("someone-else", { createdAt: new Date() });
+			const newer = listed("someone-else", { createdAt: nextYear });
 			await show((id) => [listing([newer], "p2"), listing([listed(id)], "p3")]);
 
 			expect(shown()).toBe(1);
@@ -655,7 +656,7 @@ describe("ArticleCaptureBar", () => {
 
 		it("stops after five pages", async () => {
 			await show(() => [
-				listing([listed("someone-else", { createdAt: new Date() })], "more"),
+				listing([listed("someone-else", { createdAt: nextYear })], "more"),
 			]);
 
 			expect(listTakeaways).toHaveBeenCalledTimes(5);

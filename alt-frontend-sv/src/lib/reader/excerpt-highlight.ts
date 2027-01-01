@@ -6,19 +6,23 @@ interface Position {
 const SPACE = /\s/;
 const NAME = "yours";
 
-/** Where a passage sits across consecutive texts, whatever their white space. */
-export function locateExcerpt(
+/** Searches the texts with each run of white space read as `gap`. */
+function find(
 	chunks: readonly string[],
 	excerpt: string,
+	gap: "" | " ",
 ): { start: Position; end: Position } | null {
-	const needle = excerpt.replace(/\s+/g, "");
+	const needle = excerpt.trim().replace(/\s+/g, gap);
 	if (!needle) return null;
 	let text = "";
 	const positions: Position[] = [];
 	chunks.forEach((value, chunk) => {
 		for (let offset = 0; offset < value.length; offset++) {
-			const char = value.charAt(offset);
-			if (SPACE.test(char)) continue;
+			let char = value.charAt(offset);
+			if (SPACE.test(char)) {
+				if (!gap || text.endsWith(gap)) continue;
+				char = gap;
+			}
 			text += char;
 			positions.push({ chunk, offset });
 		}
@@ -31,6 +35,14 @@ export function locateExcerpt(
 		start,
 		end: { chunk: last.chunk, offset: last.offset + 1 },
 	};
+}
+
+/** Where a passage sits across consecutive texts: as spaced first, then whatever their white space. */
+export function locateExcerpt(
+	chunks: readonly string[],
+	excerpt: string,
+): { start: Position; end: Position } | null {
+	return find(chunks, excerpt, " ") ?? find(chunks, excerpt, "");
 }
 
 /** Underlines the passages without touching the DOM; returns how to take the lines away. */

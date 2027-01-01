@@ -141,7 +141,7 @@ async function submitResolve(annotationId: string) {
 							bind:value={resolveNote}
 						/>
 						<div class="a-acts">
-							<Button variant="secondary" type="submit" disabled={isResolving}>
+							<Button variant="secondary" type="submit" busy={isResolving}>
 								Save
 							</Button>
 							<Button variant="quiet" onclick={() => cancelResolve(ann.annotationId)}>
@@ -150,7 +150,9 @@ async function submitResolve(annotationId: string) {
 						</div>
 					</form>
 					{#if hasFailed}
-						<Notice tone="bad">Could not resolve this question.</Notice>
+						<div class="failed">
+							<Notice tone="bad">Could not resolve this question.</Notice>
+						</div>
 					{/if}
 				{/if}
 			</li>
@@ -163,7 +165,8 @@ async function submitResolve(annotationId: string) {
 		margin-bottom: var(--space-5);
 	}
 
-	form {
+	form,
+	.failed {
 		margin-top: var(--space-3);
 	}
 

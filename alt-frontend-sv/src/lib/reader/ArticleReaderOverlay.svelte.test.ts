@@ -1451,7 +1451,10 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(surface.querySelector("mark")).toBeNull();
 		// Lower than the baseline, so that it clears the foot of Japanese letters.
 		expect(
-			getComputedStyle(surface, "::highlight(yours)").textUnderlineOffset,
+			getComputedStyle(
+				surface.querySelector("em") as Element,
+				"::highlight(yours)",
+			).textUnderlineOffset,
 		).toBe("6px");
 
 		await testPage.getByTestId("translate-button").click();

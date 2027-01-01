@@ -102,16 +102,18 @@ onDestroy(() => {
 	}
 });
 
+function step(to: number) {
+	// At either end the button pressed is disabled, so the new title takes the focus.
+	if (to === 0 || to === items.length - 1) requestHeadingFocus();
+	navigateReaderOverlay(to);
+}
+
 function handlePrevious() {
-	if (hasPrevious) {
-		navigateReaderOverlay(overlayState.currentIndex - 1);
-	}
+	if (hasPrevious) step(overlayState.currentIndex - 1);
 }
 
 function handleNext() {
-	if (hasNext) {
-		navigateReaderOverlay(overlayState.currentIndex + 1);
-	}
+	if (hasNext) step(overlayState.currentIndex + 1);
 }
 
 const nextArticle = $derived.by(() => {
@@ -272,6 +274,7 @@ async function handleMarkAsRead() {
 	}
 
 	.overlay-bar {
+		container-type: inline-size;
 		position: relative;
 		z-index: 1;
 		flex-wrap: wrap;
@@ -307,7 +310,13 @@ async function handleMarkAsRead() {
 			display: none;
 		}
 
-		/* Makes room for More on a narrow screen. */
+		.place {
+			column-gap: var(--space-2);
+		}
+	}
+
+	/* Below this, a 360px phone, More and the count do not fit on one line. */
+	@container (width < 21rem) {
 		.place:has(:global(.bar-more)) .count {
 			display: none;
 		}

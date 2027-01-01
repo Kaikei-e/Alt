@@ -351,6 +351,7 @@ const translationStatus = $derived.by(() => {
 		text-decoration: underline;
 		text-decoration-color: var(--alt-pencil);
 		text-decoration-thickness: var(--rule-pencil);
+		text-underline-offset: 6px;
 	}
 
 	.translation-head {

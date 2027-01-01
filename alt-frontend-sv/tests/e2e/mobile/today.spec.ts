@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
 	CONNECT_ARTICLE_CONTENT_RESPONSE,
 	CONNECT_MARK_AS_READ_RESPONSE,
@@ -388,10 +389,9 @@ test.describe("Read today mobile flow", () => {
 		}
 	});
 
-	test("reader overlay keeps previous, next and More on one line at 360px once scrolled", async ({
-		page,
-	}) => {
-		await page.setViewportSize({ width: 360, height: 640 });
+	/** Opens the first of two gallery articles and scrolls until More joins the bar. */
+	async function scrolledOverlayBar(page: Page, width: number) {
+		await page.setViewportSize({ width, height: 640 });
 		for (const path of [
 			CONNECT_RPC_PATHS.getAllFeeds,
 			CONNECT_RPC_PATHS.getUnreadFeeds,
@@ -428,9 +428,25 @@ test.describe("Read today mobile flow", () => {
 		]) {
 			const box = await control.boundingBox();
 			tops.push((box?.y ?? 0) + (box?.height ?? 0) / 2);
-			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+			expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
 		}
 		expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(8);
+
+		return { overlay, more };
+	}
+
+	test("reader overlay shows where the article sits beside More at 390px", async ({
+		page,
+	}) => {
+		const { overlay } = await scrolledOverlayBar(page, 390);
+
+		await expect(overlay.getByText("1 of 2")).toBeVisible();
+	});
+
+	test("reader overlay keeps previous, next and More on one line at 360px once scrolled", async ({
+		page,
+	}) => {
+		const { overlay, more } = await scrolledOverlayBar(page, 360);
 
 		await more.click();
 		await overlay

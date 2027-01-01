@@ -635,7 +635,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 
 		const onReachedEnd = () => {
-			finishedUrl = articleUrl;
+			// An end reached without scrolling was on the screen from the start.
+			const scrolled = scrollContainer?.scrollTop ?? window.scrollY;
+			if (scrolled > 0) finishedUrl = articleUrl;
 		};
 		const cleanup = usesContainer
 			? attachElementReadingSession({

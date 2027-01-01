@@ -39,12 +39,26 @@ const queueIndex = $derived(
 	),
 );
 
+// The queue's order while this article was in it; reading it takes it out.
+let seen = $state.raw<{ articleId: string; ids: string[] } | null>(null);
+$effect(() => {
+	const articleId = reader.effectiveArticleId;
+	if (!articleId || queueIndex < 0) return;
+	seen = { articleId, ids: readTodayQueue.items.map((item) => item.articleId) };
+});
+const order = $derived(
+	seen?.articleId === reader.effectiveArticleId
+		? seen.ids
+		: readTodayQueue.items.map((item) => item.articleId),
+);
+const place = $derived(order.indexOf(reader.effectiveArticleId ?? ""));
+
 const position = $derived(
 	[
 		reader.isFinished
 			? "Finished"
-			: queueIndex >= 0
-				? `${queueIndex + 1} of ${readTodayQueue.items.length}`
+			: place >= 0
+				? `${place + 1} of ${order.length}`
 				: "",
 		reader.readingTimeMinutes ? formatMinutes(reader.readingTimeMinutes) : "",
 	]
@@ -53,8 +67,11 @@ const position = $derived(
 );
 
 const nextArticle = $derived.by(() => {
-	// Forward through the queue; an article that is not in it leads to the first.
-	const item = readTodayQueue.items[queueIndex + 1];
+	// Forward through the queue; an article that was never in it leads to the first.
+	const item = order
+		.slice(place + 1)
+		.map((id) => readTodayQueue.items.find((queued) => queued.articleId === id))
+		.find(Boolean);
 	if (!item) return null;
 	const query = new URLSearchParams({ url: item.url, title: item.title });
 	return {

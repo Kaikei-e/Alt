@@ -3,11 +3,12 @@ import {
 	type ArticleAnnotationItem,
 	deleteArticleAnnotation,
 	listArticleAnnotations,
-	listRevisitTakeaways,
+	listTakeaways,
 	resolveTakeawayQuestion,
 	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { uuidv7 } from "#lib/utils/uuidv7.js";
 
 // The list lags a few seconds behind writes, so what this tab just saved or removed is laid over what the server returns.
@@ -15,6 +16,8 @@ const LOCAL_OVERLAY_TTL_MS = 15_000;
 // After a removal the next row moves up under the pointer.
 const DOUBLE_PRESS_MS = 500;
 const LIST_LIMIT = 20;
+const TAKEAWAY_PAGE_SIZE = 50;
+const TAKEAWAY_PAGES = 5;
 
 export interface TakeawayInput {
 	stance: AnnotationStance;
@@ -29,14 +32,18 @@ export class ArticleTakeaways {
 	isSaving = $state(false);
 	removingId = $state<string | null>(null);
 	errorMessage = $state<string | null>(null);
-	/** Questions the server still lists as unanswered; empty when that is not known. */
+	/** Questions known to be unanswered. */
 	openQuestions = $state<string[]>([]);
+	/** Holds presses while a Resolve that arrived late moves the buttons beside it. */
+	readonly presses = createPressHold();
 
 	#loadSeq = 0;
 	#removedAt = -Infinity;
 	#unsent: { content: string; clientEventId: string } | null = null;
 	#saved = new Map<string, { item: ArticleAnnotationItem; until: number }>();
 	#removed = new Map<string, number>();
+	#open = new Set<string>();
+	#answered = new Set<string>();
 
 	constructor(readonly articleId: string) {}
 
@@ -61,13 +68,45 @@ export class ArticleTakeaways {
 		}
 	}
 
+	// Newest first, so the search can stop once it is past the oldest question.
 	async #loadOpenQuestions(): Promise<void> {
+		const questions = this.items.filter(
+			(item) =>
+				item.stance === AnnotationStance.QUESTION &&
+				!this.#answered.has(item.annotationId),
+		);
+		const wanted = new Set(questions.map((item) => item.annotationId));
+		const oldest = Math.min(
+			...questions.map((item) => item.createdAt?.getTime() ?? 0),
+		);
+		let pageToken = "";
 		try {
-			const { items } = await listRevisitTakeaways(getReadingTransport());
-			this.openQuestions = items.map((item) => item.annotationId);
+			for (let page = 0; wanted.size > 0 && page < TAKEAWAY_PAGES; page++) {
+				const listed = await listTakeaways(getReadingTransport(), {
+					pageSize: TAKEAWAY_PAGE_SIZE,
+					pageToken,
+				});
+				for (const { annotationId, resolvedAt } of listed.items) {
+					if (!wanted.delete(annotationId)) continue;
+					if (resolvedAt) this.#open.delete(annotationId);
+					else this.#open.add(annotationId);
+				}
+				if (this.#showOpenQuestions()) this.presses.start();
+				const last = listed.items.at(-1)?.createdAt?.getTime();
+				pageToken = listed.nextPageToken;
+				if (!pageToken || (last !== undefined && last < oldest)) return;
+			}
 		} catch {
-			this.openQuestions = [];
+			// What was read before the failure stands.
 		}
+	}
+
+	/** Returns whether a question joined the list. */
+	#showOpenQuestions(): boolean {
+		const open = [...this.#open].filter((id) => !this.#answered.has(id));
+		const hasNew = open.some((id) => !this.openQuestions.includes(id));
+		this.openQuestions = open;
+		return hasNew;
 	}
 
 	async resolve(annotationId: string, note: string): Promise<boolean> {
@@ -76,7 +115,8 @@ export class ArticleTakeaways {
 		} catch {
 			return false;
 		}
-		this.openQuestions = this.openQuestions.filter((id) => id !== annotationId);
+		this.#answered.add(annotationId);
+		this.#showOpenQuestions();
 		return true;
 	}
 
@@ -100,6 +140,10 @@ export class ArticleTakeaways {
 				until: Date.now() + LOCAL_OVERLAY_TTL_MS,
 			});
 			this.items = this.#withLocalChanges(this.items);
+			if (item.stance === AnnotationStance.QUESTION) {
+				this.#open.add(item.annotationId);
+				this.#showOpenQuestions();
+			}
 			return true;
 		} catch {
 			this.errorMessage =
