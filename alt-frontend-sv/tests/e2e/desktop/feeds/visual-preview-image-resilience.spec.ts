@@ -9,7 +9,7 @@ import { DesktopFeedsPage } from "../../pages/desktop/DesktopFeedsPage";
 import { fulfillJson } from "../../utils/mockHelpers";
 
 /**
- * Regression: Visual Preview OG image fallback on mark-as-read.
+ * Regression: Gallery OG image fallback on mark-as-read.
  *
  * Root cause: the OG image proxy rate-limits per upstream host (1 req/s). A grid
  * of same-host images plus the mark-as-read burst saturates it, returning 429.
@@ -63,7 +63,7 @@ const FEEDS_WITH_OG = {
 	hasMore: false,
 };
 
-test.describe("Visual Preview — OG image resilience", () => {
+test.describe("Gallery — OG image resilience", () => {
 	test("retries a rate-limited OG image and shows it instead of the fallback", async ({
 		page,
 	}) => {
@@ -101,10 +101,12 @@ test.describe("Visual Preview — OG image resilience", () => {
 		await expect(card).toBeVisible({ timeout: 15000 });
 
 		// After one 429 + retry, the image element appears and the fallback never sticks.
-		await expect(card.locator('[data-testid="card-image"]')).toBeVisible({
+		await expect(card.locator('[data-testid="tile-image"]')).toBeVisible({
 			timeout: 15000,
 		});
-		await expect(card.locator('[data-testid="image-fallback"]')).toHaveCount(0);
+		await expect(
+			card.locator('[data-testid="tile-image-fallback"]'),
+		).toHaveCount(0);
 	});
 
 	test("marking a feed as read keeps the surviving card's image (no fallback regression)", async ({
@@ -134,7 +136,7 @@ test.describe("Visual Preview — OG image resilience", () => {
 
 		const survivor = feedsPage.getFeedCardByTitle("Svelte 5 Tips");
 		await expect(survivor).toBeVisible({ timeout: 15000 });
-		await expect(survivor.locator('[data-testid="card-image"]')).toBeVisible({
+		await expect(survivor.locator('[data-testid="tile-image"]')).toBeVisible({
 			timeout: 15000,
 		});
 
@@ -143,9 +145,9 @@ test.describe("Visual Preview — OG image resilience", () => {
 		await feedsPage.markAsReadButton.click();
 
 		// The surviving card's image must remain an image, never the fallback gradient.
-		await expect(survivor.locator('[data-testid="card-image"]')).toBeVisible();
+		await expect(survivor.locator('[data-testid="tile-image"]')).toBeVisible();
 		await expect(
-			survivor.locator('[data-testid="image-fallback"]'),
+			survivor.locator('[data-testid="tile-image-fallback"]'),
 		).toHaveCount(0);
 	});
 });

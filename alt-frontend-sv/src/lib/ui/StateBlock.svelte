@@ -24,6 +24,8 @@ type Props = { testId?: string } & (
 			/** What is not lost. */
 			text?: string;
 			onretry?: () => void;
+			/** While it tries again: the button and the focus stay. */
+			busy?: boolean;
 			actions?: Snippet;
 	  }
 );
@@ -44,7 +46,12 @@ const props: Props = $props();
 		<p><b>{props.title}</b>{#if props.text}{" "}{props.text}{/if}</p>
 		{#if props.state === "error" && props.onretry}
 			<div class="a-state__acts">
-				<Button variant="secondary" onclick={props.onretry}>Retry</Button>
+				<Button
+					variant="secondary"
+					busy={props.busy}
+					busyLabel="Trying again…"
+					onclick={props.onretry}>Retry</Button
+				>
 			</div>
 		{/if}
 		{#if props.actions}<div class="a-state__acts">{@render props.actions()}</div>{/if}
