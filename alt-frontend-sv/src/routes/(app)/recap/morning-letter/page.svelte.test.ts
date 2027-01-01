@@ -64,6 +64,7 @@ vi.mock("#lib/hooks/useMorningLetter.svelte.js", () => ({
 	useMorningLetter: () => currentLetterState,
 }));
 
+import "../../../layout.css";
 import Page from "./+page.svelte";
 
 function makeLetter(
@@ -116,7 +117,7 @@ describe("Morning Letter page freshness and wording", () => {
 		currentLetterState.letter = makeLetter();
 	});
 
-	it("shows Today's Edition alongside the target date in the dateline when surfaceStatus is current", async () => {
+	it("names the screen and the edition's day", async () => {
 		currentLetterState.letter = makeLetter({
 			surfaceStatus: {
 				$typeName: "alt.recap.v2.RecapSurfaceStatus",
@@ -131,9 +132,11 @@ describe("Morning Letter page freshness and wording", () => {
 
 		const { container } = await render(Page);
 
-		const dateline = container.querySelector(".edition-dateline");
-		expect(dateline?.textContent?.trim()).toBe("Today's Edition · 2026-4-7");
-		expect(container.querySelector(".edition-badge--stale")).toBeNull();
+		await expect
+			.element(page.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("Morning Letter");
+		await expect.element(page.getByText("Tue, Apr 7")).toBeVisible();
+		expect(page.getByRole("alert").elements()).toHaveLength(0);
 		expect(container.textContent).toContain(
 			"Ask follow-up questions about this edition.",
 		);
@@ -142,7 +145,7 @@ describe("Morning Letter page freshness and wording", () => {
 		);
 	});
 
-	it("replaces Today's Edition with dated heading and renders SurfaceStatusBanner when stale", async () => {
+	it("says what is old and why when the letter is stale", async () => {
 		currentLetterState.letter = makeLetter({
 			surfaceStatus: {
 				$typeName: "alt.recap.v2.RecapSurfaceStatus",
@@ -161,12 +164,9 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = await render(Page);
+		await render(Page);
 
-		const dateline = container.querySelector(".edition-dateline");
-		expect(dateline?.textContent?.trim()).toBe("2026-4-7");
-		expect(dateline?.textContent).not.toContain("Today's Edition");
-		expect(container.querySelector(".edition-badge--stale")).toBeNull();
+		await expect.element(page.getByText("Tue, Apr 7")).toBeVisible();
 
 		const alertEl = page.getByRole("alert");
 		await expect.element(alertEl).toMatchTextContent("This was last updated");

@@ -24,8 +24,8 @@ function makeEnrichment(
 }
 
 describe("ArticleDeckCard", () => {
-	it("caps displayed tags at 4 and renders +N overflow badge", async () => {
-		const { container } = await render(ArticleDeckCard, {
+	it("names four tags and counts the rest", async () => {
+		await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					tags: ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6"],
@@ -33,16 +33,9 @@ describe("ArticleDeckCard", () => {
 			},
 		});
 
-		await expect.element(page.getByText("#tag1")).toBeInTheDocument();
-		await expect.element(page.getByText("#tag2")).toBeInTheDocument();
-		await expect.element(page.getByText("#tag3")).toBeInTheDocument();
-		await expect.element(page.getByText("#tag4")).toBeInTheDocument();
-		expect(container.textContent).not.toContain("#tag5");
-		expect(container.textContent).not.toContain("#tag6");
-
-		const overflow = container.querySelector(".deck-tag--more");
-		expect(overflow).not.toBeNull();
-		expect(overflow?.textContent?.trim()).toBe("+2");
+		await expect
+			.element(page.getByText("Tags: tag1, tag2, tag3, tag4, +2"))
+			.toBeVisible();
 	});
 
 	it("renders internal /articles/<id> link when articleAltHref is provided", async () => {
@@ -86,7 +79,7 @@ describe("ArticleDeckCard", () => {
 		});
 
 		expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-		expect(container.textContent).not.toContain("Original ↗");
+		expect(container.textContent).not.toContain("Original");
 		await unmount();
 
 		const { container: dataContainer } = await render(ArticleDeckCard, {
@@ -98,7 +91,7 @@ describe("ArticleDeckCard", () => {
 		});
 
 		expect(dataContainer.querySelector('a[href^="data:"]')).toBeNull();
-		expect(dataContainer.textContent).not.toContain("Original ↗");
+		expect(dataContainer.textContent).not.toContain("Original");
 	});
 
 	it("rejects unsafe schemes and protocol-relative URLs in internal href props", async () => {

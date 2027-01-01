@@ -1,12 +1,2 @@
 lib/components/desktop/morning-letter/MorningLetterChat.svelte
 lib/components/mobile/morning-letter/MorningLetterChat.svelte
-lib/components/morning-letter/ArticleDeck.svelte
-lib/components/morning-letter/ArticleDeckCard.svelte
-lib/components/morning-letter/LetterSources.svelte
-lib/components/morning-letter/MorningLetterDocumentCore.svelte
-lib/components/morning-letter/MorningLetterEmpty.svelte
-lib/components/morning-letter/MorningLetterSectionCore.svelte
-lib/components/morning-letter/MorningLetterSkeleton.svelte
-lib/components/morning-letter/SinceYesterdayBand.svelte
-lib/components/morning-letter/ThroughLineHero.svelte
-routes/(app)/recap/morning-letter/+page.svelte

@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import "../../../routes/layout.css";
 import {
 	MorningLetterBulletEnrichmentSchema,
 	MorningLetterDocumentSchema,
@@ -64,7 +65,7 @@ describe("MorningLetterDocumentCore sources", () => {
 			.element(sourcesBlock().getByText("Example Gazette"))
 			.toBeInTheDocument();
 		await expect
-			.element(sourcesBlock().getByText("and 2 more articles"))
+			.element(sourcesBlock().getByText("and 2 more"))
 			.toBeInTheDocument();
 	});
 
@@ -82,7 +83,7 @@ describe("MorningLetterDocumentCore sources", () => {
 		});
 
 		await expect
-			.element(sourcesBlock().getByText("and 1 more article", { exact: true }))
+			.element(sourcesBlock().getByText("and 1 more", { exact: true }))
 			.toBeInTheDocument();
 		expect(sourcesBlock().getByRole("link").elements()).toHaveLength(1);
 	});
@@ -123,5 +124,33 @@ describe("MorningLetterDocumentCore sources", () => {
 		await expect
 			.element(page.getByText("Loading sources…"))
 			.toBeInTheDocument();
+	});
+
+	it("numbers the sources and cites them under the section that used them", async () => {
+		await render(MorningLetterDocumentCore, {
+			letter,
+			sources: [
+				{ ...source("a1", 0), sectionKey: "what_changed" },
+				{ ...source("a2", 1), sectionKey: "top3" },
+			],
+			sourcesLoading: false,
+			enrichments: [
+				article("a1", "Harbour gates open", "Example Gazette"),
+				article("a2", "Fog over the bay", "Example Gazette"),
+			],
+		});
+
+		await expect
+			.element(
+				page
+					.getByRole("region", { name: "Harbour reopens" })
+					.getByRole("link", { name: "Source 2" }),
+			)
+			.toBeVisible();
+		await page.getByRole("link", { name: "Source 1" }).click();
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toBe("Harbour gates open");
+		expect(location.hash).toBe("");
 	});
 });
