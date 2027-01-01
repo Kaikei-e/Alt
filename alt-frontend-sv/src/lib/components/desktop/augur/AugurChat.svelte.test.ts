@@ -201,6 +201,55 @@ describe.each([
 		);
 	});
 
+	// The server saves a stopped answer only when it is done, after whatever was asked next.
+	it("asks what comes after Stop in a conversation of its own", async () => {
+		const onConversationIdChange = vi.fn();
+		await render(AugurChat, { props: { onConversationIdChange } });
+		await input().fill("First");
+		await submit().click();
+		calls()[0]?.onConversationId?.("conv-1");
+		calls()[0]?.onDelta?.("Half");
+		await page.getByRole("button", { name: "Stop" }).click();
+		await expect
+			.element(page.getByText(/Your next question starts a new conversation/))
+			.toBeInTheDocument();
+
+		await input().fill("Second");
+		await submit().click();
+
+		expect(calls()[1]?.options).toEqual({
+			messages: [{ role: "user", content: "Second" }],
+			conversationId: "",
+		});
+		expect(
+			page.getByRole("heading", { name: "First" }).elements(),
+		).toHaveLength(0);
+		calls()[1]?.onConversationId?.("conv-2");
+		expect(onConversationIdChange).toHaveBeenLastCalledWith("conv-2", true);
+	});
+
+	it.each([
+		["stopped", () => page.getByRole("button", { name: "Stop" }).click()],
+		["failed", async () => calls()[0]?.onError?.(new Error("down"))],
+	])(
+		"keeps the envelope of a question out of the box when it is %s",
+		async (_, end) => {
+			const wrapped =
+				"Regarding the article: Plugins [articleId: 11111111-1111-4111-8111-111111111111]\n\nQuestion:\nWhy?";
+			await render(AugurChat, { props: { initialQuestion: wrapped } });
+			await expect
+				.element(page.getByRole("button", { name: "Stop" }))
+				.toBeInTheDocument();
+
+			await end();
+			await settle();
+
+			await expect.element(input()).toHaveValue("");
+			await page.getByRole("button", { name: "Retry" }).click();
+			expect(calls()[1]?.options.messages.at(-1)?.content).toBe(wrapped);
+		},
+	);
+
 	it("asks again on Retry, with the question only once", async () => {
 		await render(AugurChat);
 		await input().fill("Why?");
@@ -219,6 +268,19 @@ describe.each([
 		expect(page.getByRole("button", { name: "Retry" }).elements()).toHaveLength(
 			0,
 		);
+		await expect
+			.element(page.getByRole("button", { name: "Stop" }))
+			.toHaveFocus();
+
+		calls()[1]?.onComplete?.({
+			answer: "Because.",
+			citations: [],
+			relatedCitations: [],
+		});
+
+		await expect
+			.element(page.getByRole("article", { name: "Augur's answer" }))
+			.toHaveFocus();
 	});
 
 	it("keeps half an answer when the stream breaks", async () => {
@@ -641,6 +703,8 @@ describe("AugurChat and the reader's open questions", () => {
 	beforeEach(async () => {
 		streamCalls.length = 0;
 		await page.viewport(PHONE.width, PHONE.height);
+		let now = 0;
+		vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
 		listTakeaways.mockResolvedValue({
 			items: [
 				takeaway("q-1", "Why both?"),

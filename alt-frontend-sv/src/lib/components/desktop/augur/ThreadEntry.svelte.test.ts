@@ -317,4 +317,23 @@ describe("ThreadEntry", () => {
 			document.querySelector(".entry-prose")?.hasAttribute("aria-busy"),
 		).toBe(false);
 	});
+
+	// Retrieval sends every passage it found before anything is cited; listed here they bury the answer.
+	it("lists no sources until the answer is finished", async () => {
+		const view = await render(ThreadEntry, {
+			props: {
+				message: "Being written [1].",
+				role: "assistant",
+				streaming: true,
+				citations: [{ URL: "https://example.com/a", Title: "Found passage" }],
+			},
+		});
+		expect(document.querySelector(".entry-sources")).toBeNull();
+
+		await view.rerender({ streaming: false });
+
+		await expect
+			.element(page.getByRole("link", { name: "Found passage" }))
+			.toBeInTheDocument();
+	});
 });

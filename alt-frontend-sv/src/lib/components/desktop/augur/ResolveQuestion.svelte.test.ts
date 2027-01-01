@@ -21,6 +21,9 @@ describe("ResolveQuestion", () => {
 	beforeEach(() => {
 		resolveTakeawayQuestion.mockReset().mockResolvedValue(undefined);
 		sessionStorage.clear();
+		// Each look at the clock is a second later, so that no press counts as the tail of the last one.
+		let now = 0;
+		vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
 	});
 
 	it("saves the note with the question and reports it", async () => {
@@ -72,5 +75,18 @@ describe("ResolveQuestion", () => {
 
 		await expect.element(open()).toHaveFocus();
 		expect(note().elements()).toHaveLength(0);
+	});
+
+	it("ignores the second half of a double press", async () => {
+		vi.spyOn(performance, "now").mockReturnValue(5000);
+		await render(ResolveQuestion, {
+			props: { annotationId: "q-4", onresolved: vi.fn() },
+		});
+
+		await open().click();
+		await save().click();
+
+		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+		await expect.element(note()).toBeInTheDocument();
 	});
 });
