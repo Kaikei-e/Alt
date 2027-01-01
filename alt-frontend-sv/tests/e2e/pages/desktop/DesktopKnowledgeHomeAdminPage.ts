@@ -88,6 +88,13 @@ export class DesktopKnowledgeHomeAdminPage extends BasePage {
 		await this.sectionSelect.selectOption("audit");
 	}
 
+	async fixEmptyLinks(): Promise<void> {
+		await this.emitUrlBackfillButton.click();
+		await this.page
+			.getByRole("button", { name: "Add correcting events" })
+			.click();
+	}
+
 	async waitForAdminLoaded(): Promise<void> {
 		await this.pageTitle.waitFor({ state: "visible", timeout: 10000 });
 	}

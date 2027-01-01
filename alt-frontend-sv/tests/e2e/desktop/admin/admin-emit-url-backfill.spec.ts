@@ -65,7 +65,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 
 		await expect(adminPage.urlBackfillResultSummary).toBeVisible({
 			timeout: 5000,
@@ -134,13 +134,13 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
 			"3 appended",
 		);
 
 		// Second click — replay against the dedupe registry.
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
 			"0 appended",
 		);
@@ -175,7 +175,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 
 		await expect(adminPage.errorBanner).toBeVisible({ timeout: 5000 });
 		await expect(adminPage.errorBanner).toContainText("sovereign unreachable");

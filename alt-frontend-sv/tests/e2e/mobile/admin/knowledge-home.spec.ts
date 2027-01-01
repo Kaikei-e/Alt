@@ -434,12 +434,11 @@ test.describe("Knowledge Home Admin — Mobile PWA Layout", () => {
 		).toBeVisible();
 
 		// Overview, including the long URL backfill result
-		await expect(
-			page.getByText("job-running-001").or(page.getByText("75000/150000")),
-		).toBeVisible();
+		await expect(page.getByText("75,000 of 150,000 (50%)")).toBeVisible();
 		await assertNoHorizontalOverflow(page, "Overview (initial)");
 
 		await page.getByTestId("emit-article-url-backfill-button").click();
+		await page.getByRole("button", { name: "Add correcting events" }).click();
 		await expect(page.getByTestId("url-backfill-result-summary")).toBeVisible();
 		await assertNoHorizontalOverflow(
 			page,

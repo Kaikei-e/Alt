@@ -5,6 +5,7 @@ import AdminTabNavigation from "#lib/components/knowledge-home-admin/AdminTabNav
 import AlertStatusPanel from "#lib/components/knowledge-home-admin/AlertStatusPanel.svelte";
 import AuditActions from "#lib/components/knowledge-home-admin/AuditActions.svelte";
 import AuditResultPanel from "#lib/components/knowledge-home-admin/AuditResultPanel.svelte";
+import BackfillActions from "#lib/components/knowledge-home-admin/BackfillActions.svelte";
 import BackfillJobsTable from "#lib/components/knowledge-home-admin/BackfillJobsTable.svelte";
 import DiffSummaryPanel from "#lib/components/knowledge-home-admin/DiffSummaryPanel.svelte";
 import FeatureFlagPanel from "#lib/components/knowledge-home-admin/FeatureFlagPanel.svelte";
@@ -42,7 +43,7 @@ import { useSovereignAdmin } from "#lib/hooks/useSovereignAdmin.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import BackHeader from "#lib/ui/BackHeader.svelte";
 import Button from "#lib/ui/Button.svelte";
-import { formatCount, formatTime } from "#lib/ui/format.js";
+import { formatTime } from "#lib/ui/format.js";
 import Notice from "#lib/ui/Notice.svelte";
 import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 import StateBlock from "#lib/ui/StateBlock.svelte";
@@ -264,45 +265,14 @@ async function retry() {
 						onPause={(job: BackfillJobData) => admin.pauseBackfill(job.jobId)}
 						onResume={(job: BackfillJobData) => admin.resumeBackfill(job.jobId)}
 					/>
-					<div class="acts">
-						<Button
-							variant="secondary"
-							busy={admin.acting && admin.activeJobId === null}
-							busyLabel="Starting…"
-							aria-disabled={admin.acting || !admin.health || undefined}
-							onclick={() => {
-								if (admin.acting || !admin.health) return;
-								void admin.triggerBackfill(admin.health.activeVersion);
-							}}
-						>
-							Start backfill
-						</Button>
-						<Button
-							variant="secondary"
-							aria-disabled={admin.acting || undefined}
-							data-testid="emit-article-url-backfill-button"
-							onclick={() => {
-								if (admin.acting) return;
-								void admin.emitArticleUrlBackfill(0, false);
-							}}
-						>
-							Fix empty links
-						</Button>
-					</div>
-					{#if admin.urlBackfillResult}
-						<p class="t-ui num" role="status" data-testid="url-backfill-result-summary">
-							URL backfill: {formatCount(admin.urlBackfillResult.eventsAppended)} appended /
-							{formatCount(admin.urlBackfillResult.articlesScanned)} scanned
-							{admin.urlBackfillResult.skippedBlockedScheme > 0
-								? ` · ${formatCount(admin.urlBackfillResult.skippedBlockedScheme)} blocked-scheme`
-								: ""}
-							{admin.urlBackfillResult.moreRemaining ? " · more remaining" : ""}
-						</p>
-					{/if}
-					<p class="t-meta slate">
-						Fix empty links adds a correcting event to each article that has no address.
-						Run a full reproject and swap afterwards to land the addresses.
-					</p>
+					<BackfillActions
+						version={admin.health?.activeVersion}
+						acting={admin.acting}
+						starting={admin.acting && admin.activeJobId === null}
+						result={admin.urlBackfillResult}
+						onBackfill={(version) => void admin.triggerBackfill(version)}
+						onFixLinks={() => void admin.emitArticleUrlBackfill(0, false)}
+					/>
 				</div>
 				<FeatureFlagPanel flags={admin.flags} />
 			</div>
@@ -458,15 +428,6 @@ async function retry() {
 		flex-direction: column;
 		gap: var(--space-4);
 	}
-	.acts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-3);
-	}
-	.acts > :global(*) {
-		flex: 1 1 auto;
-		white-space: nowrap;
-	}
 	@media (width >= 64rem) {
 		.section-menu {
 			width: 16rem;
@@ -474,9 +435,6 @@ async function retry() {
 		.overview {
 			grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
 			gap: var(--space-7);
-		}
-		.acts > :global(*) {
-			flex: 0 0 auto;
 		}
 	}
 </style>

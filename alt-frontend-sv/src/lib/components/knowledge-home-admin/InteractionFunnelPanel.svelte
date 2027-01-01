@@ -1,112 +1,52 @@
 <script lang="ts">
-let {
-	funnel,
-}: {
-	funnel: { label: string; value: number }[];
-} = $props();
+import { formatCount } from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
 
-const maxValue = $derived(
-	funnel.length > 0 ? Math.max(...funnel.map((f) => f.value)) : 1,
-);
+let { funnel }: { funnel: { label: string; value: number }[] } = $props();
+
+const max = $derived(Math.max(1, ...funnel.map((step) => step.value)));
 </script>
 
-<div class="panel" data-role="interaction-funnel">
-	<h3 class="section-heading">Interaction Funnel</h3>
-	<div class="heading-rule"></div>
-
+<Section title="Interactions" data-role="interaction-funnel">
 	{#if funnel.length === 0}
-		<p class="empty-text">No data available.</p>
+		<p class="t-body slate">No interaction counts to show.</p>
 	{:else}
-		<div class="funnel-list">
-			{#each funnel as step}
-				<div class="funnel-row">
-					<span class="funnel-label">{step.label}</span>
-					<div class="funnel-bar-container">
-						<div
-							class="funnel-bar"
-							style="width: {maxValue > 0 ? (step.value / maxValue) * 100 : 0}%; min-width: 20px;"
-						></div>
-					</div>
-					<span class="funnel-value">{step.value.toLocaleString()}</span>
-				</div>
-			{/each}
-		</div>
+		<table class="a-table">
+			<thead>
+				<tr>
+					<th scope="col">Step</th>
+					<th aria-hidden="true"></th>
+					<th scope="col" class="r">Count</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each funnel as step (step.label)}
+					<tr>
+						<td>{step.label}</td>
+						<td class="bar" aria-hidden="true">
+							<i style:width="{(step.value / max) * 100}%"></i>
+						</td>
+						<td class="r">{formatCount(step.value)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
 	{/if}
-</div>
+</Section>
 
 <style>
-	.panel {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		min-width: 0;
+	table {
+		margin-top: var(--space-3);
 	}
-
-	.section-heading {
-		font-family: var(--font-display);
-		font-size: 1.05rem;
-		font-weight: 700;
-		line-height: 1.3;
-		color: var(--alt-charcoal);
-		margin: 0;
+	td:first-child {
+		overflow-wrap: anywhere;
 	}
-
-	.heading-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-bottom: 0.25rem;
+	.bar {
+		width: 40%;
 	}
-
-	.empty-text {
-		font-family: var(--font-display);
-		font-size: 0.8rem;
-		font-style: italic;
-		color: var(--alt-ash);
-	}
-
-	.funnel-list {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.funnel-row {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		min-width: 0;
-	}
-
-	.funnel-label {
-		width: 5rem;
-		text-align: right;
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-		flex-shrink: 0;
-	}
-
-	.funnel-bar-container {
-		flex: 1;
-		min-width: 0;
-		height: 16px;
-	}
-
-	.funnel-bar {
-		height: 100%;
-		background: var(--alt-primary);
-		transition: width 0.3s ease;
-	}
-
-	.funnel-value {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		flex-shrink: 0;
-		min-width: 3rem;
-		text-align: right;
+	.bar i {
+		display: block;
+		height: var(--space-2);
+		background: var(--alt-charcoal);
 	}
 </style>
