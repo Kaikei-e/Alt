@@ -1,145 +1,69 @@
 <script lang="ts">
 import type { ProjectionAuditData } from "#lib/connect/knowledge_home_admin.js";
-import AdminMetricCard from "./AdminMetricCard.svelte";
+import Figure from "#lib/ui/Figure.svelte";
+import { formatCount, formatDate, formatTime } from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
 
-interface Props {
-	audit: ProjectionAuditData | null;
-}
+let { audit }: { audit: ProjectionAuditData | null } = $props();
 
-let { audit }: Props = $props();
-
-const mismatchRate = $derived(
-	audit && audit.sampleSize > 0
-		? ((audit.mismatchCount / audit.sampleSize) * 100).toFixed(1)
-		: "0.0",
-);
-
-const mismatchStatus = $derived.by(
-	(): "ok" | "warning" | "error" | "neutral" => {
-		if (!audit) return "neutral";
-		const rate = audit.mismatchCount / audit.sampleSize;
-		if (rate === 0) return "ok";
-		if (rate <= 0.05) return "warning";
-		return "error";
-	},
-);
-
-let parsedDetails = $derived.by(() => {
-	if (!audit?.detailsJson) return null;
+// The server counts how many of its three drift checks failed; a comparison that broke leaves an error.
+const failure = $derived.by(() => {
 	try {
-		return JSON.parse(audit.detailsJson);
+		return JSON.parse(audit?.detailsJson || "{}").error as string | undefined;
 	} catch {
-		return null;
+		return undefined;
+	}
+});
+const drifted = $derived(audit?.mismatchCount ?? 0);
+
+const details = $derived.by(() => {
+	if (!audit?.detailsJson) return "";
+	try {
+		return JSON.stringify(JSON.parse(audit.detailsJson), null, 2);
+	} catch {
+		return audit.detailsJson;
 	}
 });
 </script>
 
 {#if audit}
-	<div class="panel" data-role="audit-result" data-testid="audit-result-panel">
-		<h3 class="section-heading">Audit Result</h3>
-		<div class="heading-rule"></div>
-
-		<div class="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
-			<AdminMetricCard
-				label="Projection"
-				value="{audit.projectionName} v{audit.projectionVersion}"
-				status="neutral"
-			/>
-			<AdminMetricCard
-				label="Sample Size"
-				value={audit.sampleSize}
-				status="neutral"
-			/>
-			<AdminMetricCard
-				label="Mismatches"
-				value={audit.mismatchCount}
-				status={mismatchStatus}
-			/>
-			<AdminMetricCard
-				label="Mismatch Rate"
-				value="{mismatchRate}%"
-				status={mismatchStatus}
+	<Section title="Audit result" data-testid="audit-result-panel" data-role="audit-result">
+		<div class="a-figs figs">
+			<Figure label="Projection" value={`${audit.projectionName} v${audit.projectionVersion}`} />
+			<Figure label="Sample size" value={formatCount(audit.sampleSize)} />
+			<Figure
+				label="Checks that drifted"
+				value={failure ? "—" : `${drifted} of 3`}
+				compare={failure ? "Could not compare" : drifted ? "Count, score or empty summaries" : "No drift"}
+				tone={failure || drifted > 1 ? "bad" : drifted ? "warn" : undefined}
 			/>
 		</div>
-
-		<div class="audit-meta">
-			<span>Audit ID: <code class="audit-id">{audit.auditId}</code></span>
-			<span>Checked: {new Date(audit.checkedAt).toLocaleString()}</span>
-		</div>
-
-		{#if parsedDetails}
-			<div class="details-section">
-				<h4 class="details-label">Details</h4>
-				<pre class="details-pre">{JSON.stringify(parsedDetails, null, 2)}</pre>
-			</div>
-		{/if}
-	</div>
+		<p class="t-meta slate num meta">
+			Checked {formatDate(audit.checkedAt)}, {formatTime(audit.checkedAt)} · Audit
+			<span class="t-code">{audit.auditId}</span>
+		</p>
+		{#if details}<pre class="t-code">{details}</pre>{/if}
+	</Section>
 {/if}
 
 <style>
-	.panel {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		min-width: 0;
-	}
-
-	.section-heading {
-		font-family: var(--font-display);
-		font-size: 1.05rem;
-		font-weight: 700;
-		line-height: 1.3;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
-	.heading-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-bottom: 0.25rem;
-	}
-
-	.audit-meta {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 1rem;
-		font-family: var(--font-mono);
-		font-size: 0.6rem;
-		color: var(--alt-ash);
+	.figs {
+		padding-top: var(--space-3);
 		overflow-wrap: anywhere;
 	}
-
-	.audit-id {
-		font-family: var(--font-mono);
+	.figs :global(.a-mark) {
+		display: inline-block;
+		margin-right: var(--space-1);
 	}
-
-	.details-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.35rem;
-		min-width: 0;
+	.meta {
+		margin-top: var(--space-3);
+		overflow-wrap: anywhere;
 	}
-
-	.details-label {
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-		margin: 0;
-	}
-
-	.details-pre {
-		max-width: 100%;
-		max-height: 12rem;
+	pre {
+		margin-top: var(--space-3);
+		max-height: 20rem;
 		overflow: auto;
-		padding: 0.75rem;
-		border: 1px solid var(--surface-border);
-		background: var(--surface-2);
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-charcoal);
-		margin: 0;
+		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 </style>

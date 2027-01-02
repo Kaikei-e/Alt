@@ -102,6 +102,17 @@ specs = [
 ]
 
 [[rules]]
+name = "shared-look"
+paths = [
+  "src/app.css",
+  "src/lib/ui",
+  "src/lib/components/layout/ResponsiveLayout.svelte",
+]
+specs = [
+  "tests/e2e/mobile/tablet-gutters.spec.ts",
+]
+
+[[rules]]
 name = "articles-detail-and-reader"
 routes = [
   "src/routes/(app)/articles/[id]",
@@ -198,6 +209,8 @@ specs = [
   "tests/e2e/desktop/augur/citation-link.spec.ts",
   "tests/e2e/desktop/augur/citation-no-uuid-exposure.spec.ts",
   "tests/e2e/desktop/augur/citation-related-section.spec.ts",
+  "tests/e2e/desktop/augur/open-questions.spec.ts",
+  "tests/e2e/mobile/augur/streaming.spec.ts",
   "tests/e2e/desktop/augur/history.spec.ts",
   "tests/e2e/mobile/augur/history-delete.spec.ts",
 ]
@@ -211,8 +224,11 @@ routes = [
 paths = [
   "src/lib/connect/feeds.ts",
   "src/lib/feeds/mark-as-read-feedback.ts",
+  "src/lib/feeds/list-labels.ts",
 ]
 specs = [
+  "tests/e2e/desktop/feeds/library-position.spec.ts",
+  "tests/e2e/mobile/feeds/library-position.spec.ts",
   "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/index.spec.ts",
   "tests/e2e/desktop/feeds/streaming-summary.spec.ts",
@@ -266,6 +282,7 @@ specs = [
   "tests/e2e/desktop/feeds/tag-trail.spec.ts",
   "tests/e2e/desktop/feeds/tag-verse.spec.ts",
   "tests/e2e/mobile/feeds/tag-trail.spec.ts",
+  "tests/e2e/mobile/feeds/tag-verse.spec.ts",
 ]
 
 [[rules]]
@@ -278,6 +295,7 @@ paths = [
   "src/lib/stores/ogImageOverlay.svelte.ts",
 ]
 specs = [
+  "tests/e2e/mobile/feeds/library-position.spec.ts",
   "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-image-resilience.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-late-og-resolve.spec.ts",
@@ -330,6 +348,15 @@ specs = [
   "tests/e2e/desktop/settings/feeds.spec.ts",
   "tests/e2e/mobile/feeds/manage.spec.ts",
   "tests/e2e/mobile/settings/feeds-inflow.spec.ts",
+]
+
+[[rules]]
+name = "recap-evaluation"
+routes = ["src/routes/eval-dashboard"]
+paths = ["src/lib/components/dashboard"]
+specs = [
+  "tests/e2e/desktop/eval-dashboard.spec.ts",
+  "tests/e2e/mobile/tablet-gutters.spec.ts",
 ]
 
 [[rules]]

@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapGenre } from "#lib/schema/recap.js";
 import { assertDefined } from "#lib/test-utils/assert.js";
+import "../../../../routes/layout.css";
 import SwipeRecapScreen from "./SwipeRecapScreen.svelte";
 
 const genre = (name: string): RecapGenre => ({
@@ -50,14 +51,14 @@ describe("SwipeRecapScreen", () => {
 		});
 
 		await flick("left");
-		expect(frontGenre()).toBe("beta");
+		expect(frontGenre()).toBe("Beta");
 		await flick("left");
-		expect(frontGenre()).toBe("gamma");
+		expect(frontGenre()).toBe("Gamma");
 		await flick("right");
-		expect(frontGenre()).toBe("beta");
+		expect(frontGenre()).toBe("Beta");
 
 		await expect.element(page.getByTestId("swipe-recap-card")).toBeVisible();
-		expect(frontGenre()).toBe("beta");
+		expect(frontGenre()).toBe("Beta");
 	});
 
 	it("lets the only genre fall back into place", async () => {
@@ -67,9 +68,16 @@ describe("SwipeRecapScreen", () => {
 
 		await flick("left");
 
-		expect(frontGenre()).toBe("alpha");
+		expect(frontGenre()).toBe("Alpha");
 		await expect
 			.poll(() => Math.round(card.getBoundingClientRect().x))
 			.toBe(Math.round(restX));
+	});
+
+	it("scrolls with a finger up and down, and swipes sideways", async () => {
+		await render(SwipeRecapScreen, { props: { genres: [genre("alpha")] } });
+
+		const card = page.getByTestId("swipe-recap-card").element();
+		expect(getComputedStyle(card).touchAction).toBe("pan-y");
 	});
 });

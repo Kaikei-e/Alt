@@ -1,239 +1,119 @@
 <script lang="ts">
+import { sourceHost } from "#lib/feeds/list-labels.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
-import { formatPublishedDate } from "#lib/utils/feed.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
 
 interface Props {
 	feed: RenderFeed;
 	onRemove?: (feedUrl: string) => void;
 	onSelect?: (feed: RenderFeed) => void;
+	/** The last removal did not reach the server. */
+	failed?: boolean;
+	onRetry?: () => void;
 }
 
-const { feed, onRemove, onSelect }: Props = $props();
+const { feed, onRemove, onSelect, failed = false, onRetry }: Props = $props();
 
-let isRemoving = $state(false);
-
-const isRead = $derived(feed.isRead ?? false);
-
-const handleRemove = async () => {
-	if (!onRemove || isRemoving) return;
-	isRemoving = true;
-	try {
-		onRemove(feed.normalizedUrl);
-	} finally {
-		isRemoving = false;
-	}
-};
+const from = $derived(
+	[sourceHost(feed.link), feed.author].filter(Boolean).join(" · "),
+);
 </script>
 
-<article
-	class="clipping-entry"
-	class:clipping-entry--unread={!isRead}
-	class:clipping-entry--read={isRead}
-	data-role="clippings-entry"
-	aria-label="Clipping: {feed.title}"
->
-	<div class="clipping-content">
-		<div class="clipping-header">
-			<a
-				href={feed.normalizedUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="clipping-title"
-				class:clipping-title--read={isRead}
-			>
-				{feed.title}
-			</a>
+<article class="entry" aria-label="Favorite: {feed.title}">
+	{#if failed}
+		<Notice tone="bad">
+			Could not confirm the removal. Reload to see if it is still in Favorites.
+			{#snippet action()}<Button variant="quiet" onclick={onRetry}>Retry</Button>{/snippet}
+		</Notice>
+	{/if}
 
-			{#if isRead}
-				<span class="read-label">Read</span>
-			{/if}
-		</div>
-
-		<p class="clipping-excerpt" class:clipping-excerpt--read={isRead}>
-			{feed.excerpt}
-		</p>
-
-		<span class="clipping-dateline">
-			{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
-		</span>
-
-		<div class="clipping-actions">
-			<button
-				type="button"
-				onclick={() => onSelect?.(feed)}
-				class="action-btn"
-				aria-label="Show details for {feed.title}"
-			>
-				Details
-			</button>
-
-			{#if onRemove}
-				<button
-					onclick={handleRemove}
-					disabled={isRemoving}
-					class="action-btn action-btn--remove"
-					aria-label="Remove from clippings"
-				>
-					{isRemoving ? "Removing\u2026" : "Remove"}
-				</button>
-			{/if}
-
-			<a
-				href={feed.normalizedUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="action-link"
-				aria-label="Open {feed.title}"
-			>
-				Open
-			</a>
+	<!-- The button's hit area is stretched over the source line, so the whole row opens. -->
+	<div class="head">
+		<button
+			type="button"
+			class="open"
+			aria-label="Open {feed.title}"
+			onclick={() => onSelect?.(feed)}
+		>
+			<span class="t-row title" lang={langOf(feed.title)}>{feed.title}</span>
+		</button>
+		<div class="foot">
+		<span class="t-meta slate from">{from}</span>
+		{#if feed.isRead}<span class="t-meta slate">Read</span>{/if}
+		{#if onRemove}
+			<Button
+				variant="quiet"
+				aria-label="Remove from Favorites: {feed.title}"
+				onclick={() => onRemove(feed.normalizedUrl)}
+			>Remove</Button>
+		{/if}
 		</div>
 	</div>
 </article>
 
 <style>
-	.clipping-entry {
-		display: flex;
-		border-bottom: 1px solid var(--surface-border);
+	.entry {
+		padding-top: var(--space-4);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
-	.clipping-entry--unread {
-		border-left: 1px solid var(--alt-primary);
+	.entry :global(.a-notice) {
+		margin-bottom: var(--space-3);
 	}
 
-	.clipping-entry--read {
-		border-left: 1px solid transparent;
-	}
-
-	.clipping-content {
-		flex: 1;
-		padding: 0.75rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.clipping-header {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.clipping-title {
-		font-family: var(--font-display);
-		font-size: 0.95rem;
-		font-weight: 600;
+	.head {
+		position: relative;
 		color: var(--alt-charcoal);
-		line-height: 1.3;
-		text-decoration: none;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
+	}
+
+	.open {
+		display: block;
+		width: 100%;
+		text-align: left;
+		touch-action: manipulation;
+	}
+
+	.open::after {
+		position: absolute;
+		inset: 0;
+		content: "";
+	}
+
+	.head:has(.open:active) {
+		background: var(--surface-2);
+	}
+
+	@media (hover: hover) {
+		.head:has(.open:hover) {
+			background: var(--surface-2);
+		}
+	}
+
+	.title {
+		display: block;
+		overflow-wrap: anywhere;
+	}
+
+	.foot {
+		display: flex;
+		align-items: center;
+		gap: var(--space-4);
+		margin-top: var(--space-2);
+		padding-bottom: var(--space-3);
+	}
+
+	.from {
 		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
-	.clipping-title--read {
-		font-weight: 400;
-		color: var(--alt-ash);
-	}
-
-	.clipping-title:hover {
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.read-label {
-		font-family: var(--font-mono);
-		font-size: 0.6rem;
-		font-weight: 500;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
+	/* The button keeps its full height to press while taking a line's worth of room. */
+	.foot :global(.a-btn) {
+		position: relative;
 		flex-shrink: 0;
-		padding-top: 0.15rem;
-	}
-
-	.clipping-excerpt {
-		font-family: var(--font-body);
-		font-size: 0.82rem;
-		color: var(--alt-charcoal);
-		line-height: 1.5;
-		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		margin: 0;
-	}
-
-	.clipping-excerpt--read {
-		color: var(--alt-ash);
-	}
-
-	.clipping-dateline {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.04em;
-	}
-
-	.clipping-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.75rem;
-		margin-top: 0.5rem;
-	}
-
-	.action-btn {
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		padding: 0.4rem 0.75rem;
-		min-height: 44px;
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.action-btn:active {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	.action-btn:disabled {
-		opacity: 0.4;
-		cursor: not-allowed;
-	}
-
-	.action-btn--remove {
-		border-color: var(--alt-ash);
-		color: var(--alt-ash);
-	}
-
-	.action-link {
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-primary);
-		text-decoration: none;
-		padding: 0.4rem 0.75rem;
-		min-height: 44px;
-		display: inline-flex;
-		align-items: center;
-	}
-
-	.action-link:hover {
-		text-decoration: underline;
-		text-underline-offset: 2px;
+		margin-block: calc(-1 * var(--space-3));
 	}
 </style>

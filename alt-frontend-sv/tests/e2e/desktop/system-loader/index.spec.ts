@@ -72,21 +72,14 @@ test.describe("System Loader", () => {
 		const loader = page.getByTestId("system-loader");
 		const snapshot = await loader
 			.evaluate((el) => ({
-				role: el.getAttribute("role"),
-				ariaLabel: el.getAttribute("aria-label"),
-				hasLoadingText: !!el
-					.querySelector("p")
-					?.textContent?.trim()
-					.startsWith("Loading Alt"),
-				hasLogo: !!el.querySelector('img[alt="Alt Logo"]'),
+				role: el.querySelector("p")?.getAttribute("role"),
+				text: el.textContent?.trim(),
 			}))
 			.catch(() => null);
 
 		if (snapshot) {
 			expect(snapshot.role).toBe("status");
-			expect(snapshot.ariaLabel).toBe("Loading Alt");
-			expect(snapshot.hasLoadingText).toBe(true);
-			expect(snapshot.hasLogo).toBe(true);
+			expect(snapshot.text).toBe("Loading Alt…");
 		}
 
 		// Release the API

@@ -20,11 +20,8 @@ test.describe("Mobile Topic Cards", () => {
 		await mobileRecapCardsPage.goto();
 		await mobileRecapCardsPage.waitForLoaded();
 
-		// Page title & subtitle
+		// Page title
 		await expect(mobileRecapCardsPage.pageTitle).toBeVisible();
-		await expect(page.locator("header").first()).toContainText(
-			"Daily cross-source topic cards",
-		);
 
 		// Freshness line
 		await expect(page.getByTestId("recap-cards-freshness")).toBeVisible();
@@ -35,7 +32,7 @@ test.describe("Mobile Topic Cards", () => {
 		// Job window
 		await expect(mobileRecapCardsPage.jobWindow).toBeVisible();
 		await expect(mobileRecapCardsPage.jobWindow).toContainText(
-			"72-hour window",
+			/, \d\d:\d\d to /,
 		);
 		if (!mockData.job) {
 			throw new Error("mockData.job is required for this test");
@@ -68,10 +65,10 @@ test.describe("Mobile Topic Cards", () => {
 		const sources1 = mobileRecapCardsPage.getCardSources(1);
 		await expect(sources1).toHaveCount(2);
 		const firstSource = sources1.first();
-		await expect(firstSource).toHaveAttribute("target", "_blank");
-		const rel = await firstSource.getAttribute("rel");
-		expect(rel).toContain("noopener");
-		await expect(firstSource).toContainText("[1]");
+		// A source opens in the app's reader, not in a new tab.
+		await expect(firstSource.getByRole("button")).toBeVisible();
+		await expect(firstSource.getByRole("link")).toHaveCount(0);
+		await expect(firstSource).toContainText("1");
 		await expect(firstSource).toContainText("国内オープンソースAIの動向 1");
 
 		// Card 2: why_ja is null, continues_card_id is set
@@ -103,7 +100,7 @@ test.describe("Mobile Topic Cards", () => {
 
 		await expect(mobileRecapCardsPage.emptyState).toBeVisible();
 		await expect(mobileRecapCardsPage.emptyState).toContainText(
-			"No topic cards yet",
+			"No topic cards yet.",
 		);
 		await expect(mobileRecapCardsPage.emptyState).toContainText(
 			"Topic cards will appear here after the first daily run.",

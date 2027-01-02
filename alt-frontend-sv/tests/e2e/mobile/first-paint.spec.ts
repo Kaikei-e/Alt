@@ -43,12 +43,12 @@ for (const { screen, list, waiting } of [
 	{
 		screen: "./today",
 		list: "**/api/v2/alt.reading.v1.ReadingService/GetReadTodayQueue",
-		waiting: "Loading queue...",
+		waiting: "Loading your queue…",
 	},
 	{
 		screen: "./feeds/visual-preview",
 		list: CONNECT_RPC_PATHS.getAllFeeds,
-		waiting: /Retrieving dispatches/,
+		waiting: /Loading the gallery/,
 	},
 ]) {
 	test(`${screen} asks for its list before its scripts arrive, and only once`, async ({
@@ -93,9 +93,8 @@ test.describe("Today drawn by the server", () => {
 				await expect(page.locator("body")).toHaveClass(/hydrated/);
 				const today = await page.evaluate(() =>
 					new Date().toLocaleDateString("en-US", {
-						weekday: "long",
-						year: "numeric",
-						month: "long",
+						weekday: "short",
+						month: "short",
 						day: "numeric",
 					}),
 				);
@@ -106,7 +105,7 @@ test.describe("Today drawn by the server", () => {
 
 	test("says it is loading, not that nothing is queued", async ({ page }) => {
 		const html = await (await page.request.get("./today")).text();
-		expect(html).toContain("Loading queue...");
+		expect(html).toContain("Loading your queue");
 		expect(html).not.toContain("Nothing queued.");
 	});
 });

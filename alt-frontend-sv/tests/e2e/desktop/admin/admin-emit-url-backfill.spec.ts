@@ -65,7 +65,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 
 		await expect(adminPage.urlBackfillResultSummary).toBeVisible({
 			timeout: 5000,
@@ -73,13 +73,13 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		// Counter shape pins ADR-869 wire response: appended / scanned /
 		// blocked-scheme reach the operator.
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"12252 appended",
+			"12,252 appended",
 		);
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"27198 scanned",
+			"27,198 scanned",
 		);
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
-			"14946 blocked-scheme",
+			"14,946 blocked-scheme",
 		);
 		// `moreRemaining` is false → no trailing "more remaining" suffix.
 		await expect(adminPage.urlBackfillResultSummary).not.toContainText(
@@ -134,13 +134,13 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
 			"3 appended",
 		);
 
 		// Second click — replay against the dedupe registry.
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 		await expect(adminPage.urlBackfillResultSummary).toContainText(
 			"0 appended",
 		);
@@ -153,7 +153,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await expect(adminPage.urlBackfillResultSummary).toContainText("3 scanned");
 	});
 
-	test("backend error surfaces on the error banner without losing projection health", async ({
+	test("backend error is told beside its button without losing projection health", async ({
 		page,
 	}) => {
 		await page.route(ADMIN_API, (route) => {
@@ -175,7 +175,7 @@ test.describe("Knowledge Home Admin - Emit URL Backfill (ADR-869)", () => {
 		await adminPage.goto();
 		await adminPage.waitForAdminLoaded();
 
-		await adminPage.emitUrlBackfillButton.click();
+		await adminPage.fixEmptyLinks();
 
 		await expect(adminPage.errorBanner).toBeVisible({ timeout: 5000 });
 		await expect(adminPage.errorBanner).toContainText("sovereign unreachable");

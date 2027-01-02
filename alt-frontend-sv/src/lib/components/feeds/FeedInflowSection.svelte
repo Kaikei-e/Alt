@@ -1,9 +1,17 @@
 <script lang="ts">
+import { ConnectError } from "@connectrpc/connect";
+import { tick } from "svelte";
 import type {
 	ConnectFeedSource,
 	FeedInflowStatItem,
 } from "#lib/connect/feeds.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
+import Button from "#lib/ui/Button.svelte";
+import Confirm from "#lib/ui/Confirm.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
+import Status from "#lib/ui/Status.svelte";
+import TextField from "#lib/ui/TextField.svelte";
 import {
 	DAILY_CAP_MAX,
 	DAILY_CAP_MIN,
@@ -20,7 +28,23 @@ import {
 interface Props {
 	stats: readonly FeedInflowStatItem[];
 	feedLinks: readonly FeedLink[];
-	subscriptions?: readonly ConnectFeedSource[];
+	/** `null` while it is not known what is followed. */
+	subscriptions?: readonly ConnectFeedSource[] | null;
+	/** What a phone shows of each row; a desktop shows all of it. */
+	view?: "all" | "feeds" | "inflow";
+	/** Called when a cap is opened for editing. */
+	onedit?: () => void;
+	onSubscribe?: (feedLinkId: string) => void;
+	onUnsubscribe?: (feedLinkId: string) => void;
+	/** The row that is asking to be confirmed. */
+	confirmingId?: string | null;
+	/** What could not be done to a row, by feed, said on that row. */
+	failures?: Record<string, string>;
+	/** Rows are ordered again when this changes, as when a sort is chosen. */
+	revision?: number;
+	busyIds?: ReadonlySet<string>;
+	onConfirm?: () => void;
+	onCancel?: () => void;
 	isLoading: boolean;
 	error: string | null;
 	onRetry: () => void;
@@ -34,15 +58,28 @@ interface Props {
 const {
 	stats,
 	feedLinks,
-	subscriptions = [],
+	subscriptions = null,
 	isLoading,
 	error,
 	onRetry,
 	onSaveCap,
 	onCapCommitted,
+	view = "all",
+	onedit,
+	onSubscribe,
+	onUnsubscribe,
+	confirmingId = null,
+	failures = {},
+	revision = 0,
+	busyIds = new Set(),
+	onConfirm,
+	onCancel,
 }: Props = $props();
 
-let sortBy = $state<FeedInflowSortKey>("most-inflow");
+// Worst first is the default: a feed that stopped working is what brings a reader here.
+let sortBy = $state<FeedInflowSortKey | "needs-look">("needs-look");
+let query = $state("");
+let listEl = $state<HTMLElement | null>(null);
 let editingFeedId = $state<string | null>(null);
 let draftCap = $state("");
 let pendingCaps = $state<Record<string, number | null>>({});
@@ -61,7 +98,9 @@ const feedLinksById = $derived(
 );
 
 const subscriptionsById = $derived(
-	new Map<string, ConnectFeedSource>(subscriptions.map((sub) => [sub.id, sub])),
+	new Map<string, ConnectFeedSource>(
+		(subscriptions ?? []).map((sub) => [sub.id, sub]),
+	),
 );
 
 function getDisplayName(stat: FeedInflowStatItem): string {
@@ -80,9 +119,87 @@ function getEffectiveCap(stat: FeedInflowStatItem): number | undefined {
 	return stat.dailyCap;
 }
 
-const sortedStats = $derived(
-	sortFeedInflowStats(stats, sortBy, getDisplayName),
+const HEALTH = {
+	healthy: { tone: "ok", label: "OK" },
+	warning: { tone: "warn", label: "Failing" },
+	error: { tone: "bad", label: "Failed" },
+	inactive: { tone: "none", label: "Off" },
+	unknown: { tone: "none", label: "Not checked" },
+} as const;
+
+const counted = $derived(new Set(stats.map((stat) => stat.feedLinkId)));
+
+// Every registered feed has a row, with or without reading figures.
+const everyFeed = $derived([
+	...stats,
+	...feedLinks
+		.filter((link) => !counted.has(link.id))
+		.map((link) => ({
+			feedLinkId: link.id,
+			url: link.url,
+			dailyCap: undefined,
+			inflowCount: 0,
+			readCount: 0,
+			openedCountLegacy: 0,
+			readRate: 0,
+		})),
+]);
+
+function needsLook(stat: FeedInflowStatItem): number {
+	// A feed the reader has left is nothing to act on.
+	if (subscriptions && !subscriptionsById.get(stat.feedLinkId)?.isSubscribed)
+		return 0;
+	const status = feedLinksById.get(stat.feedLinkId)?.healthStatus;
+	return status === "warning" || status === "error" || status === "inactive"
+		? 1
+		: 0;
+}
+
+const ranked = $derived(
+	sortBy === "needs-look"
+		? sortFeedInflowStats(everyFeed, "name", getDisplayName).sort(
+				(a, b) => needsLook(b) - needsLook(a),
+			)
+		: sortFeedInflowStats(everyFeed, sortBy, getDisplayName),
 );
+
+// Following or leaving a feed changes its rank; moving the row then would carry the screen off with it.
+let kept = { key: "", ids: [] as string[] };
+const ordered = $derived.by(() => {
+	const key = `${sortBy}:${revision}`;
+	const at = new Map(
+		key === kept.key ? kept.ids.map((id, index) => [id, index]) : [],
+	);
+	const rows = ranked
+		.filter((stat) => at.has(stat.feedLinkId))
+		.sort((a, b) => (at.get(a.feedLinkId) ?? 0) - (at.get(b.feedLinkId) ?? 0));
+	for (const [index, stat] of ranked.entries()) {
+		if (!at.has(stat.feedLinkId)) rows.splice(index, 0, stat);
+	}
+	kept = { key, ids: rows.map((stat) => stat.feedLinkId) };
+	return rows;
+});
+
+const sortedStats = $derived(
+	ordered.filter((stat) =>
+		getDisplayName(stat).toLowerCase().includes(query.trim().toLowerCase()),
+	),
+);
+
+// The button and the field take each other's place, so the focus moves with them.
+async function focusCap(feedLinkId: string, testId: string) {
+	await tick();
+	listEl
+		?.querySelector<HTMLElement>(
+			`[data-feed-link-id="${feedLinkId}"] [data-testid="${testId}"]`,
+		)
+		?.focus();
+}
+
+// A failure may land below the screen, or behind the tab bar of a phone.
+function reveal(node: HTMLElement) {
+	node.scrollIntoView({ block: "nearest" });
+}
 
 function startEdit(stat: FeedInflowStatItem) {
 	const current = getEffectiveCap(stat);
@@ -91,6 +208,7 @@ function startEdit(stat: FeedInflowStatItem) {
 	const nextErrors = { ...rowErrors };
 	delete nextErrors[stat.feedLinkId];
 	rowErrors = nextErrors;
+	void focusCap(stat.feedLinkId, "inflow-cap-input");
 }
 
 function cancelEdit() {
@@ -98,6 +216,7 @@ function cancelEdit() {
 		const nextErrors = { ...rowErrors };
 		delete nextErrors[editingFeedId];
 		rowErrors = nextErrors;
+		void focusCap(editingFeedId, "inflow-cap-edit");
 	}
 	editingFeedId = null;
 	draftCap = "";
@@ -116,16 +235,16 @@ async function applyCapChange(feedLinkId: string, nextCap?: number) {
 	editingFeedId = null;
 	draftCap = "";
 	savingIds = new Set([...savingIds, feedLinkId]);
+	void focusCap(feedLinkId, "inflow-cap-edit");
 
 	try {
 		const savedCap = await onSaveCap(feedLinkId, nextCap);
 		confirmedCaps = { ...confirmedCaps, [feedLinkId]: savedCap ?? null };
 		onCapCommitted?.(feedLinkId, savedCap);
 	} catch (err) {
-		const message =
-			err instanceof Error && err.message
-				? err.message
-				: "Could not update daily cap. Please try again.";
+		const reason =
+			err instanceof Error ? ConnectError.from(err).rawMessage : "";
+		const message = `Could not update the daily cap. ${reason}`.trim();
 		rowErrors = { ...rowErrors, [feedLinkId]: message };
 	} finally {
 		const cleanedPending = { ...pendingCaps };
@@ -152,117 +271,131 @@ async function handleClear(feedLinkId: string) {
 }
 </script>
 
-<section class="inflow-section" aria-labelledby="feed-inflow-heading">
-	<div class="section-head">
-		<h2 id="feed-inflow-heading" class="section-heading">
-			Inflow, last 30 days
-		</h2>
-		{#if !isLoading && !error && stats.length > 0}
-			<div class="sort-control">
-				<label for="feed-inflow-sort" class="sort-label">Sort</label>
+<section class="feeds" data-view={view} aria-labelledby="feed-inflow-heading">
+	<h2 id="feed-inflow-heading" class="sr-only">Your feeds and their last 30 days</h2>
+
+	{#if everyFeed.length > 0}
+		<div class="controls">
+			<div class="find">
+				<TextField label="Find a feed" placeholder="Name or address" bind:value={query} />
+			</div>
+			<div class="a-field sort">
+				<label for="feed-inflow-sort">Sort</label>
 				<select
 					id="feed-inflow-sort"
-					class="sort-select"
+					class="a-input"
 					bind:value={sortBy}
 					data-testid="inflow-sort-select"
 				>
+					<option value="needs-look">Needs a look first</option>
+					<option value="name">Name</option>
 					<option value="most-inflow">Most inflow</option>
 					<option value="lowest-read-rate">Lowest read rate</option>
-					<option value="name">Name</option>
 				</select>
 			</div>
-		{/if}
-	</div>
-
-	<p class="section-help">
-		A daily cap limits how many articles from a feed appear in Swipe and Gallery each day. Search still finds the rest.
-	</p>
-
-	{#if isLoading}
-		<div class="state-block state-loading" data-testid="inflow-loading">
-			<span class="loading-dot" aria-hidden="true"></span>
-			<span class="state-text">Loading inflow stats...</span>
 		</div>
+	{/if}
+
+	{#if isLoading && stats.length === 0}
+		<StateBlock state="loading" label="Loading reading figures" testId="inflow-loading" />
 	{:else if error}
-		<div class="state-block state-error" role="alert" data-testid="inflow-error">
-			<p class="error-text">Could not load feed inflow stats.</p>
-			<button
-				type="button"
-				class="action-btn"
-				data-testid="inflow-retry"
-				onclick={onRetry}
-			>
-				Retry
-			</button>
+		<div data-testid="inflow-error">
+			<Notice tone="bad">
+				Could not load reading figures.
+				{#snippet action()}
+					<Button variant="quiet" data-testid="inflow-retry" onclick={onRetry}>Retry</Button>
+				{/snippet}
+			</Notice>
 		</div>
+	{/if}
+
+	{#if everyFeed.length === 0}
+		{#if !isLoading && !error}
+			<p class="t-body slate none" data-testid="inflow-empty">
+				<b>No feeds yet.</b> Add one above.
+			</p>
+		{/if}
 	{:else if sortedStats.length === 0}
-		<div class="empty-block" data-testid="inflow-empty">
-			<p class="empty-sentence">No subscribed feeds.</p>
-		</div>
+		<p class="t-body slate none">No feed matches that.</p>
 	{:else}
-		<div class="inflow-grid-header" aria-hidden="true">
+		<div class="head t-micro slate" aria-hidden="true">
+			<span>State</span>
 			<span>Feed</span>
-			<span class="header-num">In</span>
-			<span class="header-num">Read</span>
-			<span class="header-num">Read rate</span>
+			<span class="wide-only">Last result</span>
+			<span class="r">In, 30 d</span>
+			<span class="r">Read</span>
+			<span class="r">Read rate</span>
 			<span>Daily cap</span>
 		</div>
 
-		<ul class="inflow-list" data-testid="inflow-list">
+		<ul data-testid="inflow-list" bind:this={listEl}>
 			{#each sortedStats as stat (stat.feedLinkId)}
+				{@const id = stat.feedLinkId}
 				{@const displayName = getDisplayName(stat)}
 				{@const urlParts = parseFeedUrlParts(displayName)}
+				{@const link = feedLinksById.get(id)}
+				{@const health = link && HEALTH[link.healthStatus]}
+				{@const followed = subscriptions === null ? undefined : subscriptionsById.get(id)?.isSubscribed === true}
 				{@const effectiveCap = getEffectiveCap(stat)}
-				{@const isEditing = editingFeedId === stat.feedLinkId}
-				{@const isSaving = savingIds.has(stat.feedLinkId)}
-				{@const rowError = rowErrors[stat.feedLinkId]}
-				<li
-					class="inflow-row"
-					data-testid="inflow-row"
-					data-feed-link-id={stat.feedLinkId}
-				>
-					<div class="inflow-feed-cell" title={displayName}>
-						<span class="inflow-feed-name">{urlParts.host}</span>
+				{@const isEditing = editingFeedId === id}
+				{@const rowError = rowErrors[id]}
+				{@const hasFigures = counted.has(id)}
+				<li class="row" data-testid="inflow-row" data-feed-link-id={id}>
+					<span class="state">
+						{#if health}<Status tone={health.tone} label={health.label} />{/if}
+					</span>
+					<p class="name" title={displayName}>
+						<span class="t-ui">{urlParts.host}</span>
 						{#if urlParts.pathAndQuery}
-							<span class="inflow-feed-path">{urlParts.pathAndQuery}</span>
+							<span class="path t-meta slate">{urlParts.pathAndQuery}</span>
+						{/if}
+					</p>
+					<div class="result t-meta slate">
+						{#if link && link.consecutiveFailures > 0}
+							<p>
+								{link.consecutiveFailures}
+								{link.consecutiveFailures === 1 ? "failure" : "failures in a row"}
+							</p>
+							{#if link.lastFailureReason}
+								<details>
+									<summary>Details</summary>
+									<p>{link.lastFailureReason}</p>
+								</details>
+							{/if}
 						{/if}
 					</div>
 
-					<div class="inflow-metrics">
-						<div class="metric-cell">
-							<span class="metric-label">In</span>
-							<span class="metric-value" data-testid="inflow-count">
-								{formatInflowCount(stat.inflowCount)}
-							</span>
-						</div>
-						<div class="metric-cell">
-							<span class="metric-label">Read</span>
-							<span class="metric-value" data-testid="inflow-read-count">
-								{formatInflowCount(stat.readCount)}
-							</span>
-						</div>
-						<div class="metric-cell">
-							<span class="metric-label">Read rate</span>
-							<span class="metric-value" data-testid="inflow-read-rate">
-								{formatReadRate(stat.inflowCount, stat.readRate)}
-							</span>
-						</div>
-					</div>
-
-					{#if stat.openedCountLegacy > 0}
-						<p class="inflow-legacy" data-testid="inflow-legacy-opened">
-							Opened (older): {formatInflowCount(stat.openedCountLegacy)}
-						</p>
+					{#if hasFigures}
+						<dl class="figures t-meta">
+							<div>
+								<dt>In</dt>
+								<dd data-testid="inflow-count">{formatInflowCount(stat.inflowCount)}</dd>
+							</div>
+							<div>
+								<dt>Read</dt>
+								<dd data-testid="inflow-read-count">{formatInflowCount(stat.readCount)}</dd>
+							</div>
+							<div>
+								<dt>Read rate</dt>
+								<dd data-testid="inflow-read-rate">
+									{formatReadRate(stat.inflowCount, stat.readRate)}
+								</dd>
+							</div>
+							{#if stat.openedCountLegacy > 0}
+								<p class="legacy slate" data-testid="inflow-legacy-opened">
+									Opened (older): {formatInflowCount(stat.openedCountLegacy)}
+								</p>
+							{/if}
+						</dl>
 					{/if}
 
-					<div class="inflow-cap-cell">
+					<div class={["cap", isEditing && "is-editing"]}>
 						{#if isEditing}
 							<form
-								class="cap-editor"
 								novalidate
 								onsubmit={(event) => {
 									event.preventDefault();
-									void handleSave(stat.feedLinkId);
+									void handleSave(id);
 								}}
 							>
 								<input
@@ -274,491 +407,298 @@ async function handleClear(feedLinkId: string) {
 									aria-label="Daily cap for {displayName}"
 									placeholder="1–500"
 									bind:value={draftCap}
-									disabled={isSaving}
-									class="cap-input"
+									disabled={savingIds.has(id)}
+									class="a-input"
 									data-testid="inflow-cap-input"
 								/>
-								<div class="cap-editor-actions">
-									<button
-										type="submit"
-										class="cap-btn cap-btn-primary"
-										disabled={isSaving}
-										data-testid="inflow-cap-save"
-									>
-										Save
-									</button>
-									<button
-										type="button"
-										class="cap-btn"
-										disabled={isSaving}
-										onclick={() => void handleClear(stat.feedLinkId)}
-										data-testid="inflow-cap-clear"
-									>
-										Clear cap
-									</button>
-									<button
-										type="button"
-										class="cap-btn"
-										disabled={isSaving}
-										onclick={cancelEdit}
-										data-testid="inflow-cap-cancel"
-									>
-										Cancel
-									</button>
-								</div>
+								<Button variant="quiet" type="submit" data-testid="inflow-cap-save">Save</Button>
+								<Button variant="quiet" data-testid="inflow-cap-clear" onclick={() => void handleClear(id)}>No cap</Button>
+								<Button variant="quiet" onclick={cancelEdit}>Cancel</Button>
 							</form>
-						{:else}
-							<div class="cap-display">
-								<span class="cap-value" data-testid="inflow-cap-value">
-									{formatDailyCap(effectiveCap)}
-								</span>
-								<button
-									type="button"
-									class="cap-edit-btn"
-									aria-label="Edit daily cap for {displayName}"
-									disabled={isSaving}
-									onclick={() => startEdit(stat)}
-									data-testid="inflow-cap-edit"
-								>
-									Edit
-								</button>
-							</div>
+						{:else if hasFigures}
+							<Button
+								variant="quiet"
+								data-testid="inflow-cap-edit"
+								aria-label="Daily cap for {displayName}: {formatDailyCap(effectiveCap)}"
+								onclick={() => {
+									onedit?.();
+									startEdit(stat);
+								}}
+							>
+								<span><span class="narrow-only">{"Daily cap: "}</span><span data-testid="inflow-cap-value">{formatDailyCap(effectiveCap)}</span></span>
+							</Button>
+						{/if}
+						{#if rowError}
+							<p class="row-error t-meta" role="alert" {@attach reveal}>{rowError}</p>
 						{/if}
 					</div>
 
-					{#if rowError}
-						<p class="row-error" role="alert" data-testid="inflow-cap-error">
-							{rowError}
-						</p>
+					<div class="acts">
+						{#if link && followed === false}
+							<Button
+								variant="quiet"
+								aria-label="Subscribe to feed"
+								data-feed-action
+								busy={busyIds.has(id)}
+								onclick={() => onSubscribe?.(id)}
+							>
+								Subscribe
+							</Button>
+						{:else if link && confirmingId !== id}
+							<Button
+								variant="quiet"
+								aria-label="Unsubscribe from feed"
+								data-feed-action
+								onclick={() => onUnsubscribe?.(id)}
+							>
+								Unsubscribe
+							</Button>
+						{/if}
+					</div>
+
+					{#if failures[id]}
+						<p class="row-error t-meta" role="alert" {@attach reveal}>{failures[id]}</p>
+					{/if}
+
+					{#if confirmingId === id}
+						<div class="ask">
+							<Confirm
+								title="Unsubscribe from this feed?"
+								text="Its articles will no longer appear in your feeds. The source stays in this list, and you can subscribe again at any time."
+								confirmLabel="Unsubscribe"
+								busy={busyIds.has(id)}
+								returnTo={() => listEl?.querySelector<HTMLElement>(`[data-feed-link-id="${id}"] [data-feed-action]`)}
+								onconfirm={() => onConfirm?.()}
+								oncancel={() => onCancel?.()}
+							/>
+						</div>
 					{/if}
 				</li>
 			{/each}
 		</ul>
+		<p class="t-meta slate help">
+			A cap limits how many articles from a feed reach Swipe and Gallery each day. Search still finds the rest.
+		</p>
 	{/if}
 </section>
 
 <style>
-	.inflow-section {
-		background: var(--surface-bg);
-		color: var(--alt-charcoal);
-		font-family: var(--font-body);
-		padding: 1rem 0 0.5rem;
-	}
-
-	.section-head {
+	.controls {
 		display: flex;
-		align-items: center;
+		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: 0.5rem;
-		padding-bottom: 0.5rem;
-		border-bottom: 1px solid var(--alt-charcoal);
+		gap: var(--space-4);
+		padding: var(--space-4) 0;
 	}
-
-	.section-heading {
-		font-family: var(--font-body);
-		font-size: 0.78rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		margin: 0;
-	}
-
-	.sort-control {
-		display: inline-flex;
-		align-items: center;
-		flex-shrink: 0;
-	}
-
-	.sort-label {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		white-space: nowrap;
-		border: 0;
-	}
-
-	.sort-select {
-		height: 44px;
-		min-height: 44px;
-		padding: 0 0.65rem;
-		border: 1px solid var(--surface-border);
-		border-radius: 0;
-		background: var(--surface-bg);
-		color: var(--alt-charcoal);
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		cursor: pointer;
-	}
-
-	.section-help {
-		margin: 0.55rem 0 0;
-		font-size: 0.85rem;
-		line-height: 1.45;
-		color: var(--alt-slate);
-	}
-
-	.inflow-grid-header {
+	.find {
 		display: none;
 	}
-
-	.inflow-list {
-		list-style: none;
-		margin: 0.5rem 0 0;
-		padding: 0;
+	.sort {
+		flex: 1;
 	}
-
-	.inflow-row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		padding: 0.9rem 0;
-		border-bottom: 1px solid var(--surface-border);
+	.head {
+		display: none;
 	}
-
-	.inflow-feed-cell {
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
+	.none,
+	.help {
+		padding: var(--space-4) 0;
 	}
-
-	.inflow-feed-name {
+	ul {
+		border-top: var(--rule-head) solid var(--alt-charcoal);
+	}
+	.row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: var(--space-4);
+		align-items: center;
+		padding: var(--space-3) 0;
+		border-bottom: var(--rule-row) solid var(--surface-border);
+	}
+	.name {
+		grid-area: 1 / 1;
+		overflow-wrap: anywhere;
+	}
+	.name > span {
 		display: block;
-		font-family: var(--font-display);
-		font-size: 1rem;
-		font-weight: 600;
-		line-height: 1.3;
-		color: var(--alt-charcoal);
+	}
+	.name > .path {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.feeds {
+		container-type: inline-size;
+	}
+	.state {
+		grid-area: 1 / 2;
+		justify-self: end;
+	}
+	.result,
+	.figures,
+	.ask {
+		grid-column: 1 / -1;
+	}
+	.cap {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.cap form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.cap input {
+		width: 6rem;
+		min-height: var(--target-min);
+	}
+	.cap {
+		grid-column: 1;
+	}
+	.cap.is-editing {
+		grid-column: 1 / -1;
+	}
+	.acts {
+		display: flex;
+		justify-content: flex-end;
+		grid-column: 2;
+	}
+	.figures {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-4);
+		font-variant-numeric: tabular-nums;
+	}
+	.figures > div {
+		display: flex;
+		gap: var(--space-1);
+	}
+	.figures dt {
+		color: var(--alt-slate);
+	}
+	.legacy {
+		flex-basis: 100%;
+	}
+	details > summary {
+		min-height: var(--target-min);
+		align-content: center;
+	}
+	details > p {
+		overflow-wrap: anywhere;
+	}
+	.row-error {
+		flex-basis: 100%;
+		grid-column: 1 / -1;
+		color: var(--alt-error);
+		scroll-margin-bottom: var(--bottom-nav);
 		overflow-wrap: anywhere;
 	}
 
-	.inflow-feed-path {
-		display: block;
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		line-height: 1.3;
-		color: var(--alt-ash);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		max-width: 100%;
-	}
-
-	.inflow-metrics {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 0.5rem;
-	}
-
-	.metric-cell {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 0.15rem;
-		min-width: 0;
-	}
-
-	.metric-label {
-		font-family: var(--font-body);
-		font-size: 0.68rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--alt-ash);
-		text-align: left;
-	}
-
-	.metric-value {
-		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums;
-		font-size: 1rem;
-		font-weight: 400;
-		color: var(--alt-charcoal);
-		text-align: left;
-	}
-
-	.inflow-legacy {
-		margin: 0;
-		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums;
-		font-size: 0.68rem;
-		line-height: 1.35;
-		color: var(--alt-ash);
-	}
-
-	.inflow-cap-cell {
-		min-width: 0;
-	}
-
-	.cap-display {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-	}
-
-	.cap-value {
-		font-family: var(--font-mono);
-		font-size: 0.78rem;
-		color: var(--alt-slate);
-	}
-
-	.cap-edit-btn {
-		flex-shrink: 0;
-		display: inline-flex;
-		align-items: center;
-		justify-content: flex-end;
-		min-height: 44px;
-		min-width: 44px;
-		padding: 0;
-		border: none;
-		border-radius: 0;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		line-height: 1.3;
-		color: var(--alt-slate);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.cap-edit-btn:active {
-		color: var(--alt-charcoal);
-	}
-
-	.cap-editor {
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.cap-input {
-		width: 6rem;
-		height: 44px;
-		min-height: 44px;
-		padding: 0 0.5rem;
-		border: 1px solid var(--alt-charcoal);
-		border-radius: 0;
-		background: var(--surface-bg);
-		color: var(--alt-charcoal);
-		font-family: var(--font-mono);
-		font-size: 0.9rem;
-		box-sizing: border-box;
-	}
-
-	.cap-editor-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.65rem;
-	}
-
-	.cap-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 44px;
-		min-width: 44px;
-		padding: 0;
-		border: none;
-		border-radius: 0;
-		background: transparent;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		line-height: 1.3;
-		color: var(--alt-slate);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-
-	.cap-btn-primary {
-		color: var(--alt-charcoal);
-		font-weight: 600;
-	}
-
-	.cap-btn:active {
-		color: var(--alt-charcoal);
-	}
-
-	.cap-btn:disabled,
-	.cap-edit-btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.row-error {
-		margin: 0;
-		padding: 0.5rem 0.75rem;
-		font-size: 0.82rem;
-		color: var(--alt-error);
-		border-left: 3px solid var(--alt-error);
-		background: var(--surface-2);
-	}
-
-	.state-block {
-		margin-top: 0.75rem;
-		padding: 1.5rem 0;
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.state-loading {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.loading-dot {
-		width: 8px;
-		height: 8px;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.state-text {
-		font-size: 0.85rem;
-		color: var(--alt-slate);
-	}
-
-	.state-error {
-		border-left: 3px solid var(--alt-error);
-		padding-left: 0.75rem;
-	}
-
-	.error-text {
-		margin: 0 0 0.75rem;
-		font-size: 0.85rem;
-		color: var(--alt-error);
-	}
-
-	.action-btn {
-		min-height: 44px;
-		padding: 0.45rem 1.1rem;
-		border: 1.5px solid var(--alt-charcoal);
-		border-radius: 0;
-		background: transparent;
-		font-family: var(--font-body);
-		font-size: 0.8rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		cursor: pointer;
-	}
-
-	.action-btn:active {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	.empty-block {
-		margin-top: 0.75rem;
-		padding: 1.5rem 0;
-		border-bottom: 1px solid var(--surface-border);
-	}
-
-	.empty-sentence {
-		margin: 0;
-		font-size: 0.95rem;
-		color: var(--alt-slate);
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
+	@media (width < 64rem) {
+		.feeds[data-view="feeds"] :is(.figures, .sort) {
+			display: none;
 		}
-		50% {
-			opacity: 1;
+		.feeds[data-view="inflow"] :is(.state, .result, .acts) {
+			display: none;
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.loading-dot {
-			animation: none;
-			opacity: 0.6;
-		}
-	}
-
-	@media (min-width: 48rem) {
-		.inflow-grid-header {
-			display: grid;
-			grid-template-columns: minmax(0, 2fr) 4.5rem 4.5rem 5.5rem minmax(13rem, 1.4fr);
-			gap: 0.75rem;
-			align-items: center;
-			margin-top: 0.75rem;
-			padding: 0.5rem 0;
-			border-top: 1px solid var(--surface-border);
-			border-bottom: 1px solid var(--alt-charcoal);
-			font-family: var(--font-mono);
-			font-size: 0.72rem;
-			letter-spacing: 0.04em;
-			text-transform: uppercase;
-			color: var(--alt-slate);
-		}
-
-		.header-num {
-			text-align: right;
-		}
-
-		.inflow-list {
-			margin-top: 0;
-			border-top: none;
-		}
-
-		.inflow-row {
-			display: grid;
-			grid-template-columns: minmax(0, 2fr) 4.5rem 4.5rem 5.5rem minmax(13rem, 1.4fr);
-			gap: 0.5rem 0.75rem;
-			align-items: center;
-		}
-
-		.inflow-metrics {
-			display: contents;
-			padding: 0;
-			background: transparent;
-			border: none;
-		}
-
-		.metric-cell {
+	@media (width >= 64rem) {
+		.find {
 			display: block;
+			width: 16rem;
+		}
+		.sort {
+			flex: 0 0 15rem;
+		}
+		.narrow-only {
+			display: none;
+		}
+		.head,
+		.row {
+			display: grid;
+			grid-template-columns: 6rem minmax(0, 1fr) repeat(3, 3.5rem) 6rem 6.5rem;
+			column-gap: var(--space-3);
+		}
+		.head {
+			padding-bottom: var(--space-2);
+			align-items: end;
+		}
+		.head .r {
 			text-align: right;
 		}
-
-		.metric-label {
+		.head .wide-only {
+			display: none;
+		}
+		.state {
+			grid-area: 1 / 1;
+			justify-self: start;
+		}
+		.name {
+			grid-area: 1 / 2;
+		}
+		.result {
+			grid-area: 2 / 2;
+		}
+		.figures {
+			display: grid;
+			grid-area: 1 / 3 / 2 / 6;
+			grid-template-columns: repeat(3, 3.5rem);
+			column-gap: var(--space-3);
+			text-align: right;
+		}
+		.figures > div {
+			display: block;
+		}
+		.figures dt {
 			position: absolute;
 			width: 1px;
 			height: 1px;
 			overflow: hidden;
-			clip: rect(0, 0, 0, 0);
-			white-space: nowrap;
+			clip-path: inset(50%);
 		}
-
-		.inflow-legacy {
-			grid-column: 1 / -1;
-			justify-content: flex-start;
-			gap: 0.75rem;
-		}
-
-		.row-error {
+		.legacy {
 			grid-column: 1 / -1;
 		}
-
-		.cap-editor {
-			flex-direction: row;
-			flex-wrap: wrap;
-			align-items: center;
+		.cap {
+			grid-area: 1 / 6;
 		}
+		.cap.is-editing {
+			grid-area: 3 / 1 / 4 / -1;
+		}
+		.acts {
+			grid-area: 1 / 7;
+		}
+		.ask {
+			grid-row: 4;
+		}
+	}
 
-		.cap-input {
-			width: 6rem;
+	/* The last result takes a column of its own only where names keep their room. */
+	@container (width >= 56rem) {
+		.head,
+		.row {
+			grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr) repeat(3, 4.5rem) 7rem 7rem;
+		}
+		.head .wide-only {
+			display: block;
+		}
+		.result {
+			grid-area: 1 / 3;
+		}
+		.figures {
+			grid-area: 1 / 4 / 2 / 7;
+			grid-template-columns: repeat(3, 4.5rem);
+		}
+		.cap {
+			grid-area: 1 / 7;
+		}
+		.acts {
+			grid-area: 1 / 8;
 		}
 	}
 </style>

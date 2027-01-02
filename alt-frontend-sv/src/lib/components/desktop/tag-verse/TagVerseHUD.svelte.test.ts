@@ -8,6 +8,7 @@ const { mockFetchArticlesByTag, mockSearchRecapsByTag } = vi.hoisted(() => ({
 	mockSearchRecapsByTag: vi.fn(),
 }));
 
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("#lib/connect/index.js", () => ({
 	createClientTransport: vi.fn(() => ({})),
 	fetchArticlesByTag: mockFetchArticlesByTag,
@@ -221,5 +222,112 @@ describe("TagVerseHUD and HUDArticlesTab", () => {
 
 		await new Promise((r) => setTimeout(r, 30));
 		expect(view.container.textContent).not.toContain("Stale Page 2 Article");
+	});
+});
+
+describe("the tag's articles and recaps on the shared design", () => {
+	const ARTICLE = {
+		id: "art-1",
+		title: "Linkers without a global lock",
+		link: "https://example.com/linkers",
+		publishedAt: "2026-08-01T00:00:00Z",
+		feedTitle: "Linkers without a global lock",
+	};
+	const RECAP = {
+		jobId: "job-1",
+		genre: "software_dev",
+		executedAt: "2026-08-01T00:00:00Z",
+		windowDays: 7,
+		summary: "The symbol table lock is gone.",
+		topTerms: ["linker", "lock"],
+		tags: [],
+		bullets: [],
+	};
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const panel = () =>
+		render(TagVerseHUD, {
+			props: { tagName: "linkers", articleCount: 24, onClose: vi.fn() },
+		});
+
+	beforeEach(() => {
+		mockFetchArticlesByTag.mockReset().mockResolvedValue({
+			articles: [ARTICLE],
+			nextCursor: "c",
+			hasMore: true,
+		});
+		mockSearchRecapsByTag.mockReset().mockResolvedValue([RECAP]);
+	});
+
+	it("names the site under an article whose source repeats its title, and links to all of them", async () => {
+		await panel();
+
+		await expect.element(page.getByText(/example\.com ·/)).toBeVisible();
+		await expect
+			.element(page.getByRole("link", { name: "All 24" }))
+			.toHaveAttribute("href", "/articles/by-tag?tag=linkers");
+		await expect
+			.element(button("Close tag details"))
+			.toHaveTextContent("Close");
+	});
+
+	it("says the articles could not be loaded, and loads them again", async () => {
+		mockFetchArticlesByTag.mockRejectedValueOnce(new Error("upstream"));
+		await panel();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load articles.");
+		await button("Retry").click();
+		await expect.element(page.getByText(ARTICLE.title)).toBeVisible();
+	});
+
+	it("names a recap's genre in words, and says a failed search can be tried again", async () => {
+		mockSearchRecapsByTag.mockRejectedValueOnce(new Error("upstream"));
+		await panel();
+		await page.getByRole("tab", { name: "Recaps" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load recaps.");
+		await button("Retry").click();
+		await expect.element(button("Software dev")).toBeVisible();
+		expect(page.getByText("software_dev").elements()).toHaveLength(0);
+
+		await button("Software dev").click();
+		await expect
+			.element(page.getByRole("dialog", { name: "Software dev" }))
+			.toMatchTextContent("7-day window");
+	});
+});
+
+describe("HUDArticlesTab Load more", () => {
+	const article = (n: number) => ({
+		id: `a-${n}`,
+		title: `Article number ${n}`,
+		link: `https://example.com/${n}`,
+		publishedAt: "2026-08-01T00:00:00Z",
+	});
+
+	it("keeps the focus in the list when the last page takes Load more away", async () => {
+		mockFetchArticlesByTag
+			.mockReset()
+			.mockResolvedValueOnce({
+				articles: [article(1)],
+				nextCursor: "c",
+				hasMore: true,
+			})
+			.mockResolvedValueOnce({
+				articles: [article(2)],
+				nextCursor: null,
+				hasMore: false,
+			});
+		await render(HUDArticlesTab, { props: { tagName: "rust" } });
+
+		await page.getByRole("button", { name: "Load more" }).click();
+
+		await expect
+			.element(page.getByRole("link", { name: /Article number 2/ }))
+			.toHaveFocus();
 	});
 });

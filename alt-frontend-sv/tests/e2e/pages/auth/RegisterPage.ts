@@ -28,21 +28,22 @@ export class RegisterPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.cardTitle = page.getByRole("heading", { name: /register/i });
-		this.cardDescription = page.getByText(/create a new account/i);
+		this.cardTitle = page.getByRole("heading", {
+			level: 1,
+			name: "Create your account",
+		});
+		this.cardDescription = page.getByText("Alt", { exact: true });
 
 		this.emailInput = page.getByLabel(/email/i);
 		this.passwordInput = page.getByLabel(/password/i);
-		this.submitButton = page.getByRole("button", { name: /register/i });
+		this.submitButton = page.getByRole("button", { name: "Create account" });
 
-		this.errorMessage = page.locator(
-			'[style*="#dc2626"], [style*="220, 38, 38"]',
-		);
+		this.errorMessage = page.locator("form .a-field__err, form [role=alert]");
 
-		this.loginLink = page.getByRole("link", { name: /login/i });
+		this.loginLink = page.getByRole("link", { name: "Log in instead" });
 
 		this.externalAuth = page.getByText(/send me a code|cloudflare/i);
-		this.redirectingText = page.getByText("Redirecting...");
+		this.redirectingText = page.getByText("Redirecting…");
 	}
 
 	get url(): string {

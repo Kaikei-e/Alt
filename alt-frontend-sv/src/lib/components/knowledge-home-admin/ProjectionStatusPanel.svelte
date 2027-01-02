@@ -1,63 +1,58 @@
 <script lang="ts">
 import type { ProjectionHealthData } from "#lib/connect/knowledge_home_admin.js";
-import AdminMetricCard from "./AdminMetricCard.svelte";
+import {
+	formatCount,
+	formatDate,
+	formatTime,
+	pluralize,
+} from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
+import Status from "#lib/ui/Status.svelte";
 
 let { health }: { health: ProjectionHealthData | null } = $props();
-
-const lastUpdatedFormatted = $derived(
-	health?.lastUpdated
-		? new Date(health.lastUpdated).toLocaleTimeString()
-		: "--",
-);
 </script>
 
-<div class="panel" data-role="projection-status">
-	<h3 class="section-heading">Projection Status</h3>
-	<div class="heading-rule"></div>
-	<div class="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
-		<AdminMetricCard
-			label="Active Version"
-			value={health?.activeVersion ?? "--"}
-			status={health ? "ok" : "neutral"}
-		/>
-		<AdminMetricCard
-			label="Checkpoint Seq"
-			value={health?.checkpointSeq ?? "--"}
-			status="neutral"
-		/>
-		<AdminMetricCard
-			label="Last Updated"
-			value={lastUpdatedFormatted}
-			status="neutral"
-		/>
-		<AdminMetricCard
-			label="Backfill Jobs"
-			value={health?.backfillJobs.length ?? 0}
-			status="neutral"
-		/>
-	</div>
-</div>
+<Section title="Projection" data-role="projection-status">
+	{#if health}
+		<div class="row">
+			<!-- Version 0 is what the server sends when it could not look the version up. -->
+			<Status
+				tone={health.activeVersion ? "ok" : "none"}
+				label={health.activeVersion ? "Active" : "Unknown"}
+			/>
+			<p>
+				<span class="t-ui">Version {health.activeVersion}</span>
+				<span class="t-meta slate num">
+					{#if formatDate(health.lastUpdated)}
+						Checkpoint updated {formatDate(health.lastUpdated)}, {formatTime(health.lastUpdated)} ·
+					{/if}
+					{pluralize(health.backfillJobs.length, "backfill job")}
+				</span>
+			</p>
+			<p class="seq">
+				<span class="t-ui num">{formatCount(health.checkpointSeq)}</span>
+				<span class="t-meta slate">Checkpoint</span>
+			</p>
+		</div>
+	{:else}
+		<p class="t-body slate">Could not read the projection.</p>
+	{/if}
+</Section>
 
 <style>
-	.panel {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		min-width: 0;
+	.row {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--space-3);
+		padding: var(--space-3) 0;
+		border-bottom: var(--rule-row) solid var(--surface-border);
+		overflow-wrap: anywhere;
 	}
-
-	.section-heading {
-		font-family: var(--font-display);
-		font-size: 1.05rem;
-		font-weight: 700;
-		line-height: 1.3;
-		color: var(--alt-charcoal);
-		margin: 0;
+	.row p > span {
+		display: block;
 	}
-
-	.heading-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-bottom: 0.25rem;
+	.seq {
+		text-align: right;
 	}
 </style>

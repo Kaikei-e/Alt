@@ -1,9 +1,12 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { FeedInflowStatItem } from "#lib/connect/feeds.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
 import FeedInflowSection from "./FeedInflowSection.svelte";
+// Target sizes come from the tokens.
+import "../../../routes/layout.css";
 
 const FEED_LINKS: FeedLink[] = [
 	{
@@ -76,12 +79,9 @@ describe("FeedInflowSection", () => {
 		});
 
 		await expect
-			.element(page.getByRole("heading", { name: "Inflow, last 30 days" }))
-			.toBeVisible();
-		await expect
 			.element(
 				page.getByText(
-					"A daily cap limits how many articles from a feed appear in Swipe and Gallery each day. Search still finds the rest.",
+					"A cap limits how many articles from a feed reach Swipe and Gallery each day. Search still finds the rest.",
 				),
 			)
 			.toBeVisible();
@@ -89,7 +89,11 @@ describe("FeedInflowSection", () => {
 		const rows = page.getByTestId("inflow-row").elements();
 		expect(rows).toHaveLength(3);
 
-		// Default sort: Most inflow -> high-volume (1,200), alpha-well-read (100), quiet (0)
+		await userEvent.selectOptions(
+			page.getByTestId("inflow-sort-select"),
+			"most-inflow",
+		);
+		rows.splice(0, 3, ...page.getByTestId("inflow-row").elements());
 		// Hostname strips leading www. and path + query sits on the second line
 		expect(rows[0]?.textContent).toContain("high-volume.example");
 		expect(rows[0]?.textContent).not.toContain("www.high-volume.example");
@@ -164,7 +168,9 @@ describe("FeedInflowSection", () => {
 			onSaveCap,
 		});
 
-		const firstRow = page.getByTestId("inflow-row").first();
+		const firstRow = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
 		const editBtn = firstRow.getByTestId("inflow-cap-edit");
 		expect(
 			editBtn.element().getBoundingClientRect().height,
@@ -207,7 +213,9 @@ describe("FeedInflowSection", () => {
 			onSaveCap,
 		});
 
-		const firstRow = page.getByTestId("inflow-row").first();
+		const firstRow = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
 		await firstRow.getByTestId("inflow-cap-edit").click();
 		await firstRow.getByTestId("inflow-cap-input").fill("0");
 		await firstRow.getByTestId("inflow-cap-save").click();
@@ -253,6 +261,168 @@ describe("FeedInflowSection", () => {
 			onRetry,
 			onSaveCap: vi.fn(),
 		});
-		await expect.element(page.getByText("No subscribed feeds.")).toBeVisible();
+		await expect.element(page.getByText("No feeds yet.")).toBeVisible();
+	});
+
+	const props = (extra = {}) => ({
+		stats: makeStats(),
+		feedLinks: FEED_LINKS,
+		isLoading: false,
+		error: null,
+		onRetry: vi.fn(),
+		onSaveCap: vi.fn(),
+		...extra,
+	});
+	const ids = () =>
+		page
+			.getByTestId("inflow-row")
+			.elements()
+			.map((row) => row.getAttribute("data-feed-link-id")?.slice(0, 1));
+
+	it("lists by name, the feeds that need a look first", async () => {
+		await render(
+			FeedInflowSection,
+			props({
+				feedLinks: FEED_LINKS.map((link) =>
+					link.url.includes("quiet")
+						? {
+								...link,
+								healthStatus: "error" as const,
+								consecutiveFailures: 4,
+								lastFailureReason: "404 Not Found",
+							}
+						: link,
+				),
+			}),
+		);
+
+		expect(ids()).toEqual(["2", "3", "1"]);
+		const row = page.getByTestId("inflow-row").first();
+		await expect.element(row.getByText("Failed")).toBeInTheDocument();
+		await expect
+			.element(row.getByText("4 failures in a row"))
+			.toBeInTheDocument();
+		await expect.element(row.getByText("404 Not Found")).not.toBeVisible();
+	});
+
+	it("lists a feed that has no figures, and finds feeds by name", async () => {
+		await render(FeedInflowSection, props({ stats: makeStats().slice(0, 1) }));
+		expect(ids()).toHaveLength(3);
+
+		await page.viewport(1280, 800);
+		await page.getByRole("textbox", { name: "Find a feed" }).fill("quiet");
+
+		expect(ids()).toEqual(["2"]);
+		await page.getByRole("textbox", { name: "Find a feed" }).fill("zzz");
+		await expect
+			.element(page.getByText("No feed matches that."))
+			.toBeInTheDocument();
+	});
+
+	it("offers to subscribe only where it is known that the feed is not followed", async () => {
+		const onSubscribe = vi.fn();
+		const onUnsubscribe = vi.fn();
+		const view = await render(
+			FeedInflowSection,
+			props({ subscriptions: null, onSubscribe, onUnsubscribe }),
+		);
+		const subscribe = page.getByRole("button", { name: "Subscribe to feed" });
+		expect(subscribe.elements()).toHaveLength(0);
+
+		await view.rerender({ subscriptions: [] });
+		await subscribe.first().click();
+
+		expect(onSubscribe).toHaveBeenCalledWith(FEED_LINKS[2]?.id);
+		expect(onUnsubscribe).not.toHaveBeenCalled();
+	});
+
+	const failing = () =>
+		FEED_LINKS.map((link) =>
+			link.url.includes("quiet")
+				? { ...link, healthStatus: "error" as const, consecutiveFailures: 4 }
+				: link,
+		);
+
+	it("does not ask for a look at a feed the reader has left", async () => {
+		await render(
+			FeedInflowSection,
+			props({ feedLinks: failing(), subscriptions: [] }),
+		);
+
+		expect(ids()).toEqual(["3", "1", "2"]);
+	});
+
+	it("takes the focus into the cap field and gives it back", async () => {
+		await render(FeedInflowSection, props());
+		const row = page
+			.getByTestId("inflow-row")
+			.filter({ hasText: "high-volume.example" });
+
+		await row.getByTestId("inflow-cap-edit").click();
+		await expect.element(row.getByTestId("inflow-cap-input")).toHaveFocus();
+
+		await row.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(row.getByTestId("inflow-cap-edit")).toHaveFocus();
+	});
+
+	it("says why a cap was not saved without the protocol's code", async () => {
+		await render(
+			FeedInflowSection,
+			props({
+				onSaveCap: vi.fn(async () => {
+					throw new ConnectError("The service is down.", Code.Unavailable);
+				}),
+			}),
+		);
+		const row = page.getByTestId("inflow-row").first();
+
+		await row.getByTestId("inflow-cap-edit").click();
+		await row.getByTestId("inflow-cap-input").fill("5");
+		await row.getByTestId("inflow-cap-save").click();
+
+		await expect
+			.element(row.getByRole("alert"))
+			.toMatchTextContent(
+				"Could not update the daily cap. The service is down.",
+			);
+		expect(row.element().textContent).not.toContain("[unavailable]");
+	});
+
+	it("names the value as a cap where there is no column to say so", async () => {
+		await page.viewport(390, 844);
+		await render(FeedInflowSection, props());
+
+		await expect
+			.element(page.getByTestId("inflow-cap-edit").first())
+			.toMatchTextContent("Daily cap: 10 per day");
+	});
+
+	// A row that jumped to the other end of a long list would take the screen with it.
+	it("keeps the order until asked to decide it again", async () => {
+		const subscribed = (left: string[]) =>
+			FEED_LINKS.map((link) => ({
+				id: link.id,
+				url: link.url,
+				title: link.url,
+				isSubscribed: !left.includes(link.id.slice(0, 1)),
+				createdAt: "",
+			}));
+		const view = await render(
+			FeedInflowSection,
+			props({ feedLinks: failing(), subscriptions: subscribed([]) }),
+		);
+		expect(ids()).toEqual(["2", "3", "1"]);
+
+		await view.rerender({ subscriptions: subscribed(["2"]) });
+		expect(ids()).toEqual(["2", "3", "1"]);
+
+		await view.rerender({ revision: 1 });
+		expect(ids()).toEqual(["3", "1", "2"]);
+	});
+
+	it("keeps the figures it has while they are read again", async () => {
+		await render(FeedInflowSection, props({ isLoading: true }));
+
+		expect(page.getByTestId("inflow-loading").elements()).toHaveLength(0);
 	});
 });

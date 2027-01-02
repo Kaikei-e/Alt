@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import "../../../routes/layout.css";
 import {
 	MorningLetterBulletEnrichmentSchema,
 	MorningLetterDocumentSchema,
@@ -57,14 +58,14 @@ describe("MorningLetterDocumentCore sources", () => {
 
 		await expect.element(sourcesBlock()).toBeInTheDocument();
 		const link = sourcesBlock().getByRole("link", {
-			name: "Harbour gates open",
+			name: /^Harbour gates open/,
 		});
 		await expect.element(link).toHaveAttribute("href", "/articles/a1");
 		await expect
 			.element(sourcesBlock().getByText("Example Gazette"))
 			.toBeInTheDocument();
 		await expect
-			.element(sourcesBlock().getByText("and 2 more articles"))
+			.element(sourcesBlock().getByText("and 2 more"))
 			.toBeInTheDocument();
 	});
 
@@ -82,7 +83,7 @@ describe("MorningLetterDocumentCore sources", () => {
 		});
 
 		await expect
-			.element(sourcesBlock().getByText("and 1 more article", { exact: true }))
+			.element(sourcesBlock().getByText("and 1 more", { exact: true }))
 			.toBeInTheDocument();
 		expect(sourcesBlock().getByRole("link").elements()).toHaveLength(1);
 	});
@@ -123,5 +124,64 @@ describe("MorningLetterDocumentCore sources", () => {
 		await expect
 			.element(page.getByText("Loading sources…"))
 			.toBeInTheDocument();
+	});
+
+	it("lists the sources without numbers and leaves no marker in the words", async () => {
+		const { container } = await render(MorningLetterDocumentCore, {
+			letter: create(MorningLetterDocumentSchema, {
+				id: "letter-2",
+				targetDate: "2026-04-07",
+				body: {
+					throughLine: "Ships are back [1].",
+					lead: "The morning in brief [1][2].",
+					sections: [
+						{
+							key: "top3",
+							title: "Harbour reopens",
+							narrative: "Calm [3].",
+							bullets: ["Ships return [2]."],
+						},
+					],
+				},
+			}),
+			sources: [source("a1", 0)],
+			sourcesLoading: false,
+			enrichments: [article("a1", "Harbour gates open", "Example Gazette")],
+		});
+
+		expect(container.textContent).not.toMatch(/\[\d/);
+		await expect.element(page.getByText("Ships return.")).toBeVisible();
+		await expect.element(sourcesBlock()).toBeVisible();
+		expect(container.querySelector(".a-src, .a-cite")).toBeNull();
+	});
+
+	it("shows three related stories until the rest are asked for", async () => {
+		await render(MorningLetterDocumentCore, {
+			letter,
+			sources: [],
+			sourcesLoading: false,
+			enrichments: [1, 2, 3, 4, 5].map((n) =>
+				article(`a${n}`, `Story number ${n}`, "Example Gazette"),
+			),
+		});
+		const stories = page.getByRole("region", { name: "Related stories" });
+		expect(stories.getByRole("article").elements()).toHaveLength(3);
+
+		await page.getByRole("button", { name: "Show all 5 stories" }).click();
+
+		expect(stories.getByRole("article").elements()).toHaveLength(5);
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toBe("Story number 4");
+	});
+
+	it("names nothing that has no role to be named", async () => {
+		const { container } = await render(MorningLetterDocumentCore, {
+			letter,
+			sources: [],
+			sourcesLoading: false,
+		});
+
+		expect(container.querySelector("footer[aria-label]")).toBeNull();
 	});
 });

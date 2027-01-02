@@ -37,18 +37,18 @@ function makeMetric(
 }
 
 describe("PipelinesPanel", () => {
-	it("shows NO DATA reasons when publish rate or backlog metrics are missing and empty text only when healthy", async () => {
+	it("shows No data reasons when publish rate or backlog metrics are missing and empty text only when healthy", async () => {
 		const missingScreen = await render(PipelinesPanel, {
 			props: { pipelines: buildPipelines(indexMetrics([])) },
 		});
 		expect(missingScreen.container.textContent).toContain(
-			"NO DATA — publish rate unavailable (missing mqhub_publish_rate)",
+			"No data: publish rate unavailable (missing mqhub_publish_rate)",
 		);
 		expect(missingScreen.container.textContent).not.toContain(
 			"No active publish streams.",
 		);
 		expect(missingScreen.container.textContent).toContain(
-			"NO DATA — queue backlog unavailable (missing backlog_oldest_age)",
+			"No data: queue backlog unavailable (missing backlog_oldest_age)",
 		);
 		expect(missingScreen.container.textContent).not.toContain(
 			"No queue backlogs reported.",

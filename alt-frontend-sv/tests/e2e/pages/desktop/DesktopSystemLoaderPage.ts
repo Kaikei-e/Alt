@@ -19,7 +19,7 @@ export class DesktopSystemLoaderPage extends BasePage {
 		this.pageTitle = page
 			.getByRole("heading", { name: /system|loading/i })
 			.first();
-		this.loadingSpinner = page.locator(".animate-spin").first();
+		this.loadingSpinner = page.locator(".a-wait, .animate-spin").first();
 		this.progressBar = page.locator("[role='progressbar']");
 		this.statusMessage = page.getByTestId("status-message");
 		this.errorMessage = page.getByText(/error|failed/i);

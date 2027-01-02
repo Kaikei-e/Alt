@@ -1,13 +1,13 @@
 <script lang="ts">
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import Section from "#lib/ui/Section.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
+import Status from "#lib/ui/Status.svelte";
 import { formatValue } from "./format";
-import {
-	badge,
-	type MetricMap,
-	type ServiceGroup,
-	type ServiceRow,
-	THRESHOLDS,
-} from "./model";
+import { type MetricMap, type ServiceRow, THRESHOLDS } from "./model";
 import ServiceDrilldown from "./ServiceDrilldown.svelte";
+import { serviceState } from "./words";
 
 let {
 	metrics,
@@ -20,33 +20,38 @@ let {
 let onlyIssues = $state(false);
 let expanded = $state<string | null>(null);
 
-const visibleRows = $derived(
-	onlyIssues ? rows.filter((r) => r.severity !== "ok") : rows,
-);
+const RANK = { crit: 0, warn: 1, stale: 2, nodata: 3, ok: 4 };
 
-const groupedRows = $derived.by(() => {
-	const groups: Array<{ group: ServiceGroup; items: ServiceRow[] }> = [];
-	const byGroup = new Map<ServiceGroup, ServiceRow[]>();
-	for (const r of visibleRows) {
-		let list = byGroup.get(r.group);
-		if (!list) {
-			list = [];
-			byGroup.set(r.group, list);
-			groups.push({ group: r.group, items: list });
-		}
-		list.push(r);
+// Worst first: what needs a look is at the top whatever group it belongs to.
+const sorted = $derived(
+	[...rows].sort(
+		(a, b) =>
+			RANK[a.severity] - RANK[b.severity] || a.service.localeCompare(b.service),
+	),
+);
+let all = $state(false);
+const healthy = $derived(sorted.filter((r) => r.severity === "ok"));
+// A phone lists every problem, a few of the rest and the row being read; a desktop has room for all.
+const visibleRows = $derived.by(() => {
+	if (isDesktop()) {
+		return onlyIssues ? sorted.filter((r) => r.severity !== "ok") : sorted;
 	}
-	return groups;
+	return all
+		? sorted
+		: sorted
+				.filter((r) => r.severity !== "ok")
+				.concat(healthy.filter((r, i) => i < 3 || r.service === expanded));
 });
+const firstHealthy = $derived(isDesktop() ? undefined : healthy[0]?.service);
 
 function toggle(service: string) {
 	expanded = expanded === service ? null : service;
 }
 
 function stateAriaLabel(r: ServiceRow): string {
-	const b = badge(r.severity);
-	if (r.reasons.length === 0) return b.label;
-	return `${b.label}: ${r.reasons.join("; ")}`;
+	const { label } = serviceState(r);
+	if (r.reasons.length === 0) return label;
+	return `${label}: ${r.reasons.join("; ")}`;
 }
 
 function formatScrapeAge(sec: number | null): string {
@@ -55,305 +60,182 @@ function formatScrapeAge(sec: number | null): string {
 }
 </script>
 
-<section id="services" class="red" aria-label="Services">
-	<header class="section-bar">
-		<div class="title-wrap">
-			<h2 class="section-head">Services — Targets &amp; RED</h2>
-			<span class="thresholds-meta">
-				5xx {THRESHOLDS.serviceErrorRatio.display} · p95 {THRESHOLDS.serviceLatencyP95.display} · scrape age {THRESHOLDS.scrapeAge.display}
-			</span>
-		</div>
+<div id="services">
+	<Section title="Services">
+		{#snippet action()}
+			<div class="filter" hidden={!isDesktop()}>
+				<Segmented
+					label="Which services"
+					options={[{ value: true, label: "Only problems" }, { value: false, label: `All ${rows.length}` }]}
+					value={onlyIssues}
+					onchange={(value) => (onlyIssues = value)}
+				/>
+			</div>
+		{/snippet}
+		<p class="t-meta slate note">
+			5xx {THRESHOLDS.serviceErrorRatio.display} · p95 {THRESHOLDS.serviceLatencyP95.display} · scrape age {THRESHOLDS.scrapeAge.display}
+		</p>
 
-		<label class="issue-toggle">
-			<input type="checkbox" bind:checked={onlyIssues} />
-			<span>Show only issues</span>
-		</label>
-	</header>
-
-	<div class="table-wrap">
 		{#if visibleRows.length === 0}
-			<p class="empty">
+			<p class="t-meta slate note">
 				{onlyIssues
 					? "No services with active issues."
 					: metrics.size === 0
 						? "No scraped services yet. Waiting for first stream tick."
-						: "NO DATA — target availability unavailable"}
+						: "No data: target availability unavailable"}
 			</p>
 		{:else}
-			<table>
+			<table class="a-table">
 				<thead>
 					<tr>
-						<th scope="col" class="status-col">State</th>
-						<th scope="col" class="job-col">Service</th>
-						<th scope="col" class="num-col">Targets</th>
-						<th scope="col" class="num-col">Scrape age</th>
-						<th scope="col" class="num-col">req/s</th>
-						<th scope="col" class="num-col">5xx</th>
-						<th scope="col" class="num-col">p95</th>
+						<th scope="col">State</th>
+						<th scope="col">Service</th>
+						<th scope="col" class="r wide-only">Targets</th>
+						<th scope="col" class="r wide-only">Scrape age</th>
+						<th scope="col" class="r wide-only">Requests/s</th>
+						<th scope="col" class="r wide-only">5xx</th>
+						<th scope="col" class="r">p95</th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each groupedRows as g (g.group)}
-						<tr class="group-row">
-							<th colspan="7" scope="colgroup">{g.group}</th>
-						</tr>
-						{#each g.items as r (r.service)}
-							{@const b = badge(r.severity)}
-							{@const isExpanded = expanded === r.service}
-							<tr
-								class="row"
-								data-service={r.service}
-								data-state={b.severity}
-								class:expanded={isExpanded}
-								onclick={() => toggle(r.service)}
-							>
-								<td class="state-cell" aria-label={stateAriaLabel(r)}>
-									<span class="state-badge" data-severity={b.severity}>
-										<span class="glyph" aria-hidden="true">{b.glyph}</span>
-										<span class="state-text">{b.label}</span>
-									</span>
-								</td>
-								<td class="job">
-									<button
-										type="button"
-										class="svc-toggle"
-										aria-expanded={isExpanded}
-										aria-controls="drill-{r.service}"
-										onclick={(e) => {
-											e.stopPropagation();
-											toggle(r.service);
-										}}
-									>
-										<span class="svc-name">{r.service}</span>
-									</button>
-									{#if r.reasons.length > 0}
-										<span class="inline-reason">{r.reasons.join(" · ")}</span>
-									{/if}
-								</td>
-								<td class="num">{r.targetsUp}/{r.targetsTotal}</td>
-								<td class="num">{formatScrapeAge(r.scrapeAgeSeconds)}</td>
-								{#if r.instrumented}
-									<td class="num" class:no-metrics={r.rps === null}>
-										{r.rps !== null ? formatValue(r.rps, "req/s") : "no data"}
-									</td>
-									<td class="num" class:no-metrics={r.errorRatio === null}>
-										{r.errorRatio !== null
-											? formatValue(r.errorRatio, "ratio")
-											: "no data"}
-									</td>
-									<td class="num" class:no-metrics={r.p95 === null}>
-										{r.p95 !== null
-											? formatValue(r.p95, "seconds")
-											: "no data"}
-									</td>
-								{:else}
-									{@const uninstrumentedText = r.redMetricsAvailable
-										? "no request metrics"
-										: "no data"}
-									<td class="num no-metrics">{uninstrumentedText}</td>
-									<td class="num no-metrics">{uninstrumentedText}</td>
-									<td class="num no-metrics">{uninstrumentedText}</td>
+					{#each visibleRows as r (r.service)}
+						{@const isExpanded = expanded === r.service}
+						{#if r.service === firstHealthy}
+							<tr class="group">
+								<th colspan="7" scope="colgroup">
+									<div class="normal">
+										<span class="t-section">Working normally</span>
+										<Button variant="quiet" aria-expanded={all} onclick={() => (all = !all)}>All {rows.length}</Button>
+									</div>
+								</th>
+							</tr>
+						{/if}
+						<tr class="row" data-service={r.service} data-state={r.severity} onclick={() => toggle(r.service)}>
+							<td class="state-cell" aria-label={stateAriaLabel(r)}><Status {...serviceState(r)} /></td>
+							<td class="job">
+								<button
+									type="button"
+									class="svc-toggle t-code"
+									aria-expanded={isExpanded}
+									aria-controls="drill-{r.service}"
+									onclick={(e) => {
+										e.stopPropagation();
+										toggle(r.service);
+									}}
+								>{r.service}</button>
+								{#if r.reasons.length > 0}
+									<span class="t-meta slate reason">{r.reasons.join(" · ")}</span>
 								{/if}
-							</tr>
-							<tr class="drill-row" hidden={!isExpanded}>
-								<td colspan="7" id="drill-{r.service}">
-									{#if isExpanded}
-										<ServiceDrilldown row={r} {metrics} />
-									{/if}
-								</td>
-							</tr>
-						{/each}
+							</td>
+							<td class="r wide-only">{r.targetsUp}/{r.targetsTotal}</td>
+							<td class="r wide-only">{formatScrapeAge(r.scrapeAgeSeconds)}</td>
+							{#if r.instrumented}
+								<td class="r wide-only">{r.rps !== null ? formatValue(r.rps, "req/s") : "no data"}</td>
+								<td class="r wide-only">{r.errorRatio !== null ? formatValue(r.errorRatio, "ratio") : "no data"}</td>
+								<td class="r">{r.p95 !== null ? formatValue(r.p95, "seconds") : "no data"}</td>
+							{:else}
+								{@const none = r.redMetricsAvailable ? "–" : "no data"}
+								<td class="r wide-only">{none}</td>
+								<td class="r wide-only">{none}</td>
+								<td class="r">{none}</td>
+							{/if}
+						</tr>
+						<tr class="drill-row" hidden={!isExpanded}>
+							<td colspan="7" id="drill-{r.service}">
+								{#if isExpanded}
+									<ServiceDrilldown row={r} {metrics} />
+								{/if}
+							</td>
+						</tr>
 					{/each}
 				</tbody>
 			</table>
+			{#if rows.some((r) => !r.instrumented && r.redMetricsAvailable)}
+				<p class="t-meta slate note">– means the service reports no request metrics.</p>
+			{/if}
 		{/if}
-	</div>
-</section>
+	</Section>
+</div>
 
 <style>
-	.red {
-		display: grid;
-		gap: 0.55rem;
-		min-width: 0;
+	.filter {
+		flex-shrink: 0;
+		margin-bottom: var(--space-2);
 	}
-
-	.section-bar {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		flex-wrap: wrap;
-		gap: 0.6rem;
-		border-top: 1px solid var(--obs-rule-strong, var(--surface-border));
-		padding-top: 0.55rem;
+	.note {
+		padding: var(--space-2) 0;
 	}
-
-	.title-wrap {
-		display: flex;
-		align-items: baseline;
-		flex-wrap: wrap;
-		gap: 0.6rem;
-	}
-
-	.section-head {
-		font-family: var(--font-display, var(--font-serif));
-		font-size: 0.92rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		margin: 0;
-		color: var(--alt-charcoal);
-	}
-
-	.thresholds-meta {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		color: var(--alt-slate);
-	}
-
-	.issue-toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-charcoal);
-		cursor: pointer;
-	}
-
-	.table-wrap {
-		width: 100%;
-		max-width: 100%;
-		overflow-x: auto;
-		min-width: 0;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-
-	thead th {
-		font-family: var(--font-body);
-		font-size: 0.66rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--alt-slate);
-		text-align: left;
-		padding: 0.4rem 0.6rem 0.4rem 0;
-		border-bottom: 1px solid var(--alt-charcoal);
-		white-space: nowrap;
-	}
-
-	.num-col {
-		text-align: right;
-	}
-
-	.group-row th {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		font-weight: 600;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--alt-slate);
-		text-align: left;
-		padding: 0.55rem 0.6rem 0.25rem 0;
-		border-bottom: 0.5px solid var(--obs-rule-strong, var(--surface-border));
-		background: color-mix(in oklch, var(--surface-bg) 96%, var(--alt-charcoal) 4%);
-	}
-
 	.row {
 		cursor: pointer;
 	}
-
-	.row:hover {
-		background: var(--surface-hover, rgba(0, 0, 0, 0.03));
+	@media (hover: hover) {
+		.row:hover {
+			background: var(--surface-2);
+		}
 	}
-
-	tbody td {
-		padding: 0.5rem 0.6rem 0.5rem 0;
-		font-size: 0.82rem;
-		color: var(--alt-charcoal);
-		border-bottom: 0.5px solid var(--obs-rule, var(--surface-border));
-		vertical-align: baseline;
-	}
-
-	.num {
-		text-align: right;
-		font-family: var(--font-mono);
-		white-space: nowrap;
-	}
-
-	.no-metrics {
-		color: var(--obs-muted, var(--alt-ash));
-		font-size: 0.72rem;
-	}
-
-	.job {
-		font-family: var(--font-body);
-		font-weight: 500;
-	}
-
 	.svc-toggle {
-		all: unset;
-		cursor: pointer;
-		display: inline-flex;
-		align-items: baseline;
+		display: flex;
+		align-items: center;
+		min-height: var(--target-min);
+		color: var(--alt-charcoal);
+		text-align: left;
+		overflow-wrap: anywhere;
 	}
-
-	.svc-toggle:focus-visible {
-		outline: 1.5px solid var(--alt-charcoal);
-		outline-offset: 2px;
-	}
-
-	.svc-name {
-		font-family: var(--font-mono);
-		font-size: 0.8rem;
-	}
-
-	.inline-reason {
+	.reason {
 		display: block;
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		font-weight: 400;
-		color: var(--alt-slate);
 	}
-
-	.state-badge {
-		display: inline-flex;
-		gap: 0.3rem;
-		align-items: baseline;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		white-space: nowrap;
+	/* The table sets a fixed height on its cells, which a drill-down does not fit. */
+	.a-table .drill-row td {
+		height: auto;
 	}
-
-	.state-badge[data-severity="ok"] {
-		color: var(--obs-good, var(--alt-success));
+	.normal {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding-top: var(--space-4);
+		color: var(--alt-charcoal);
 	}
-
-	.state-badge[data-severity="warn"] {
-		color: var(--obs-warn, var(--alt-warning));
+	@media (width >= 64rem) {
+		.a-table .row td {
+			padding-block: 0;
+		}
+		.svc-toggle {
+			min-height: var(--target-wide);
+		}
 	}
-
-	.state-badge[data-severity="crit"] {
-		color: var(--obs-critical, var(--alt-error));
-	}
-
-	.state-badge[data-severity="nodata"],
-	.state-badge[data-severity="stale"] {
-		color: var(--obs-muted, var(--alt-ash));
-	}
-
-	.drill-row td {
-		background: color-mix(in oklch, var(--surface-bg) 96%, var(--alt-charcoal) 4%);
-		padding: 0.65rem 0.75rem 0.9rem;
-	}
-
-	.empty {
-		color: var(--alt-ash);
-		font-style: italic;
-		margin: 0.4rem 0;
+	@media (width < 48rem) {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		table,
+		tbody {
+			display: block;
+		}
+		.wide-only {
+			display: none;
+		}
+		.row {
+			display: grid;
+			grid-template-columns: 6rem minmax(0, 1fr) auto;
+			align-items: center;
+			gap: var(--space-2);
+			border-bottom: var(--rule-row) solid var(--surface-border);
+		}
+		.a-table .row td {
+			height: auto;
+			padding: var(--space-1) 0;
+			border-bottom: 0;
+		}
+		.drill-row:not([hidden]),
+		.drill-row:not([hidden]) td,
+		.group,
+		.group th {
+			display: block;
+		}
 	}
 </style>

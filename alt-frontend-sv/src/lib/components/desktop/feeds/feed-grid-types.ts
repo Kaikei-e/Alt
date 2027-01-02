@@ -28,5 +28,5 @@ export type FeedGridApi = {
 	/** Backfill a resolved articleId onto a feed row */
 	setFeedArticleId: (url: string, articleId: string) => void;
 	/** Refresh the feed list (for connection recovery after Safari idle) */
-	refresh: () => void;
+	refresh: () => Promise<void>;
 };

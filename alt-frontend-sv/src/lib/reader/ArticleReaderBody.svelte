@@ -1,32 +1,79 @@
 <script lang="ts">
-import { Languages, Loader2, RefreshCw } from "@lucide/svelte";
 import type { Snippet } from "svelte";
 import RenderFeedDetails from "#lib/components/mobile/RenderFeedDetails.svelte";
-import PageKicker from "#lib/components/recap/job-status/PageKicker.svelte";
-import { Button } from "#lib/components/ui/button/index.js";
-import {
-	READ_ORIGINAL_LABEL,
-	TRY_AGAIN_LABEL,
-} from "#lib/utils/articleContentState.js";
+import { isUuid } from "#lib/reading/reading-events.js";
+import Button from "#lib/ui/Button.svelte";
+import { formatDate, langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import Section from "#lib/ui/Section.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import ArticleCaptureBar from "./ArticleCaptureBar.svelte";
+import ArticleEditorialRail from "./ArticleEditorialRail.svelte";
+import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleSummaryBlock from "./ArticleSummaryBlock.svelte";
+import { takeawaysOf } from "./article-takeaways.svelte.js";
 import type { ArticleReader } from "./createArticleReader.svelte.js";
+import { markExcerpts } from "./excerpt-highlight.js";
+import { takeHeadingFocus } from "./heading-focus.js";
+import type { NextArticle } from "./types.js";
 
 interface Props {
 	reader: ArticleReader;
-	showInlineSummary?: boolean;
+	/** There is room for a side column beside the article. */
+	hasRail?: boolean;
+	publishedAt?: string | null;
+	excerpt?: string | null;
 	fallbackDescription?: string | null;
+	next?: NextArticle | null;
+	onMarkAsRead?: () => void;
+	isMarkingAsRead?: boolean;
 	emptyAction?: Snippet;
 	connections?: Snippet<[{ articleId: string | null }]>;
 }
 
 const {
 	reader,
-	showInlineSummary = true,
+	hasRail = false,
+	publishedAt = null,
+	excerpt = null,
 	fallbackDescription = null,
+	next = null,
+	onMarkAsRead,
+	isMarkingAsRead = false,
 	emptyAction,
 	connections,
 }: Props = $props();
+
+let headingEl = $state<HTMLElement | null>(null);
+
+$effect(() => {
+	void reader.articleUrl;
+	if (headingEl && takeHeadingFocus()) {
+		headingEl.focus({ preventScroll: true });
+	}
+});
+
+$effect(() => {
+	const body = reader.articleBodyEl;
+	const articleId = reader.effectiveArticleId;
+	void reader.articleContent;
+	// A translation is not the text the passage was taken from.
+	if (!body || !isUuid(articleId) || reader.translator.showTranslation) return;
+	const excerpts = takeawaysOf(articleId).items.map((item) => item.excerpt);
+	const content = body.querySelector(".article-content");
+	return content ? markExcerpts(content, excerpts) : undefined;
+});
+
+const meta = $derived(
+	[reader.sourceHost, formatDate(publishedAt)].filter(Boolean).join(" · "),
+);
+
+const hasBody = $derived(
+	Boolean(reader.articleUrl) &&
+		!reader.isFetching &&
+		reader.contentPhase !== "failed" &&
+		Boolean(reader.articleContent),
+);
 
 const translatedParagraphs = $derived.by(() => {
 	const raw = reader.translator.translation;
@@ -37,194 +84,284 @@ const translatedParagraphs = $derived.by(() => {
 		.filter(Boolean);
 });
 
-const translationLabel = $derived.by(() => {
-	if (reader.translator.translationError) return "TRANSLATION INTERRUPTED";
-	return reader.translator.isPartial ? "PARTIALLY TRANSLATED" : "TRANSLATED";
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+
+const translationStatus = $derived.by(() => {
+	const { isTranslating, translationError, translation, isPartial } =
+		reader.translator;
+	if (isTranslating) return "Translating…";
+	const language = languageNames.of(reader.translator.targetLanguage);
+	if (translationError) {
+		return translation ? `Interrupted · ${language}` : "No translation";
+	}
+	return isPartial ? `Partly translated · ${language}` : language;
 });
 </script>
 
-<PageKicker
-	testId="article-masthead"
-	kicker={reader.mastheadKicker}
-	title={reader.mastheadTitle}
-/>
+{#snippet fromFeed()}
+	{#if fallbackDescription}
+		<Section title="What the feed sent">
+			<p
+				class="t-reading feed-text"
+				lang={langOf(fallbackDescription)}
+				data-testid="article-fallback-summary"
+			>
+				{fallbackDescription}
+			</p>
+		</Section>
+	{/if}
+{/snippet}
 
-{#if showInlineSummary}
-	<ArticleSummaryBlock {reader} />
-{/if}
+<div class="reader" class:reader--rail={hasRail}>
+	<div class="reader__main">
+		<header class="masthead" data-testid="article-masthead">
+			{#if meta}<p class="t-meta slate">{meta}</p>{/if}
+			<h1 class="t-title title" tabindex="-1" bind:this={headingEl} lang={langOf(reader.mastheadTitle)}>{reader.mastheadTitle}</h1>
+		</header>
 
-{#if !reader.articleUrl}
-	<div class="placeholder">
-		<p>No article URL provided. Unable to load content.</p>
-		{#if emptyAction}
-			{@render emptyAction()}
+		<ArticleReaderActions {reader} {hasRail} {onMarkAsRead} {isMarkingAsRead} />
+
+		{#if reader.queueError || (reader.isSummaryOffScreen && !reader.summaryUnavailable)}
+			<div class="notices">
+				{#if reader.queueError}
+					<Notice tone="bad" data-testid="reader-queue-error">{reader.queueError}</Notice>
+				{/if}
+				{#if reader.isSummaryOffScreen && !reader.summaryUnavailable}
+					{@const hasFailed = Boolean(reader.summarizer.summaryError)}
+					<!-- A failed summary already announces itself where it is. -->
+					<Notice
+						tone={hasFailed ? "bad" : "ok"}
+						role={hasFailed ? undefined : "status"}
+						data-testid="reader-summary-notice"
+					>
+						{hasFailed ? "Could not summarize this article." : "Summary added."}
+						{#snippet action()}
+							<Button variant="quiet" onclick={reader.showSummary}>
+								{hasFailed ? "Show details" : "Show summary"}
+							</Button>
+						{/snippet}
+					</Notice>
+				{/if}
+			</div>
+		{/if}
+
+		<ArticleSummaryBlock {reader} />
+
+		{#if !reader.articleUrl}
+			<StateBlock
+				state="error"
+				title="Could not load this article."
+				text="No address was given for it."
+				actions={emptyAction}
+			/>
+		{:else if reader.isFetching}
+			<StateBlock
+				state="loading"
+				label={reader.pendingLabel.replace(/…$/, "")}
+				testId="article-content-pending"
+			/>
+			{@render fromFeed()}
+		{:else if reader.contentPhase === "failed"}
+			<div class="failed" data-testid="article-content-failed">
+				<Notice tone="bad">{reader.contentError}</Notice>
+				<div class="a-btnrow">
+					<Button variant="secondary" onclick={reader.handleFetch} data-testid="retry-content">
+						Retry
+					</Button>
+					<Button
+						variant="secondary"
+						href={reader.articleUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						data-testid="read-original-link"
+					>
+						Open original
+					</Button>
+				</div>
+			</div>
+			{@render fromFeed()}
+		{:else if reader.articleContent}
+			<div
+				class="article-surface"
+				data-testid="article-content-surface"
+				bind:this={reader.articleBodyEl}
+			>
+				{#if reader.translator.showTranslation}
+					<section
+						class="translation-head"
+						data-testid="article-translation-banner"
+						aria-label="Article translation controls"
+					>
+						<h2 class="t-section">Translation by Alt</h2>
+						<p class="t-meta slate" role="status">{translationStatus}</p>
+						<div class="a-acts">
+							<Button
+								variant="quiet"
+								data-testid="translation-show-original"
+								onclick={reader.toggleTranslationView}
+							>
+								Show original
+							</Button>
+							{#if !reader.translator.isTranslating}
+								<Button
+									variant="quiet"
+									data-testid="translation-retranslate"
+									onclick={reader.handleRetranslate}
+								>
+									Translate again
+								</Button>
+							{/if}
+						</div>
+					</section>
+
+					{#if reader.translator.translationError && !reader.translator.translation}
+						<Notice tone="bad" data-testid="article-translation-error">
+							Could not translate this article. The original is unchanged.
+						</Notice>
+					{:else if reader.translator.isTranslating && translatedParagraphs.length === 0}
+						<StateBlock
+							state="loading"
+							label="Translating article"
+							testId="article-translation-pending"
+						/>
+					{:else}
+						<div
+							class="article-content article-translation"
+							data-testid="article-translation-body"
+							lang={langOf(reader.translator.translation)}
+						>
+							{#each translatedParagraphs as paragraph, index (index)}
+								<p>{paragraph}</p>
+							{/each}
+						</div>
+						{#if reader.translator.translationError}
+							<Notice tone="bad" data-testid="translation-interrupted">
+								Could not finish the translation. What is shown is incomplete.
+							</Notice>
+						{:else if reader.translator.isPartial}
+							<p class="t-meta slate" data-testid="translation-partial">
+								This article is too long to translate in full. Only the first part is shown.
+							</p>
+						{/if}
+					{/if}
+				{:else}
+					<RenderFeedDetails
+						content={reader.articleContent}
+						articleUrl={reader.articleUrl}
+					/>
+				{/if}
+				<div
+					class="reading-end-sentinel"
+					hidden={reader.translator.showTranslation && reader.translator.isTranslating}
+					bind:this={reader.endSentinelEl}
+					aria-hidden="true"
+				></div>
+			</div>
+		{:else}
+			<StateBlock state="empty" title="No content available." />
 		{/if}
 	</div>
-{:else if reader.isFetching}
-	<div
-		class="placeholder placeholder--center"
-		data-testid="article-content-pending"
-	>
-		<Loader2 class="h-5 w-5 animate-spin" />
-		<span>{reader.pendingLabel}</span>
-	</div>
-	{#if fallbackDescription}
-		<p class="fallback-description" data-testid="article-fallback-summary">
-			{fallbackDescription}
-		</p>
-	{/if}
-{:else if reader.contentPhase === "failed"}
-	<div class="placeholder" data-testid="article-content-failed" role="alert">
-		<p class="placeholder__error">{reader.contentError}</p>
-		<div class="placeholder-remedies">
-			<Button
-				variant="outline"
-				onclick={reader.handleFetch}
-				data-testid="retry-content"
-				class="placeholder-cta mt-1"
-			>
-				{TRY_AGAIN_LABEL}
-			</Button>
-			<a
-				href={reader.articleUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="placeholder-link"
-				data-testid="read-original-link"
-			>
-				{READ_ORIGINAL_LABEL}
-			</a>
-		</div>
-	</div>
-	{#if fallbackDescription}
-		<p class="fallback-description" data-testid="article-fallback-summary">
-			{fallbackDescription}
-		</p>
-	{/if}
-{:else if reader.articleContent}
-	<div
-		class="article-surface"
-		data-testid="article-content-surface"
-		bind:this={reader.articleBodyEl}
-	>
-		{#if reader.translator.showTranslation}
-			<section
-				class="translation-banner"
-				class:translation-banner--error={Boolean(
-					reader.translator.translationError && !reader.translator.translation,
-				)}
-				data-testid="article-translation-banner"
-				aria-label="Article translation controls"
-			>
-				<div class="translation-banner__status">
-					{#if reader.translator.isTranslating}
-						<Loader2 class="h-3.5 w-3.5 animate-spin" />
-						<span>TRANSLATING ({reader.translator.targetLanguage.toUpperCase()})…</span>
-					{:else if reader.translator.translationError && !reader.translator.translation}
-						<Languages class="h-3.5 w-3.5" />
-						<span>TRANSLATION ERROR</span>
-					{:else}
-						<Languages class="h-3.5 w-3.5" />
-						<span>{translationLabel} · {reader.translator.targetLanguage.toUpperCase()}</span>
-					{/if}
-				</div>
-				<div class="translation-banner__controls">
-					<button
-						type="button"
-						class="translation-ctrl-btn"
-						data-testid="translation-show-original"
-						onclick={reader.toggleTranslationView}
-					>
-						Show original
-					</button>
-					{#if !reader.translator.isTranslating}
-						<button
-							type="button"
-							class="translation-ctrl-btn"
-							data-testid="translation-retranslate"
-							onclick={reader.handleRetranslate}
-						>
-							<RefreshCw class="h-3 w-3" />
-							<span>Re-translate</span>
-						</button>
-					{/if}
-				</div>
-			</section>
 
-			{#if reader.translator.translationError && !reader.translator.translation}
-				<div
-					class="translation-error"
-					role="alert"
-					data-testid="article-translation-error"
-				>
-					<p>{reader.translator.translationError}</p>
-				</div>
-			{:else if reader.translator.isTranslating && translatedParagraphs.length === 0}
-				<div
-					class="placeholder placeholder--center"
-					data-testid="article-translation-pending"
-				>
-					<Loader2 class="h-5 w-5 animate-spin" />
-					<span>Translating article…</span>
-				</div>
-			{:else}
-				<div
-					class="article-content article-translation"
-					data-testid="article-translation-body"
-				>
-					{#each translatedParagraphs as paragraph, index (index)}
-						<p>{paragraph}</p>
-					{/each}
-					{#if reader.translator.translationError}
-						<p
-							class="translation-interrupted"
-							data-testid="translation-interrupted"
-							role="alert"
-						>
-							Stream interrupted. Translation may be incomplete.
-						</p>
-					{:else if reader.translator.isPartial}
-						<p class="translation-partial" data-testid="translation-partial">
-							This article is too long to translate in full. Only the first part is shown.
-						</p>
-					{/if}
-				</div>
-			{/if}
-		{:else}
-			<RenderFeedDetails
-				feedDetails={{
-					content: reader.articleContent,
-					article_id: reader.fetchedArticleId ?? "",
-					og_image_url: "",
-					og_image_proxy_url: "",
-				}}
-				articleUrl={reader.articleUrl}
-				error={null}
+	<!-- One takeaway form at every width, so a rotation keeps what is half written. -->
+	<aside
+		class="reader__side"
+		data-testid={hasRail ? "article-rail" : undefined}
+		aria-label={hasRail ? "Article details" : "Your takeaways"}
+	>
+		{#if hasBody}
+			<ArticleCaptureBar
+				articleId={reader.effectiveArticleId}
+				articleTitle={reader.articleTitle}
+				quiet={hasRail}
 			/>
 		{/if}
-		<div
-			class="reading-end-sentinel"
-			hidden={reader.translator.showTranslation && reader.translator.isTranslating}
-			bind:this={reader.endSentinelEl}
-			aria-hidden="true"
-		></div>
+		{#if hasRail}
+			<ArticleEditorialRail {reader} {excerpt} {publishedAt} />
+		{/if}
+	</aside>
+
+	<div class="reader__end">
+		{#if next}
+			<Section title={next.heading} data-testid="reader-next-article">
+				{#if next.meta}<p class="t-meta slate next-meta">{next.meta}</p>{/if}
+				<p class={hasBody ? "t-title" : "t-row"} lang={langOf(next.title)}>{next.title}</p>
+				<div class="next-act">
+					<Button
+						variant={hasBody ? "primary" : "quiet"}
+						class={hasBody ? "next-wide" : undefined}
+						onclick={next.onread}
+					>
+						Read next
+					</Button>
+				</div>
+			</Section>
+		{/if}
+		{#if hasBody && connections}
+			{@render connections({ articleId: reader.effectiveArticleId })}
+		{/if}
 	</div>
-	<ArticleCaptureBar
-		articleId={reader.effectiveArticleId}
-		articleTitle={reader.articleTitle}
-	/>
-	{#if connections}
-		{@render connections({ articleId: reader.effectiveArticleId })}
-	{/if}
-{:else}
-	<div class="placeholder">
-		<p>No content available.</p>
-	</div>
-{/if}
+</div>
 
 <style>
+	.reader {
+		min-width: 0;
+		max-width: var(--measure);
+		margin: 0 auto;
+	}
+
+	.reader__main,
+	.reader__side,
+	.reader__end {
+		min-width: 0;
+	}
+
+	.reader__main > :global(* + *) {
+		margin-top: var(--space-4);
+	}
+
+	.masthead {
+		padding-top: var(--space-5);
+	}
+
+	.title {
+		margin-top: var(--space-1);
+	}
+
+	.notices {
+		position: sticky;
+		top: var(--notice-top, 0);
+		z-index: 1;
+		background: var(--surface-bg);
+	}
+
+	.failed > :global(* + *) {
+		margin-top: var(--space-4);
+	}
+
+	.feed-text,
+	.next-meta {
+		margin-top: var(--space-2);
+	}
+
 	.article-surface {
 		min-width: 0;
+	}
+
+	.article-surface :global(::highlight(yours)) {
+		text-decoration: underline;
+		text-decoration-color: var(--alt-pencil);
+		text-decoration-thickness: var(--rule-pencil);
+		text-underline-offset: 6px;
+	}
+
+	.translation-head {
+		margin-bottom: var(--space-4);
+		padding: var(--space-3) var(--space-4) 0;
+		background: var(--surface-2);
+	}
+
+	.article-translation p {
+		white-space: pre-line;
 	}
 
 	.reading-end-sentinel {
@@ -233,147 +370,54 @@ const translationLabel = $derived.by(() => {
 		pointer-events: none;
 	}
 
-	.placeholder {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 0.75rem;
-		padding: 3rem 1rem;
-		color: var(--alt-slate, #666666);
-		text-align: center;
+	.next-act {
+		margin-top: var(--space-4);
 	}
 
-	.placeholder--center {
-		flex-direction: row;
+	.next-act > :global(.next-wide) {
+		width: 100%;
 	}
 
-	.placeholder__error {
-		color: var(--alt-error, #8c1d1d);
-		margin: 0;
-	}
-
-	.placeholder-remedies {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 1rem;
-		flex-wrap: wrap;
-	}
-
-	.placeholder-link {
-		font-size: 0.8125rem;
-		font-weight: 600;
-		color: var(--alt-primary, #2f4f4f);
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		min-height: 44px;
-		display: inline-flex;
-		align-items: center;
-	}
-
-	.fallback-description {
-		margin: 0;
-		font-family: var(--font-body);
-		font-size: 0.95rem;
-		line-height: 1.7;
-		color: var(--alt-charcoal, #1a1a1a);
-	}
-
-	.translation-banner {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem 0.75rem;
-		margin-bottom: 1.25rem;
-		padding: 0.6rem 0.85rem;
-		background: var(--surface-2, #f5f4f1);
-		border: 1px solid var(--surface-border, #c8c8c8);
-		border-left: 3px solid var(--alt-primary, #2f4f4f);
-	}
-
-	.translation-banner--error {
-		border-left-color: var(--alt-error, #8c1d1d);
-	}
-
-	.translation-banner__status {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		font-weight: 600;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--alt-slate, #555555);
-	}
-
-	.translation-banner__controls {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-	}
-
-	.translation-ctrl-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		color: var(--alt-primary, #2f4f4f);
-		background: transparent;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		padding: 0.25rem 0.6rem;
-		cursor: pointer;
-		transition: background 0.15s ease;
-	}
-
-	.translation-ctrl-btn:hover {
-		background: var(--surface-hover, #f3f1ed);
-	}
-
-	@media (max-width: 639px) {
-		.translation-ctrl-btn {
-			min-height: 36px;
-			padding: 0.35rem 0.65rem;
+	@media (width >= 64rem) {
+		.title {
+			font-size: var(--text-lead);
+			line-height: var(--text-lead--line-height);
 		}
-	}
 
-	.article-translation p {
-		white-space: pre-line;
-	}
+		.reader--rail {
+			display: grid;
+			max-width: none;
+			grid-template-columns: minmax(0, var(--measure)) minmax(16rem, 20rem);
+			grid-template-rows: auto 1fr;
+			grid-template-areas: "main side" "end side";
+			justify-content: space-between;
+			column-gap: var(--space-10);
+		}
 
-	.translation-error {
-		padding: 0.9rem 1rem;
-		background: var(--surface-2, #f5f4f1);
-		border: 1px solid var(--surface-border, #c8c8c8);
-		border-left: 3px solid var(--alt-error, #8c1d1d);
-		color: var(--alt-error, #8c1d1d);
-		font-family: var(--font-body);
-		font-size: 0.92rem;
-	}
+		.reader--rail .reader__main {
+			grid-area: main;
+		}
 
-	.translation-error p {
-		margin: 0;
-	}
+		.reader--rail .reader__end {
+			grid-area: end;
+		}
 
-	.translation-partial {
-		margin: 1rem 0 0;
-		padding-left: 0.75rem;
-		border-left: 3px solid var(--alt-primary, #2f4f4f);
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-slate, #555555);
-	}
+		.reader--rail .reader__side {
+			grid-area: side;
+			position: sticky;
+			top: var(--rail-top, var(--space-4));
+			align-self: start;
+			max-height: var(--rail-max-height, calc(100vh - var(--space-7)));
+			overflow-y: auto;
+			/* The scroll box would otherwise clip the focus ring at its sides. */
+			margin-inline: calc(-1 * var(--space-1));
+			padding-inline: var(--space-1);
+		}
 
-	.translation-interrupted {
-		margin: 1rem 0 0;
-		padding-left: 0.75rem;
-		border-left: 3px solid var(--alt-error, #8c1d1d);
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-error, #8c1d1d);
+		/* Beside the title, not a screenful below it. */
+		.reader--rail .reader__side > :global(:first-child) {
+			margin-top: var(--space-5);
+			border-top: 0;
+		}
 	}
 </style>

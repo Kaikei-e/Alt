@@ -19,30 +19,32 @@ test.describe("Desktop Morning Letter Chat", () => {
 			CONNECT_RPC_PATHS.morningLetterGetLatest,
 			async (route) => {
 				await route.fulfill({
-					status: 404,
+					status: 200,
 					contentType: "application/json",
-					body: JSON.stringify({ code: "not_found", message: "no letter" }),
+					body: JSON.stringify({
+						letter: {
+							id: "letter-1",
+							targetDate: "2026-04-07",
+							body: { lead: "Databases got smaller." },
+						},
+					}),
 				});
 			},
 		);
 	});
 
-	test("renders page title and welcome message", async () => {
+	test("renders the screen name and the question box", async () => {
 		await morningLetterPage.goto();
 
-		// Verify page title — the h1 dateline says "Latest Edition" when no letter is loaded
-		await expect(morningLetterPage.pageTitle).toBeVisible();
-		await expect(morningLetterPage.pageTitle).toContainText(
-			/latest edition|today's edition/i,
-		);
+		// The screen's name and the edition's day
+		await expect(morningLetterPage.pageTitle).toContainText("Morning Letter");
 
-		// Verify welcome message
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 	});
 
 	test("chat interface has input and send button", async () => {
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		// Verify input elements
 		await expect(morningLetterPage.chatInput).toBeVisible();
@@ -51,7 +53,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 
 	test("can type in chat input", async () => {
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		const testMessage = "What happened in tech today?";
 		await morningLetterPage.chatInput.fill(testMessage);
@@ -72,7 +74,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		const userMessage = "What are the top stories today?";
 		await morningLetterPage.sendMessage(userMessage);
@@ -97,7 +99,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		await morningLetterPage.sendMessage("Test question");
 
@@ -119,7 +121,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		await morningLetterPage.sendMessage("What's in the news today?");
 
@@ -144,7 +146,7 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		await morningLetterPage.sendMessage("Tell me about AI news");
 
@@ -174,11 +176,11 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		await morningLetterPage.sendMessage("Test");
 
-		// Input should be disabled while loading
+		// The box cannot be edited while loading, and keeps the focus
 		const isDisabled = await morningLetterPage.isInputDisabled();
 		expect(isDisabled).toBe(true);
 	});
@@ -197,12 +199,14 @@ test.describe("Desktop Morning Letter Chat", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		await morningLetterPage.sendMessage("Test question");
 
 		// Should show error message
-		await expect(page.getByText(/error/i)).toBeVisible({ timeout: 10000 });
+		await expect(page.getByText("Could not answer.")).toBeVisible({
+			timeout: 10000,
+		});
 	});
 });
 
@@ -221,7 +225,7 @@ test.describe("Desktop Morning Letter Chat - Conversation", () => {
 		);
 
 		await morningLetterPage.goto();
-		await morningLetterPage.waitForWelcomeMessage();
+		await morningLetterPage.waitForChatReady();
 
 		// Send first message
 		await morningLetterPage.sendMessage("First question");

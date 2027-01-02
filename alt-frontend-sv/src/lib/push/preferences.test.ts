@@ -15,10 +15,10 @@ function prefs(overrides: Partial<Preferences> = {}): Preferences {
 describe("NOTIFICATION_KINDS", () => {
 	it("covers exactly the four kinds the backend can send", () => {
 		expect([...NOTIFICATION_KINDS]).toEqual([
-			"summary_ready",
-			"acolyte_report_ready",
-			"recap_ready",
 			"today_entrance_ready",
+			"summary_ready",
+			"recap_ready",
+			"acolyte_report_ready",
 		]);
 	});
 });

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { AnnotationStance } from "#lib/connect/reading.js";
+import "../../routes/layout.css";
 import TakeawayEntry from "./TakeawayEntry.svelte";
 
 function isBefore(a: Element | null, b: Element | null): boolean {
@@ -63,19 +64,37 @@ describe("TakeawayEntry", () => {
 		const source = container.querySelector('[data-testid="takeaway-source"]');
 		expect(source?.textContent).toContain("Zero-Copy Log Ingestion");
 		expect(source?.textContent).toContain("example.com");
-		expect(source?.textContent).toContain("Saved 3 days ago");
+		expect(
+			container.querySelector('[data-testid="takeaway-saved"]')?.textContent,
+		).toBe("saved 3 days ago");
 	});
 
-	it("does not style the excerpt with italic or a display serif face", async () => {
+	it("tells your words from the article's by color, weight and face", async () => {
 		const { container } = await render(TakeawayEntry, {
-			props: { stance: AnnotationStance.SURPRISE, note: "n", excerpt: "quote" },
+			props: {
+				stance: AnnotationStance.SURPRISE,
+				note: "止めるのは簡単だった",
+				excerpt: "Stopping is easy.",
+			},
 		});
+		const style = (testId: string) => {
+			const el = container.querySelector(`[data-testid="${testId}"]`);
+			return getComputedStyle(el as Element);
+		};
+		expect(style("takeaway-stance").color).toBe("rgb(29, 79, 145)");
+		expect(style("takeaway-note").fontWeight).toBe("700");
+		expect(style("takeaway-note").fontFamily).toMatch(/^"?Source Sans 3/);
+		expect(
+			container
+				.querySelector('[data-testid="takeaway-note"]')
+				?.getAttribute("lang"),
+		).toBe("ja");
 		const excerpt = container.querySelector(
-			'[data-testid="takeaway-excerpt"]',
+			'[data-testid="takeaway-excerpt"] blockquote',
 		) as HTMLElement;
-		const style = getComputedStyle(excerpt);
-		expect(style.fontStyle).toBe("normal");
-		expect(style.fontFamily.toLowerCase()).not.toContain("playfair");
+		expect(excerpt.textContent).toBe("“Stopping is easy.”");
+		expect(getComputedStyle(excerpt).fontStyle).toBe("normal");
+		expect(getComputedStyle(excerpt).fontFamily).toContain("Playfair Display");
 	});
 
 	it("puts the reason on the same meta line as the stance, in the body face", async () => {
@@ -142,6 +161,33 @@ describe("TakeawayEntry", () => {
 			'[data-testid="takeaway-source"]',
 		) as HTMLElement;
 		expect(source.textContent?.match(/example\.com/g)).toHaveLength(1);
-		expect(source.textContent).toContain("Saved 3 days ago");
+	});
+
+	it("puts the resolution note between the excerpt and the source", async () => {
+		const { container } = await render(TakeawayEntry, {
+			props: {
+				stance: AnnotationStance.QUESTION,
+				note: "Which table does a read see?",
+				excerpt: "Rename swaps the table.",
+				resolution: "新しい表を見る。",
+				title: "Three steps",
+			},
+		});
+		const resolution = container.querySelector(
+			'[data-testid="takeaway-resolution"]',
+		);
+		expect(resolution?.getAttribute("lang")).toBe("ja");
+		expect(
+			isBefore(
+				container.querySelector('[data-testid="takeaway-excerpt"]'),
+				resolution,
+			),
+		).toBe(true);
+		expect(
+			isBefore(
+				resolution,
+				container.querySelector('[data-testid="takeaway-source"]'),
+			),
+		).toBe(true);
 	});
 });

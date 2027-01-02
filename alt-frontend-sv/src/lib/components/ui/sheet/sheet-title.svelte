@@ -12,6 +12,6 @@ let {
 <SheetPrimitive.Title
 	bind:ref
 	data-slot="sheet-title"
-	class={cn("text-foreground font-semibold", className)}
+	class={cn("t-section", className)}
 	{...restProps}
 />

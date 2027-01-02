@@ -127,7 +127,9 @@ test.describe("Desktop Augur Chat", () => {
 		await augurPage.sendMessage("Test question");
 
 		// Should show error message
-		await expect(page.getByText(/error/i)).toBeVisible({ timeout: 10000 });
+		await expect(
+			page.getByText("Could not get an answer. Your question is still here."),
+		).toBeVisible({ timeout: 10000 });
 	});
 });
 

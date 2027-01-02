@@ -183,7 +183,7 @@ The recovery procedure is a one-shot **append-first** corrective wave: emit `Art
 
 ### Step 1 — Emit corrective events
 
-**Preferred (ADR-000869):** open `/admin/knowledge-home` and click **Emit URL Backfill** in the page header. The button calls `KnowledgeHomeAdminService.EmitArticleUrlBackfill` through the BFF and returns an inline summary of the form `URL backfill: N appended / M scanned · K blocked-scheme · more remaining`. The handler walks `articles.url` for every Knowledge Home article with an empty URL, applies the http(s) scheme allowlist, and appends one `ArticleUrlBackfilled` knowledge event per qualifying row. Idempotent via `dedupe_key = "article-url-backfill:<article_id>"`.
+**Preferred (ADR-000869):** open `/admin/knowledge-home`, and under **Overview** press **Fix empty links** and confirm. The button calls `KnowledgeHomeAdminService.EmitArticleUrlBackfill` through the BFF and returns an inline summary of the form `URL backfill: N appended / M scanned · K blocked-scheme · more remaining`. The handler walks every article, skips those whose `articles.url` is empty or not http(s), and appends one `ArticleUrlBackfilled` knowledge event for each of the others, whether or not its card shows a link today. Idempotent via `dedupe_key = "article-url-backfill:<article_id>"`.
 
 For preview-only runs, send `dry_run=true` directly to the endpoint via:
 

@@ -108,8 +108,10 @@ import {
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
-import { formatCompactDate } from "#lib/reading/themes-format.js";
+import { forgetRemovals } from "#lib/reading/theme-removals.js";
+import { formatDate } from "#lib/ui/format.js";
 import Page from "./+page.svelte";
+import "../../../../layout.css";
 
 const THEME_ID = "01938e82-7c00-7a7b-9b10-100000000001";
 const SRC_1 = "01938e82-7c00-7a7b-9b10-200000000001";
@@ -210,6 +212,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		resetReaderOverlaySessions();
+		forgetRemovals();
 		currentPageState = {};
 		currentPageURL = new URL(`http://localhost/knowledge/themes/${THEME_ID}`);
 		currentParams = { themeId: THEME_ID };
@@ -234,9 +237,10 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-meta"))
-			.toHaveTextContent(
-				`Version 2 of 2 · ${formatCompactDate(VERSION_2_DATA.createdAt)} · 2 sources`,
-			);
+			.toHaveTextContent(`Version 2 · ${formatDate(VERSION_2_DATA.createdAt)}`);
+		await expect
+			.element(page.getByText("Built from 2 articles you have read"))
+			.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-older-notice"))
 			.not.toBeInTheDocument();
@@ -246,29 +250,31 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.elements()
 			.map((el) => el.textContent?.trim());
 		expect(headings).toEqual([
+			"What changed",
 			"Key points",
 			"Timeline",
-			"What changed",
 			"Open questions",
 			"Sources",
 			"Versions",
 		]);
 
-		// Key points sentence has [2] (for SRC_2) and NO marker for missing-source-id, placed in its own marker row outside <p>
+		// Marker 2 (SRC_2) ends the sentence it supports; the missing source id gets none.
 		const keyPointsSection = page.getByTestId("theme-section-key-points");
 		const keyPointMarkerButtons = keyPointsSection
 			.getByTestId("theme-marker-row")
 			.getByRole("button")
 			.elements();
 		expect(keyPointMarkerButtons.map((el) => el.textContent?.trim())).toEqual([
-			"[2]",
+			"2",
 		]);
-		expect(keyPointMarkerButtons[0]?.closest("p")).toBeNull();
+		expect(keyPointMarkerButtons[0]?.closest("p")?.textContent).toContain(
+			"Incremental linking cuts rebuild latency.",
+		);
 
 		// Timeline formats valid YYYY-MM-DD dates compactly and omits unparseable dates + empty marker rows
 		const timelineSection = page.getByTestId("theme-section-timeline");
 		await expect
-			.element(timelineSection.getByText("Nov 15, 2026"))
+			.element(timelineSection.getByText(formatDate(new Date(2026, 10, 15))))
 			.toBeInTheDocument();
 		expect(timelineSection.getByText("2026-11-15").elements()).toHaveLength(0);
 		expect(timelineSection.getByText("not-a-date").elements()).toHaveLength(0);
@@ -278,12 +284,15 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 		// Sources: first item falls back to URL host when title is empty
 		const sourcesSection = page.getByTestId("theme-section-sources");
-		await expect
-			.element(sourcesSection.getByText("[1] toolchain.example"))
-			.toBeInTheDocument();
-		await expect
-			.element(sourcesSection.getByText("[2] Linker Parallelism Notes"))
-			.toBeInTheDocument();
+		expect(
+			sourcesSection
+				.getByRole("listitem")
+				.elements()
+				.map((el) => el.textContent?.replace(/\s+/g, " ").trim()),
+		).toEqual([
+			"1 toolchain.example",
+			"2 Linker Parallelism Notes runtime.example",
+		]);
 
 		// Tapping marker [2] via its accessible name opens reader overlay at source 2
 		await keyPointsSection
@@ -333,10 +342,91 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByTestId("theme-section-open-questions"))
-			.not.toBeInTheDocument();
+			.toMatchTextContent("No open questions yet.");
 		await expect
 			.element(page.getByTestId("theme-section-versions"))
 			.not.toBeInTheDocument();
+	});
+
+	it("says what it is waiting for while the theme loads", async () => {
+		vi.mocked(getTheme).mockReturnValueOnce(new Promise(() => {}));
+		await render(Page);
+
+		await expect
+			.element(page.getByTestId("theme-loading").getByRole("status"))
+			.toMatchTextContent("Loading this theme…");
+	});
+
+	it("lists the versions with the one on screen first named as such", async () => {
+		vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
+		await render(Page);
+
+		const rows = page
+			.getByTestId("theme-section-versions")
+			.getByRole("listitem");
+		await expect.element(rows.first()).toBeVisible();
+		await expect
+			.element(rows.first())
+			.toMatchTextContent(
+				`Version 2, this one${formatDate(VERSION_2_DATA.createdAt)} · 2 articles`,
+			);
+		await expect
+			.element(rows.nth(1).getByRole("link", { name: /Version 1/ }))
+			.toHaveAttribute("href", `/knowledge/themes/${THEME_ID}?version=1`);
+	});
+
+	it("shows three sources until the rest are asked for, and opens any of them by number", async () => {
+		const sources = [1, 2, 3, 4, 5].map((n) => ({
+			articleId: `01938e82-7c00-7a7b-9b10-20000000000${n}`,
+			title: `Source article ${n}`,
+			url: `https://toolchain.example/${n}`,
+		}));
+		vi.mocked(getTheme).mockResolvedValueOnce({
+			...VERSION_2_DATA,
+			sources,
+			whatChanged: [
+				{
+					text: "The fifth source added a case.",
+					sourceArticleIds: [sources[4]?.articleId ?? ""],
+				},
+			],
+		});
+		await render(Page);
+		await render(ArticleReaderOverlay);
+
+		const section = page.getByTestId("theme-section-sources");
+		await expect.element(section.getByRole("listitem").nth(2)).toBeVisible();
+		expect(section.getByRole("listitem").elements()).toHaveLength(3);
+		const all = section.getByRole("button", { name: "All 5" });
+		await expect.element(all).toHaveAttribute("aria-expanded", "false");
+		await all.click();
+		expect(section.getByRole("listitem").elements()).toHaveLength(5);
+
+		await page
+			.getByTestId("theme-section-what-changed")
+			.getByRole("button", { name: "Open source 5: Source article 5" })
+			.click();
+		await expect
+			.element(page.getByTestId("reader-overlay"))
+			.toMatchTextContent("Source article 5");
+	});
+
+	it("sets questions, sources and versions beside the text on a wide screen", async () => {
+		await page.viewport(1280, 800);
+		vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
+		await render(Page);
+
+		const text = page.getByTestId("theme-section-what-changed");
+		await expect.element(text).toBeVisible();
+		const left = text.element().getBoundingClientRect();
+		for (const id of ["open-questions", "sources"]) {
+			const side = page
+				.getByTestId(`theme-section-${id}`)
+				.element()
+				.getBoundingClientRect();
+			expect(side.left).toBeGreaterThan(left.right);
+		}
+		await page.viewport(414, 896);
 	});
 
 	it("calls recordThemeOpened once per theme+version and again when version changes", async () => {
@@ -405,8 +495,12 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await settle();
 
 		await expect.element(page.getByTestId("theme-error")).toBeInTheDocument();
+		await expect
+			.element(page.getByText("Could not load this theme."))
+			.toBeVisible();
 		await page.getByRole("button", { name: "Retry" }).click();
 		await settle();
+		await expect.element(page.getByRole("heading", { level: 1 })).toHaveFocus();
 
 		await expect
 			.element(
@@ -473,7 +567,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			)
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole("link", { name: "Open thread" }))
+			.element(page.getByRole("link", { name: "Open answer" }))
 			.toHaveAttribute(
 				"href",
 				`/augur/conv-77?themeId=${THEME_ID}&themeTitle=Compiler+Toolchains`,
@@ -519,9 +613,12 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.element(
 				page
 					.getByTestId("theme-keypoint-actions")
-					.getByRole("button", { name: "Pinned" }),
+					.getByRole("button", { name: "Unpin" }),
 			)
-			.toBeInTheDocument();
+			.toHaveFocus();
+		await expect
+			.element(page.getByTestId("theme-keypoint-row"))
+			.toMatchTextContent("Pinned");
 
 		// Add a user question via composer
 		await page.getByTestId("theme-add-curation-toggle").click();
@@ -716,6 +813,454 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await expect.element(resolveNote()).toHaveValue("");
 	});
 
+	const curation = (
+		kind: ThemeCurationKind,
+		over: Partial<ThemeCurationItem> = {},
+	): ThemeCurationItem => ({
+		curationId: "01938e82-7c00-7a7b-9b10-300000000009",
+		themeId: THEME_ID,
+		kind,
+		targetHash: "",
+		targetText: "Does caching help?",
+		userNote: "",
+		augurConversationId: "",
+		createdAt: new Date("2026-11-20T00:00:00Z"),
+		...over,
+	});
+	const openWith = async (...items: ThemeCurationItem[]) => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		vi.mocked(listThemeCurations).mockResolvedValueOnce(items);
+		await render(Page);
+		await settle();
+	};
+	const section = (id: string) => page.getByTestId(`theme-section-${id}`);
+
+	it("offers to add a question where the questions are, and gives the focus back", async () => {
+		await openWith();
+		const add = section("open-questions").getByRole("button", {
+			name: "Add yours",
+		});
+		await add.click();
+		await expect.element(composer()).toHaveFocus();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await expect.element(composer()).not.toBeInTheDocument();
+		await expect.element(add).toHaveFocus();
+	});
+
+	it("shows the reader's own question as theirs, with its actions", async () => {
+		await openWith(curation(ThemeCurationKind.ADD_QUESTION));
+		// The reader's own questions come first.
+		const own = section("open-questions")
+			.getByTestId("theme-open-question-row")
+			.first();
+
+		await expect.element(own).toMatchTextContent(/Yours\s*· saved/);
+		await expect
+			.element(own.getByRole("button", { name: "Resolve" }))
+			.toBeVisible();
+		await expect
+			.element(own.getByRole("link", { name: "Ask Augur" }))
+			.toBeVisible();
+		await expect
+			.element(own.getByRole("button", { name: "Remove" }))
+			.toBeVisible();
+	});
+
+	const NOTE_ID = "01938e82-7c00-7a7b-9b10-300000000009";
+	const noteA = () => curation(ThemeCurationKind.ADD_SEED_NOTE);
+	const noteB = () =>
+		curation(ThemeCurationKind.ADD_SEED_NOTE, {
+			curationId: "01938e82-7c00-7a7b-9b10-300000000010",
+			targetText: "Measure on cold runners.",
+		});
+	const removeFirstNote = () =>
+		section("seed-notes")
+			.getByRole("button", { name: "Remove" })
+			.first()
+			.click();
+	const removed = () => page.getByText("Does caching help?");
+	const sentOnce = (transport = "client-transport") => {
+		expect(removeThemeCuration).toHaveBeenCalledTimes(1);
+		expect(removeThemeCuration).toHaveBeenCalledWith(transport, NOTE_ID);
+	};
+
+	it.each([
+		{
+			kind: ThemeCurationKind.ADD_QUESTION,
+			id: "open-questions",
+			message: "Question removed",
+		},
+		{
+			kind: ThemeCurationKind.ADD_SEED_NOTE,
+			id: "seed-notes",
+			message: "Note removed",
+		},
+		{
+			kind: ThemeCurationKind.PROMOTE_AUGUR_INSIGHT,
+			id: "promoted-insights",
+			message: "Saved answer removed",
+		},
+	])(
+		"sends nothing while Undo is there: $message",
+		async ({ kind, id, message }) => {
+			await openWith(curation(kind));
+
+			await section(id).getByRole("button", { name: "Remove" }).click();
+			await expect.element(page.getByText(message)).toBeVisible();
+			await expect.element(removed()).not.toBeInTheDocument();
+			// The section stays for a question; the others leave with their last row, so the title takes the focus.
+			const landing =
+				kind === ThemeCurationKind.ADD_QUESTION
+					? section(id).getByRole("heading", { level: 2 })
+					: page.getByRole("heading", { level: 1 });
+			await expect.element(landing).toHaveFocus();
+
+			await page.getByRole("button", { name: "Undo" }).click();
+
+			await expect.element(removed()).toBeVisible();
+			expect(removeThemeCuration).not.toHaveBeenCalled();
+			expect(curateThemeItem).not.toHaveBeenCalled();
+		},
+	);
+
+	it("sends the removal once Undo's time is over", {
+		timeout: 15000,
+	}, async () => {
+		await openWith(noteA());
+		await removeFirstNote();
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+
+		await expect
+			.poll(() => vi.mocked(removeThemeCuration).mock.calls.length, {
+				timeout: 9000,
+			})
+			.toBe(1);
+		sentOnce();
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
+			.not.toBeInTheDocument();
+		await expect.element(removed()).not.toBeInTheDocument();
+	});
+
+	it("sends the earlier removal at the next one, and ignores a second tap", async () => {
+		await openWith(noteA(), noteB());
+		// Pressed in the page itself: a slow runner would put more than the hold between two locator clicks.
+		const press = () =>
+			(
+				section("seed-notes")
+					.getByRole("button", { name: "Remove" })
+					.first()
+					.element() as HTMLElement
+			).click();
+		press();
+		await settle(20);
+		// The next row has just moved up under the finger.
+		press();
+		await settle(20);
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.toBeVisible();
+
+		await settle(600);
+		await removeFirstNote();
+
+		await expect.element(removed()).not.toBeInTheDocument();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.not.toBeInTheDocument();
+		sentOnce();
+		await page.getByRole("button", { name: "Undo" }).click();
+		await expect
+			.element(page.getByText("Measure on cold runners."))
+			.toBeVisible();
+		sentOnce();
+	});
+
+	it.each([
+		{
+			when: "the tab is hidden",
+			leave: () => {
+				const state = vi
+					.spyOn(document, "visibilityState", "get")
+					.mockReturnValue("hidden");
+				document.dispatchEvent(new Event("visibilitychange"));
+				state.mockRestore();
+			},
+		},
+		{
+			when: "the document is left",
+			leave: () => window.dispatchEvent(new PageTransitionEvent("pagehide")),
+		},
+	])("sends at once when $when, and withdraws Undo", async ({ leave }) => {
+		await openWith(noteA());
+		await removeFirstNote();
+
+		leave();
+
+		sentOnce("keepalive-transport");
+		await expect
+			.element(page.getByRole("button", { name: "Undo" }))
+			.not.toBeInTheDocument();
+	});
+
+	it("sends a waiting removal when the reader leaves the screen", async () => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		vi.mocked(listThemeCurations).mockResolvedValueOnce([noteA()]);
+		const view = await render(Page);
+		await settle();
+		await removeFirstNote();
+
+		await view.unmount();
+
+		sentOnce("keepalive-transport");
+	});
+
+	it("sends a waiting removal when the reader moves to another theme", async () => {
+		await openWith(noteA());
+		await removeFirstNote();
+
+		await goToTheme(OTHER_THEME);
+
+		sentOnce("keepalive-transport");
+	});
+
+	it("does not hold back a removal in another section", async () => {
+		await openWith(
+			noteA(),
+			curation(ThemeCurationKind.ADD_QUESTION, {
+				curationId: "01938e82-7c00-7a7b-9b10-300000000011",
+				targetText: "Who evicts?",
+			}),
+		);
+		await removeFirstNote();
+		await section("open-questions")
+			.getByRole("button", { name: "Remove" })
+			.click();
+
+		await expect.element(page.getByText("Who evicts?")).not.toBeInTheDocument();
+		sentOnce();
+	});
+
+	it("keeps a removed row away when the screen is opened again at once", async () => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		// The server's list lags behind the removal.
+		vi.mocked(listThemeCurations).mockResolvedValue([noteA()]);
+		const first = await render(Page);
+		await settle();
+		await removeFirstNote();
+		await first.unmount();
+
+		await render(Page);
+		await settle();
+
+		sentOnce("keepalive-transport");
+		await expect.element(removed()).not.toBeInTheDocument();
+	});
+
+	it("puts the row back and says so where it was when sending fails", async () => {
+		vi.mocked(removeThemeCuration).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		await openWith(noteA(), noteB());
+		await removeFirstNote();
+		await settle(600);
+		await removeFirstNote();
+
+		await expect.element(removed()).toBeVisible();
+		await expect
+			.element(section("seed-notes").getByTestId("theme-curation-error"))
+			.toMatchTextContent("Could not remove that. It is still saved.");
+	});
+
+	it("shows the row that could not be removed, after the version has changed", async () => {
+		let fail: (reason: Error) => void = () => {};
+		vi.mocked(removeThemeCuration).mockReturnValueOnce(
+			new Promise((_resolve, reject) => {
+				fail = reject;
+			}),
+		);
+		await openWith(noteA());
+		await removeFirstNote();
+		currentPageURL = new URL(
+			`http://localhost/knowledge/themes/${THEME_ID}?version=1`,
+		);
+		await settle();
+		await expect.element(removed()).not.toBeInTheDocument();
+
+		fail(new Error("unavailable"));
+
+		await expect.element(removed()).toBeVisible();
+		await expect
+			.element(section("seed-notes").getByTestId("theme-curation-error"))
+			.toMatchTextContent("Could not remove that. It is still saved.");
+	});
+
+	it("keeps a row that is waiting to be removed hidden when the list is read again", async () => {
+		vi.mocked(listArticleAnnotations).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		vi.mocked(listThemeCurations).mockResolvedValue([noteA()]);
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		await render(Page);
+		await settle();
+		await removeFirstNote();
+
+		await page
+			.getByTestId("theme-reader-items-error")
+			.getByRole("button", { name: "Retry" })
+			.click();
+		await settle();
+
+		expect(listThemeCurations).toHaveBeenCalledTimes(2);
+		await expect.element(removed()).not.toBeInTheDocument();
+		expect(removeThemeCuration).not.toHaveBeenCalled();
+	});
+
+	const NO_QUESTIONS = { ...VERSION_2_DATA, openQuestions: [] };
+
+	it("does not say there are no questions before it has read them", async () => {
+		vi.mocked(getTheme).mockResolvedValue(NO_QUESTIONS);
+		vi.mocked(listThemeCurations).mockReturnValueOnce(new Promise(() => {}));
+		await render(Page);
+
+		await expect
+			.element(section("open-questions"))
+			.toMatchTextContent("Loading your questions");
+		await expect
+			.element(section("open-questions"))
+			.not.toMatchTextContent("No open questions yet.");
+	});
+
+	it("does not say there are no questions when reading them failed", async () => {
+		vi.mocked(getTheme).mockResolvedValue(NO_QUESTIONS);
+		vi.mocked(listThemeCurations).mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		await render(Page);
+
+		await expect
+			.element(section("open-questions"))
+			.toMatchTextContent("Could not load your questions.");
+		await expect
+			.element(section("open-questions"))
+			.not.toMatchTextContent("No open questions yet.");
+	});
+
+	it("keeps a citation clear of the actions under its sentence", async () => {
+		vi.mocked(getTheme).mockResolvedValue({
+			...VERSION_2_DATA,
+			keyPoints: [{ text: "Yes.", sourceArticleIds: [SRC_1] }],
+		});
+		await render(Page);
+		const row = page.getByTestId("theme-keypoint-row");
+		const cite = row.getByRole("button", { name: /^Open source 1/ });
+		await expect.element(cite).toBeVisible();
+
+		const box = cite.element().getBoundingClientRect();
+		const pin = row
+			.getByRole("button", { name: "Pin" })
+			.element()
+			.getBoundingClientRect();
+		expect(box.bottom).toBeLessThanOrEqual(pin.top);
+		expect(
+			document.elementFromPoint(box.left + box.width / 2, box.bottom - 2),
+		).toBe(cite.element());
+	});
+
+	it("opens the dismissed points right under the heading", async () => {
+		await openWith(
+			curation(ThemeCurationKind.DISMISS_KEY_POINT, {
+				targetText: "Incremental linking cuts rebuild latency.",
+			}),
+		);
+		const points = section("key-points");
+		await points.getByRole("button", { name: "1 dismissed" }).click();
+
+		const list = points.getByTestId("theme-dismissed-list").element();
+		expect(list.previousElementSibling?.querySelector("h2")?.textContent).toBe(
+			"Key points",
+		);
+	});
+
+	it("tells the resolution from the question and dates it", async () => {
+		await openWith(
+			curation(ThemeCurationKind.RESOLVE_QUESTION, {
+				targetText: "How do remote caches handle stale object files?",
+				userNote: "By content hash.",
+			}),
+		);
+		const questions = section("open-questions");
+
+		await expect
+			.element(
+				questions.getByText(`Resolved ${formatDate(new Date("2026-11-20"))}`),
+			)
+			.toBeVisible();
+		const note = questions.getByText("By content hash.").element();
+		expect(note.classList.contains("t-ui")).toBe(true);
+		expect(getComputedStyle(note).fontWeight).toBe("400");
+	});
+
+	it("keeps a timeline date with its year on one line", async () => {
+		vi.mocked(getTheme).mockResolvedValue({
+			...VERSION_2_DATA,
+			timeline: [{ date: "2025-11-18", text: "Older.", sourceArticleIds: [] }],
+		});
+		await render(Page);
+		const date = section("timeline").getByText("Nov 18, 2025");
+		await expect.element(date).toBeVisible();
+
+		const style = getComputedStyle(date.element());
+		expect(date.element().getBoundingClientRect().height).toBeLessThan(
+			Number.parseFloat(style.lineHeight) * 1.5,
+		);
+	});
+
+	it("keeps the focus near a key point that is dismissed and brought back", async () => {
+		await openWith();
+		const points = section("key-points");
+		vi.mocked(curateThemeItem).mockResolvedValueOnce(
+			curation(ThemeCurationKind.DISMISS_KEY_POINT, {
+				targetText: "Incremental linking cuts rebuild latency.",
+			}),
+		);
+
+		await points.getByRole("button", { name: "Dismiss" }).click();
+		const dismissed = points.getByRole("button", { name: "1 dismissed" });
+		await expect.element(dismissed).toHaveFocus();
+		await dismissed.click();
+		await points.getByRole("button", { name: "Restore" }).click();
+
+		await expect
+			.element(points.getByRole("button", { name: "Pin" }))
+			.toHaveFocus();
+	});
+
+	it("keeps the focus on a question as it is resolved and reopened", async () => {
+		await openWith();
+		const questions = section("open-questions");
+		vi.mocked(curateThemeItem).mockResolvedValueOnce(
+			curation(ThemeCurationKind.RESOLVE_QUESTION, {
+				targetText: "How do remote caches handle stale object files?",
+				userNote: "By content hash.",
+			}),
+		);
+
+		await questions.getByRole("button", { name: "Resolve" }).click();
+		await expect.element(resolveNote()).toHaveFocus();
+		await page.getByRole("button", { name: "Mark resolved" }).click();
+
+		const reopen = questions.getByRole("button", { name: "Reopen" });
+		await expect.element(reopen).toHaveFocus();
+		await expect.element(questions).toMatchTextContent("Resolved");
+		await expect.element(questions).toMatchTextContent("By content hash.");
+		await reopen.click();
+		await expect
+			.element(questions.getByRole("button", { name: "Resolve" }))
+			.toHaveFocus();
+	});
+
 	describe.each([
 		{
 			action: "Pin",
@@ -771,7 +1316,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			await failLate(async () => {});
 			await expect
 				.element(page.getByTestId("theme-curation-error"))
-				.toBeVisible();
+				.toMatchTextContent(/Could not .*\./);
 		});
 
 		it("does not blame the theme the reader moved to", async () => {
@@ -804,6 +1349,9 @@ describe("/knowledge/themes/[themeId] page", () => {
 
 			await failure.getByRole("button", { name: "Retry" }).click();
 			await expect.element(failure).not.toBeInTheDocument();
+			await expect
+				.element(page.getByRole("heading", { level: 1 }))
+				.toHaveFocus();
 			expect(getTheme).toHaveBeenCalledTimes(1);
 			expect(list).toHaveBeenCalledTimes(2);
 		},

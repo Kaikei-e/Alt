@@ -1,56 +1,39 @@
 <script lang="ts">
 import logo from "#lib/assets/favicon.svg";
-import { Button } from "#lib/components/ui/button/index.js";
 import { getAuthStore } from "#lib/stores/auth.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
 
 const auth = getAuthStore();
 </script>
 
-<div class="p-8 max-w-2xl mx-auto">
-  <div class="flex flex-col items-center mb-6">
-    <img src={logo} alt="Alt Logo" class="w-24 h-24 mb-4" />
-    <h1 class="text-3xl font-bold">Alt: The AI Powered RSS Reader</h1>
-  </div>
+<div class="a-page entry">
+	<img src={logo} alt="" class="logo" />
+	<ScreenHeader title="Alt" summary="The AI powered RSS reader" />
 
-  <div class="p-6 border rounded-lg shadow-sm bg-card text-card-foreground">
-    <h2 class="text-xl font-semibold mb-4">Authentication Status</h2>
-
-    {#if auth.isAuthenticated}
-      <div class="space-y-6">
-        <div
-          class="p-6 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-lg border border-green-200 dark:border-green-800"
-        >
-          <h3 class="text-2xl font-bold mb-2 text-primary">Welcome Back</h3>
-          <p class="text-lg text-primary mb-6">
-            Embark on a Journey of Discovery
-          </p>
-          <Button
-            href="/today"
-            size="lg"
-            class="w-full sm:w-auto"
-            variant="secondary"
-          >
-            Open Today →
-          </Button>
-        </div>
-      </div>
-    {:else}
-      <div class="space-y-4">
-        <div
-          class="p-4 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300 rounded-md"
-        >
-          <p class="font-medium">❌ Not Logged In</p>
-        </div>
-
-        <p class="text-muted-foreground">
-          Please login or register to access your account.
-        </p>
-
-        <div class="flex gap-4 pt-2">
-          <Button href="/login">Login</Button>
-          <Button href="/register" variant="outline">Register</Button>
-        </div>
-      </div>
-    {/if}
-  </div>
+	{#if auth.isAuthenticated}
+		<p class="t-body">Your reading queue is ready.</p>
+		<Button href="/today">Open Today</Button>
+	{:else}
+		<p class="t-body"><b>Not logged in.</b> Login or register to access your account.</p>
+		<div class="a-btnrow">
+			<Button href="/login">Login</Button>
+			<Button variant="secondary" href="/register">Register</Button>
+		</div>
+	{/if}
 </div>
+
+<style>
+	.entry {
+		display: grid;
+		gap: var(--space-4);
+		max-width: var(--measure);
+		margin: 0 auto;
+		padding-top: var(--space-7);
+	}
+
+	.logo {
+		width: var(--space-16);
+		height: var(--space-16);
+	}
+</style>

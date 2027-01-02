@@ -11,9 +11,7 @@ import {
 	buildThemeAugurHref,
 	clampMicroText,
 	deriveThemeCurationView,
-	formatReadDate,
 	formatRevisitCount,
-	formatSavedAgo,
 	groupTakeawaysByMonth,
 	hashTargetSentence,
 	MAX_CURATION_TEXT_LENGTH,
@@ -155,11 +153,12 @@ describe("curation-helpers", () => {
 			);
 
 			expect(view.openQuestionRows).toHaveLength(2);
-			expect(view.openQuestionRows[0]?.resolvedCuration?.userNote).toBe(
+			// The reader's own questions come before the generated ones.
+			expect(view.openQuestionRows[0]?.isUserAdded).toBe(true);
+			expect(view.openQuestionRows[0]?.userCurationId).toBe("c-add-q");
+			expect(view.openQuestionRows[1]?.resolvedCuration?.userNote).toBe(
 				"Content-addressed digests prevent staleness.",
 			);
-			expect(view.openQuestionRows[1]?.isUserAdded).toBe(true);
-			expect(view.openQuestionRows[1]?.userCurationId).toBe("c-add-q");
 
 			expect(view.seedNotes).toHaveLength(1);
 			expect(view.seedNotes[0]?.targetText).toBe(
@@ -211,28 +210,28 @@ describe("curation-helpers", () => {
 					daysSinceSaved: 12,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Saved 12 days ago");
+			).toBe("saved 12 days ago");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.SAVED_DAYS_AGO,
 					daysSinceSaved: 1,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Saved 1 day ago");
+			).toBe("saved 1 day ago");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.OPEN_QUESTION,
 					daysSinceSaved: 4,
 					relatedArticleTitle: "",
 				}),
-			).toBe("Open question");
+			).toBe("open question");
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.RELATED_RECENT_READ,
 					daysSinceSaved: 4,
 					relatedArticleTitle: "Chip supply",
 				}),
-			).toBe('Related to "Chip supply"');
+			).toBe('related to "Chip supply"');
 			expect(
 				revisitReasonLabel({
 					reason: RevisitReason.UNSPECIFIED,
@@ -250,14 +249,26 @@ describe("curation-helpers", () => {
 		});
 	});
 
-	describe("formatReadDate", () => {
-		it("renders 'Read Mon D' and empty for missing dates", () => {
-			expect(formatReadDate(new Date(2026, 10, 3, 12))).toBe("Read Nov 3");
-			expect(formatReadDate(null)).toBe("");
-		});
-	});
-
 	describe("groupTakeawaysByMonth", () => {
+		it("keeps the last seven days apart and drops the year of this year's months", () => {
+			const groups = groupTakeawaysByMonth(
+				[
+					{ createdAt: new Date(2027, 2, 10, 9) },
+					{ createdAt: new Date(2027, 2, 4, 23) },
+					{ createdAt: new Date(2027, 2, 3, 23) },
+					{ createdAt: new Date(2027, 1, 1) },
+					{ createdAt: new Date(2026, 11, 31) },
+				],
+				new Date(2027, 2, 10, 12),
+			);
+			expect(groups.map((g) => [g.label, g.items.length])).toEqual([
+				["This week", 2],
+				["March", 1],
+				["February", 1],
+				["December 2026", 1],
+			]);
+		});
+
 		it("groups consecutive items by local month in order", () => {
 			const groups = groupTakeawaysByMonth([
 				{ id: "a", createdAt: new Date(2026, 10, 20) },
@@ -271,48 +282,6 @@ describe("curation-helpers", () => {
 				"Undated",
 			]);
 			expect(groups[0]?.items.map((i) => i.id)).toEqual(["a", "b"]);
-		});
-	});
-
-	describe("formatSavedAgo", () => {
-		const now = new Date("2026-11-28T12:00:00Z");
-
-		it("reports whole elapsed days relative to the injected now", () => {
-			expect(formatSavedAgo(new Date("2026-11-28T03:00:00Z"), now)).toBe(
-				"Saved today",
-			);
-			expect(formatSavedAgo(new Date("2026-11-27T11:00:00Z"), now)).toBe(
-				"Saved 1 day ago",
-			);
-			expect(formatSavedAgo(new Date("2026-11-21T12:00:00Z"), now)).toBe(
-				"Saved 7 days ago",
-			);
-		});
-
-		it("counts local calendar days, not 24-hour spans", () => {
-			expect(
-				formatSavedAgo(
-					new Date(2026, 10, 27, 23, 30),
-					new Date(2026, 10, 28, 0, 10),
-				),
-			).toBe("Saved 1 day ago");
-			expect(
-				formatSavedAgo(
-					new Date(2026, 10, 28, 0, 5),
-					new Date(2026, 10, 28, 23, 50),
-				),
-			).toBe("Saved today");
-		});
-
-		it("accepts ISO strings and treats future or invalid input safely", () => {
-			expect(formatSavedAgo("2026-11-25T12:00:00Z", now)).toBe(
-				"Saved 3 days ago",
-			);
-			expect(formatSavedAgo(new Date("2026-12-01T00:00:00Z"), now)).toBe(
-				"Saved today",
-			);
-			expect(formatSavedAgo("not-a-date", now)).toBe("");
-			expect(formatSavedAgo(null, now)).toBe("");
 		});
 	});
 });

@@ -1,627 +1,382 @@
 <script lang="ts">
-import { onMount } from "svelte";
-// Mobile deps
+import { onMount, tick } from "svelte";
 import {
 	getDetailedFeedStatsClient,
 	getUnreadCountClient,
 } from "#lib/api/client/feeds.js";
-import TimeWindowSelector from "#lib/components/desktop/stats/TimeWindowSelector.svelte";
+import TrendChart from "#lib/components/desktop/stats/TrendChart.svelte";
+import { listRSSFeedLinks } from "#lib/connect/rss.js";
+import { createClientTransport } from "#lib/connect/transport-client.js";
 import { useFeedStats } from "#lib/hooks/useFeedStats.svelte.js";
 import { useTrendStats } from "#lib/hooks/useTrendStats.svelte.js";
-import type {
-	DetailedFeedStatsSummary,
-	TimeWindow,
-} from "#lib/schema/stats.js";
-import { isDesktop, isMobile } from "#lib/stores/viewport.svelte.js";
+import type { TimeWindow, TrendDataPoint } from "#lib/schema/stats.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import Button from "#lib/ui/Button.svelte";
+import Figure from "#lib/ui/Figure.svelte";
+import {
+	formatCount,
+	formatDate,
+	formatTime,
+	pluralize,
+} from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import Section from "#lib/ui/Section.svelte";
+import Segmented from "#lib/ui/Segmented.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
+import Status from "#lib/ui/Status.svelte";
 
-// Lazy load chart.js (heavy dependency) - only loaded when stats page is visited on desktop
-const TrendChartPromise = import(
-	"#lib/components/desktop/stats/TrendChart.svelte"
-);
+const WINDOWS = [
+	{ value: "4h" as TimeWindow, label: "4 h", spans: 4 },
+	{ value: "24h" as TimeWindow, label: "24 h", spans: 24 },
+	{ value: "3d" as TimeWindow, label: "3 d", spans: 3 },
+	{ value: "7d" as TimeWindow, label: "7 d", spans: 7 },
+];
+type Key = "articles" | "summarized" | "feed_activity";
 
-// Shared hook
 const stats = useFeedStats();
+const trends = useTrendStats();
 
-// Desktop-specific
-const trendStats = useTrendStats();
+let figures = $state<{
+	feeds: number;
+	articles: number;
+	unsummarized: number;
+}>();
+let figuresFailed = $state(false);
+let unread = $state<number>();
+let unreadFailed = $state(false);
+let failingSources = $state(0);
+let sourcesFailed = $state(false);
+// A failure stays on screen until the next answer, so that its Retry keeps the focus.
+let figuresBusy = $state(false);
+let unreadBusy = $state(false);
+let sourcesBusy = $state(false);
+let trendsBusy = $state(false);
+let reconnecting = $state(false);
 
-let feedAmount = $derived(stats.feedAmount);
-let totalArticlesAmount = $derived(stats.totalArticlesAmount);
-let unsummarizedArticlesAmount = $derived(stats.unsummarizedArticlesAmount);
+let figuresArea = $state<HTMLElement>();
+let trendsHeading = $state<HTMLElement | null>(null);
+let connectionArea = $state<HTMLElement>();
 
-// Page reveal
-let revealed = $state(false);
-
-const dateStr = new Date().toLocaleDateString("en-US", {
-	weekday: "long",
-	year: "numeric",
-	month: "long",
-	day: "numeric",
-});
-
-// Mobile-specific state
-let mobileStats: DetailedFeedStatsSummary | null = $state(null);
-let unreadCount = $state(0);
-let mobileLoading = $state(true);
-let mobileError: string | null = $state(null);
-
-let displayFeedAmount = $state(0);
-let displayTotalArticles = $state(0);
-let displayUnsummarized = $state(0);
-
-function formatNumber(num: number): string {
-	return new Intl.NumberFormat().format(num);
+/** A button that succeeded is gone; its focus goes to what it brought. */
+async function keepFocus(target: HTMLElement | null | undefined) {
+	await tick();
+	if (document.activeElement === document.body) {
+		target?.focus({ preventScroll: true });
+	}
 }
 
-async function loadMobileLedger() {
+async function loadFigures(retried = false) {
+	figuresBusy = true;
 	try {
-		const [statsData, unreadData] = await Promise.all([
-			getDetailedFeedStatsClient(),
-			getUnreadCountClient(),
-		]);
-		mobileStats = statsData;
-
-		displayFeedAmount = statsData.feed_amount.amount;
-		displayTotalArticles = statsData.total_articles.amount;
-		displayUnsummarized = statsData.unsummarized_articles.amount;
-
-		unreadCount = unreadData.count;
-	} catch (e) {
-		console.error("Failed to fetch stats", e);
-		mobileError = "Failed to load statistics";
+		const answer = await getDetailedFeedStatsClient();
+		// A counter the stream has already delivered is newer than this answer.
+		figures ??= {
+			feeds: answer.feed_amount.amount,
+			articles: answer.total_articles.amount,
+			unsummarized: answer.unsummarized_articles.amount,
+		};
+		figuresFailed = false;
+		if (retried) void keepFocus(figuresArea);
+	} catch (error) {
+		console.error("Could not load figures", error);
+		figuresFailed = true;
 	} finally {
-		mobileLoading = false;
+		figuresBusy = false;
 	}
+}
+
+async function loadUnread(retried = false) {
+	unreadBusy = true;
+	try {
+		unread = (await getUnreadCountClient()).count;
+		unreadFailed = false;
+		if (retried) void keepFocus(figuresArea);
+	} catch (error) {
+		console.error("Could not load the unread count", error);
+		unreadFailed = true;
+	} finally {
+		unreadBusy = false;
+	}
+}
+
+async function loadSources(retried = false) {
+	sourcesBusy = true;
+	try {
+		const { links } = await listRSSFeedLinks(createClientTransport());
+		failingSources = links.filter((link) =>
+			["warning", "error", "inactive"].includes(link.healthStatus),
+		).length;
+		sourcesFailed = false;
+		if (retried) void keepFocus(figuresArea);
+	} catch (error) {
+		console.error("Could not check the feed sources", error);
+		sourcesFailed = true;
+	} finally {
+		sourcesBusy = false;
+	}
+}
+
+async function retryTrends() {
+	trendsBusy = true;
+	await trends.fetchData(trends.currentWindow);
+	trendsBusy = false;
+	void keepFocus(trendsHeading);
+}
+
+function reconnect() {
+	stats.reconnect();
+	reconnecting = true;
 }
 
 onMount(() => {
-	requestAnimationFrame(() => {
-		revealed = true;
-	});
+	void loadFigures();
+	void loadUnread();
+	void loadSources();
+	void trends.fetchData("24h");
 });
-
-// The two viewports show different figures pulled from different endpoints,
-// and a rotation now swaps between them without remounting the page. Fetching
-// in `onMount` therefore loaded exactly one of the two and left the other
-// stuck on its loading state for good — the charts empty one way, the ledger
-// on "Loading…" the other.
-//
-// Fetching both up front would spend a request nobody reads for every reader
-// who never rotates, so each side is fetched the first time it is actually on
-// screen and then remembered. These flags are plain `let`s on purpose: as
-// `$state` they would be dependencies of the effect below and re-trigger it.
-let trendRequested = false;
-let mobileLedgerRequested = false;
 
 $effect(() => {
-	if (isDesktop()) {
-		if (trendRequested) return;
-		trendRequested = true;
-		trendStats.fetchData("24h");
-	} else {
-		if (mobileLedgerRequested) return;
-		mobileLedgerRequested = true;
-		void loadMobileLedger();
-	}
+	if (!stats.hasReceivedStats) return;
+	figures = {
+		feeds: stats.feedAmount,
+		articles: stats.totalArticlesAmount,
+		unsummarized: stats.unsummarizedArticlesAmount,
+	};
 });
 
-// Mobile: synchronize SSE updates with display values
+// The hook says connected before the new connection has delivered anything.
+const live = $derived(stats.isConnected && stats.hasReceivedStats);
+let seen = $state(false);
 $effect(() => {
-	if (isMobile() && stats.hasReceivedStats) {
-		displayFeedAmount = stats.feedAmount;
-		displayTotalArticles = stats.totalArticlesAmount;
-		displayUnsummarized = stats.unsummarizedArticlesAmount;
+	if (stats.hasReceivedStats) seen = true;
+});
+const lost = $derived(!live && (seen || stats.retryCount > 0));
+$effect(() => {
+	if (!reconnecting) return;
+	if (live) {
+		reconnecting = false;
+		void keepFocus(connectionArea);
+	} else if (stats.retryCount > 0) {
+		reconnecting = false;
 	}
 });
+const broken = $derived(Boolean(trends.error) || trendsBusy);
+
+const retryFigures = () => {
+	reconnect();
+	void loadFigures(true);
+};
+
+const granularity = $derived(
+	trends.data?.granularity ??
+		(trends.currentWindow === "4h" || trends.currentWindow === "24h"
+			? "hourly"
+			: "daily"),
+);
+const per = $derived(granularity === "hourly" ? "hour" : "day");
+
+// The server leaves out a bucket in which nothing happened.
+const buckets = $derived.by(() => {
+	const data = trends.data?.data_points ?? [];
+	if (data.length === 0) return [];
+	const step = granularity === "hourly" ? 3_600_000 : 86_400_000;
+	const found = new Map(data.map((p) => [Date.parse(p.timestamp), p]));
+	const first = Math.min(...found.keys());
+	const last = Math.max(...found.keys());
+	return Array.from(
+		{ length: Math.round((last - first) / step) + 1 },
+		(_, i): TrendDataPoint =>
+			found.get(first + i * step) ?? {
+				timestamp: new Date(first + i * step).toISOString(),
+				articles: 0,
+				summarized: 0,
+				feed_activity: 0,
+			},
+	);
+});
+
+const series = $derived((key: Key) =>
+	buckets.map((p) => ({ timestamp: p.timestamp, value: p[key] })),
+);
+
+const newest = $derived(buckets.at(-1));
+
+const when = $derived.by(() => {
+	if (!newest) return "";
+	const at = new Date(newest.timestamp);
+	if (granularity === "hourly") {
+		const current = Date.now() - at.getTime() < 3_600_000;
+		return `${current ? "since" : "in the hour from"} ${formatTime(at)}`;
+	}
+	const today = new Date().toISOString().slice(0, 10);
+	return newest.timestamp.slice(0, 10) === today
+		? "today"
+		: `on ${formatDate(new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()))}`;
+});
+
+// The sum covers the window exactly, so the empty buckets are counted in.
+const note = $derived((key: Key) => {
+	if (key === "summarized" && newest && newest.summarized > newest.articles) {
+		return `${when}, more than arrived`;
+	}
+	const spans =
+		WINDOWS.find((w) => w.value === trends.currentWindow)?.spans ?? 1;
+	const sum = buckets.reduce((total, p) => total + p[key], 0);
+	const article = per === "hour" ? "an" : "a";
+	return `${when}, ${formatCount(Math.round(sum / spans))} ${article} ${per} on average`;
+});
+
+const charts = $derived(
+	[
+		{ key: "articles" as Key, title: `Articles per ${per}` },
+		{ key: "summarized" as Key, title: `Summarized per ${per}` },
+		{ key: "feed_activity" as Key, title: `New feed entries per ${per}` },
+	].slice(0, isDesktop() && !broken ? 3 : 1),
+);
 </script>
 
 <svelte:head>
 	<title>Statistics - Alt</title>
 </svelte:head>
 
-{#if isDesktop()}
-	<div class="ledger-page" class:revealed>
-		<!-- Editorial Header -->
-		<header class="ledger-header">
-			<span class="ledger-date">{dateStr}</span>
-			<h1 class="ledger-title">Circulation Ledger</h1>
-			<div class="ledger-rule" aria-hidden="true"></div>
-		</header>
+{#snippet connection()}
+	<span class="connection" tabindex="-1" bind:this={connectionArea}>
+		<Status
+			tone={live ? "ok" : lost ? "warn" : "none"}
+			label={live ? "Live" : lost ? "Offline" : "Connecting"}
+		/>
+		{#if reconnecting || (lost && stats.retryCount > 0)}
+			<Button variant="quiet" busy={reconnecting} onclick={reconnect}>Retry</Button>
+		{/if}
+	</span>
+{/snippet}
 
-		<!-- Figures Bar -->
-		<div class="section-reveal" style="--delay: 1;">
-			<div class="figures-bar">
-				<div class="figure-group">
-					<span class="figure-label">FEEDS</span>
-					<span class="figure-value">{feedAmount.toLocaleString()}</span>
-				</div>
+{#snippet windows()}
+	<div class="windows">
+		<Segmented
+			label="Time window"
+			options={WINDOWS}
+			value={trends.currentWindow}
+			onchange={(window) => trends.setWindow(window)}
+		/>
+	</div>
+{/snippet}
 
-				<div class="figure-separator" aria-hidden="true"></div>
+<div class="a-page">
+	<ScreenHeader title="Statistics" action={connection} />
 
-				<div class="figure-group">
-					<span class="figure-label">ARTICLES</span>
-					<span class="figure-value"
-						>{totalArticlesAmount.toLocaleString()}</span
-					>
-				</div>
-
-				<div class="figure-separator" aria-hidden="true"></div>
-
-				<div class="figure-group">
-					<span class="figure-label">UNSUMMARIZED</span>
-					<span class="figure-value"
-						>{unsummarizedArticlesAmount.toLocaleString()}</span
-					>
-				</div>
-
-				<div class="status-group">
-					<span
-						class="status-dot"
-						class:status-dot--live={stats.isConnected}
-						class:status-dot--offline={!stats.isConnected}
-					></span>
-					<span class="status-label"
-						>{stats.isConnected ? "Live" : "Offline"}</span
-					>
-					{#if !stats.isConnected}
-						<button
-							class="reconnect-btn"
-							onclick={() => stats.reconnect()}
-						>
-							RECONNECT
-						</button>
-					{/if}
-				</div>
+	<div tabindex="-1" bind:this={figuresArea}>
+	{#if figures}
+		<div class="figures">
+			<div data-testid="stat-total-articles">
+				<Figure label="Articles" value={formatCount(figures.articles)} />
 			</div>
-			<div class="ledger-rule" aria-hidden="true"></div>
+			<div data-testid="stat-total-feeds">
+				<Figure label="Feed entries" value={formatCount(figures.feeds)} />
+			</div>
+			<div data-testid="stat-unsummarized">
+				<Figure label="Unsummarized" value={formatCount(figures.unsummarized)} />
+			</div>
+			{#if unread !== undefined}
+				<div data-testid="stat-unread-count">
+					<Figure label="Unread today" value={formatCount(unread)} />
+				</div>
+			{/if}
 		</div>
+	{:else if figuresFailed}
+		<StateBlock
+			state="error"
+			title="Could not load figures."
+			busy={figuresBusy}
+			onretry={retryFigures}
+		/>
+	{:else}
+		<StateBlock state="loading" label="Loading figures" />
+	{/if}
+	{#if failingSources > 0}
+		<p class="sources">
+			<Status
+				tone="warn"
+				label="{pluralize(failingSources, "source")} {failingSources === 1 ? "needs" : "need"} a look"
+			/>
+		</p>
+	{/if}
+	</div>
 
-		<!-- Activity Log Section -->
-		<div class="section-reveal" style="--delay: 2;">
-			<div class="activity-log-header">
-				<h2 class="activity-log-label">Activity Log</h2>
-				<TimeWindowSelector
-					selected={trendStats.currentWindow}
-					onchange={(window: TimeWindow) => trendStats.setWindow(window)}
+	{#if unreadFailed}
+		<Notice tone="warn">
+			Could not load the unread count.
+			{#snippet action()}
+				<Button variant="quiet" busy={unreadBusy} onclick={() => loadUnread(true)}>Retry</Button>
+			{/snippet}
+		</Notice>
+	{/if}
+	{#if sourcesFailed}
+		<Notice tone="warn">
+			Could not check the feed sources.
+			{#snippet action()}
+				<Button variant="quiet" busy={sourcesBusy} onclick={() => loadSources(true)}>Retry</Button>
+			{/snippet}
+		</Notice>
+	{/if}
+
+	{#if isDesktop()}{@render windows()}{/if}
+
+	{#each charts as chart, i (chart.key)}
+		<Section title={chart.title} bind:heading={() => (i === 0 ? trendsHeading : null), (el) => {
+			if (i === 0) trendsHeading = el;
+		}}>
+			{#if i === 0 && !isDesktop()}{@render windows()}{/if}
+			{#if broken}
+				<StateBlock
+					state="error"
+					title="Could not load trends."
+					busy={trendsBusy}
+					onretry={retryTrends}
 				/>
-			</div>
-
-			{#if trendStats.error}
-				<div class="trend-error" role="alert">
-					<span class="trend-error-text">{trendStats.error}</span>
-					<button
-						class="reconnect-btn"
-						onclick={() => trendStats.fetchData(trendStats.currentWindow)}
-					>
-						Retry
-					</button>
-				</div>
+			{:else if trends.loading || !trends.data}
+				<StateBlock state="loading" label="Loading trends" />
+			{:else if !newest}
+				<StateBlock state="empty" title="Nothing arrived in this window." />
 			{:else}
-				<div class="charts-grid">
-					{#await TrendChartPromise then TrendChart}
-						<TrendChart.default
-							title="Articles"
-							dataPoints={trendStats.data?.data_points ?? []}
-							granularity={trendStats.data?.granularity}
-							dataKey="articles"
-							loading={trendStats.loading}
-						/>
-						<TrendChart.default
-							title="Summarized"
-							dataPoints={trendStats.data?.data_points ?? []}
-							granularity={trendStats.data?.granularity}
-							dataKey="summarized"
-							loading={trendStats.loading}
-						/>
-						<TrendChart.default
-							title="Feed Activity"
-							dataPoints={trendStats.data?.data_points ?? []}
-							granularity={trendStats.data?.granularity}
-							dataKey="feed_activity"
-							loading={trendStats.loading}
-						/>
-					{/await}
-				</div>
+				<TrendChart
+					label={chart.title}
+					points={series(chart.key)}
+					{granularity}
+					bars={!isDesktop()}
+					latest={{ value: newest[chart.key], note: note(chart.key) }}
+				/>
 			{/if}
-		</div>
-	</div>
-{:else}
-	<!-- Mobile -->
-	<div class="ledger-mobile">
-		<header class="mobile-ledger-header">
-			<span class="ledger-date">{dateStr}</span>
-			<h1 class="ledger-title-mobile">Circulation Ledger</h1>
-			<div class="ledger-rule" aria-hidden="true"></div>
-		</header>
-
-		<div class="mobile-content">
-			<!-- Status -->
-			<div class="mobile-status-row">
-				<span
-					class="status-dot"
-					class:status-dot--live={stats.isConnected}
-					class:status-dot--offline={!stats.isConnected}
-				></span>
-				<span class="status-label"
-					>{stats.isConnected ? "Live" : "Offline"}</span
-				>
-			</div>
-
-			{#if mobileLoading}
-				<div class="mobile-loading">
-					<span class="loading-pulse"></span>
-					<span class="loading-text">Loading&hellip;</span>
-				</div>
-			{:else if mobileError}
-				<div class="mobile-error">
-					<span class="error-label">Error</span>
-					<span class="error-text">{mobileError}</span>
-				</div>
-			{:else}
-				<div class="ledger-rows">
-					<div class="ledger-row" data-testid="stat-total-feeds">
-						<span class="row-label">Total Feeds</span>
-						<span class="row-value">{formatNumber(displayFeedAmount)}</span>
-					</div>
-					<div class="ledger-rule" aria-hidden="true"></div>
-
-					<div class="ledger-row" data-testid="stat-total-articles">
-						<span class="row-label">Total Articles</span>
-						<span class="row-value">{formatNumber(displayTotalArticles)}</span>
-					</div>
-					<div class="ledger-rule" aria-hidden="true"></div>
-
-					<div class="ledger-row" data-testid="stat-unsummarized">
-						<span class="row-label">Unsummarized</span>
-						<span class="row-value">{formatNumber(displayUnsummarized)}</span>
-					</div>
-					<div class="ledger-rule" aria-hidden="true"></div>
-
-					<div class="ledger-row" data-testid="stat-unread-count">
-						<span class="row-label">Today's Unread</span>
-						<span class="row-value">{formatNumber(unreadCount)}</span>
-					</div>
-				</div>
-			{/if}
-		</div>
-	</div>
-{/if}
+		</Section>
+	{/each}
+</div>
 
 <style>
-	/* ── Page reveal ── */
-	.ledger-page {
-		max-width: 1400px;
-		opacity: 0;
-		transform: translateY(6px);
-		transition:
-			opacity 0.4s ease,
-			transform 0.4s ease;
-	}
-
-	.ledger-page.revealed {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	/* ── Header ── */
-	.ledger-header {
-		padding: 1.5rem 0 0;
-	}
-
-	.mobile-ledger-header {
-		padding: 1rem 1.25rem 0;
-	}
-
-	.ledger-date {
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.06em;
-	}
-
-	.ledger-title {
-		font-family: var(--font-display);
-		font-size: 1.6rem;
-		font-weight: 800;
-		color: var(--alt-charcoal);
-		letter-spacing: -0.01em;
-		margin: 0.15rem 0 0;
-		line-height: 1.2;
-	}
-
-	.ledger-title-mobile {
-		font-family: var(--font-display);
-		font-size: 1.3rem;
-		font-weight: 700;
-		color: var(--alt-charcoal);
-		margin: 0.1rem 0 0;
-		line-height: 1.2;
-	}
-
-	.ledger-rule {
-		height: 1px;
-		background: var(--surface-border);
-		margin-top: 0.75rem;
-	}
-
-	/* ── Figures bar ── */
-	.figures-bar {
+	.connection {
 		display: flex;
 		align-items: baseline;
-		gap: 1.5rem;
-		padding: 0.75rem 0;
+		gap: var(--space-3);
 	}
-
-	.figure-group {
-		display: flex;
-		align-items: baseline;
-		gap: 0.4rem;
-	}
-
-	.figure-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-	}
-
-	.figure-value {
-		font-family: var(--font-mono);
-		font-size: 1.1rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.figure-separator {
-		width: 1px;
-		height: 1.2rem;
-		background: var(--surface-border);
-		flex-shrink: 0;
-	}
-
-	/* ── Status ── */
-	.status-group {
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		margin-left: auto;
-	}
-
-	.status-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		flex-shrink: 0;
-	}
-
-	.status-dot--live {
-		background: var(--alt-sage);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.status-dot--offline {
-		background: var(--alt-ash);
-		animation: none;
-	}
-
-	.status-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.04em;
-	}
-
-	.reconnect-btn {
-		border: 1.5px solid var(--alt-charcoal);
-		background: transparent;
-		color: var(--alt-charcoal);
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		padding: 0.25rem 0.6rem;
-		cursor: pointer;
-		margin-left: 0.5rem;
-		transition:
-			background 0.15s,
-			color 0.15s;
-	}
-
-	.reconnect-btn:hover {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	/* ── Activity Log ── */
-	.activity-log-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 1rem 0 0.75rem;
-	}
-
-	.activity-log-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-		margin: 0;
-	}
-
-	.charts-grid {
+	.figures {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 1rem;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-5) var(--space-5);
+		margin-top: var(--space-5);
 	}
-
-	.trend-error {
-		border: 1px solid var(--alt-terracotta);
-		padding: 0.75rem 1rem;
-		margin-bottom: 1rem;
+	.sources {
+		margin-top: var(--space-3);
 	}
-
-	.trend-error .reconnect-btn {
-		min-height: 44px;
+	.windows {
+		margin-top: var(--space-3);
 	}
-
-	.trend-error-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-terracotta);
-	}
-
-	/* ── Section reveal animation ── */
-	.section-reveal {
-		opacity: 0;
-		transform: translateY(6px);
-		animation: reveal 0.4s ease forwards;
-		animation-delay: calc(var(--delay) * 100ms);
-	}
-
-	/* ── Mobile ── */
-	.ledger-mobile {
-		height: 100vh;
-		height: 100dvh;
-		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
-		background: var(--surface-bg);
-	}
-
-	.mobile-content {
-		padding: 1rem 1.25rem;
-		flex: 1;
-	}
-
-	.mobile-status-row {
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		margin-bottom: 1rem;
-	}
-
-	.mobile-loading {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		padding: 4rem 0;
-		gap: 0.75rem;
-	}
-
-	.loading-pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--alt-ash);
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	.loading-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		font-style: italic;
-		color: var(--alt-ash);
-	}
-
-	.mobile-error {
-		border: 1px solid var(--alt-terracotta);
-		padding: 1rem;
-		text-align: center;
-	}
-
-	.error-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-terracotta);
-		display: block;
-		margin-bottom: 0.25rem;
-	}
-
-	.error-text {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-slate);
-	}
-
-	/* ── Ledger rows (mobile figures) ── */
-	.ledger-rows {
-		padding-top: 0.5rem;
-	}
-
-	.ledger-row {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		padding: 0.75rem 0;
-	}
-
-	.row-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-ash);
-	}
-
-	.row-value {
-		font-family: var(--font-mono);
-		font-size: 1.1rem;
-		font-weight: 600;
-		color: var(--alt-charcoal);
-		font-variant-numeric: tabular-nums;
-	}
-
-	/* ── Keyframes ── */
-	@keyframes reveal {
-		to {
-			opacity: 1;
-			transform: translateY(0);
+	@media (width >= 64rem) {
+		.figures {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
-		}
-	}
-
-	/* ── Reduced motion ── */
-	@media (prefers-reduced-motion: reduce) {
-		.ledger-page {
-			opacity: 1;
-			transform: none;
-			transition: none;
-		}
-
-		.section-reveal {
-			animation: none;
-			opacity: 1;
-			transform: none;
-		}
-
-		.status-dot--live {
-			animation: none;
-			opacity: 1;
-		}
-
-		.loading-pulse {
-			animation: none;
-			opacity: 1;
+		.windows {
+			max-width: 320px;
+			margin-top: var(--space-7);
 		}
 	}
 </style>

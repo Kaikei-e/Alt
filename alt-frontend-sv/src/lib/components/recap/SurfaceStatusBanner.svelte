@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { SurfaceStatus } from "#lib/domain/recap/types.js";
+import Notice from "#lib/ui/Notice.svelte";
 import { evaluateSurfaceStatus } from "#lib/utils/surface-status.js";
 
 interface Props {
@@ -29,25 +30,23 @@ const alertTone = $derived(
 {#if infoNotice || hasAlert}
 	<div class="surface-status-stack">
 		{#if infoNotice}
-			<div class="surface-status-banner" data-tone="info" role="status">
-				<p class="surface-status-text">{infoNotice.text}</p>
-			</div>
+			<Notice tone="none" data-tone="info">{infoNotice.text}</Notice>
 		{/if}
 
 		{#if hasAlert}
-			<div
-				class="surface-status-banner"
-				data-tone={alertTone}
+			<Notice
+				tone={alertTone === "error" ? "bad" : "warn"}
 				role="alert"
+				data-tone={alertTone}
 				data-testid={degradationNotices.length > 0 ? degradedTestId : undefined}
 			>
 				{#if alertStatusNotice}
-					<p class="surface-status-text">{alertStatusNotice.text}</p>
+					<span class="line">{alertStatusNotice.text}</span>
 				{/if}
 				{#each degradationNotices as notice}
-					<p class="surface-status-text">{notice}</p>
+					<span class="line">{notice}</span>
 				{/each}
-			</div>
+			</Notice>
 		{/if}
 	</div>
 {/if}
@@ -56,38 +55,13 @@ const alertTone = $derived(
 	.surface-status-stack {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
-		margin-bottom: 1rem;
+		gap: var(--space-2);
+		margin: var(--space-3) 0;
 	}
-
-	.surface-status-banner {
-		padding: 0.75rem 1rem;
-		background: var(--surface-bg);
-		border: 1px solid var(--surface-border);
-		border-left: 3px solid var(--surface-border);
+	.line {
+		display: block;
 	}
-
-	.surface-status-banner[data-tone="info"] {
-		border-left-color: var(--accent-info-text, var(--alt-charcoal));
-	}
-
-	.surface-status-banner[data-tone="warning"] {
-		border-left-color: var(--alt-warning);
-	}
-
-	.surface-status-banner[data-tone="error"] {
-		border-left-color: var(--alt-error);
-	}
-
-	.surface-status-text {
-		font-family: var(--font-body);
-		font-size: 0.875rem;
-		line-height: 1.5;
-		color: var(--text-primary);
-		margin: 0;
-	}
-
-	.surface-status-text + .surface-status-text {
-		margin-top: 0.25rem;
+	.line + .line {
+		margin-top: var(--space-1);
 	}
 </style>

@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import {
@@ -8,8 +9,9 @@ import {
 	SeriesKind,
 	SeriesSchema,
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
-import { buildServiceRows, indexMetrics } from "./model";
+import { buildServiceRows, indexMetrics, type ServiceRow } from "./model";
 import ServiceREDTable from "./ServiceREDTable.svelte";
+import "../../../../routes/layout.css";
 
 function makeSeries(
 	labels: Record<string, string>,
@@ -81,22 +83,23 @@ describe("ServiceREDTable", () => {
 		),
 	];
 
-	it("renders group headers, merged targets, accessible state reasons, and uninstrumented RED cells", async () => {
+	it("puts the worst first, with merged targets, accessible state reasons, and uninstrumented RED cells", async () => {
 		const metricMap = indexMetrics(metrics);
 		const screen = await render(ServiceREDTable, {
 			props: { metrics: metricMap, rows: buildServiceRows(metricMap) },
 		});
 
-		const groupHeaders = Array.from(
-			screen.container.querySelectorAll(".group-row th"),
-		).map((el) => el.textContent?.trim());
-		expect(groupHeaders).toEqual(["API & BFF", "Workers"]);
+		// Worst first, whatever group a service belongs to.
+		const order = Array.from(
+			screen.container.querySelectorAll("tr[data-service]"),
+		).map((el) => el.getAttribute("data-service"));
+		expect(order[0]).toBe("news-creator");
 
 		const newsRow = screen.container.querySelector(
 			'tr[data-service="news-creator"]',
 		);
 		expect(newsRow?.textContent).toContain("1/2");
-		expect(newsRow?.textContent).toContain("CRIT");
+		expect(newsRow?.textContent).toContain("Partly down");
 		expect(newsRow?.textContent).toContain("no data");
 		expect(newsRow?.textContent).not.toContain("0.00%");
 
@@ -109,13 +112,16 @@ describe("ServiceREDTable", () => {
 
 		const stateCell = newsRow?.querySelector(".state-cell");
 		expect(stateCell?.getAttribute("aria-label")).toBe(
-			"CRIT: 1/2 targets down",
+			"Partly down: 1/2 targets down",
 		);
 
 		const recapRow = screen.container.querySelector(
 			'tr[data-service="recap-evaluator"]',
 		);
-		expect(recapRow?.textContent).toContain("no request metrics");
+		expect(recapRow?.textContent).toContain("–");
+		expect(screen.container.textContent).toContain(
+			"– means the service reports no request metrics.",
+		);
 	});
 
 	it("renders 'no data' instead of 'no request metrics' when http_* keys are absent", async () => {
@@ -155,10 +161,82 @@ describe("ServiceREDTable", () => {
 			},
 		});
 		expect(postSnapshot.container.textContent).toContain(
-			"NO DATA — target availability unavailable",
+			"No data: target availability unavailable",
 		);
 		expect(postSnapshot.container.textContent).not.toContain(
 			"Waiting for first stream tick",
 		);
+	});
+
+	const fleet = indexMetrics([
+		makeMetric(
+			"availability_services",
+			["news-creator", "a", "b", "c", "d", "e"].map((job) =>
+				makeSeries({ job }, [
+					{ time: t1, value: job === "news-creator" ? 0 : 1 },
+				]),
+			),
+			"bool",
+		),
+	]);
+
+	it.each([390, 700])(
+		"opens a service above the next row at %ipx",
+		async (width) => {
+			await page.viewport(width, 900);
+			const screen = await render(ServiceREDTable, {
+				props: { metrics: fleet, rows: buildServiceRows(fleet) },
+			});
+			await page.getByRole("button", { name: "news-creator" }).click();
+
+			const drill = screen.container.querySelector(
+				'[data-testid="service-drilldown"]',
+			);
+			const next = screen.container.querySelector('tr[data-service="a"]');
+			await expect
+				.poll(
+					() =>
+						(next?.getBoundingClientRect().top ?? 0) -
+						(drill?.getBoundingClientRect().bottom ?? 1),
+				)
+				.toBeGreaterThanOrEqual(0);
+		},
+	);
+
+	it("shows three healthy services on a phone until all are asked for", async () => {
+		await page.viewport(390, 844);
+		const screen = await render(ServiceREDTable, {
+			props: { metrics: fleet, rows: buildServiceRows(fleet) },
+		});
+		const shown = () =>
+			screen.container.querySelectorAll("tr[data-service]").length;
+		expect(shown()).toBe(4);
+		await expect.element(page.getByText("Working normally")).toBeVisible();
+
+		const all = page.getByRole("button", { name: "All 6" });
+		await expect.element(all).toHaveAttribute("aria-expanded", "false");
+		await all.click();
+		expect(shown()).toBe(6);
+		await expect.element(all).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("keeps the row being read when the order changes", async () => {
+		await page.viewport(390, 844);
+		const healthy = buildServiceRows(fleet).filter((r) => r.severity === "ok");
+		const screen = await render(ServiceREDTable, {
+			props: { metrics: fleet, rows: healthy },
+		});
+		const last = healthy.map((r) => r.service).sort()[2] as string;
+		await page.getByRole("button", { name: new RegExp(`^${last}`) }).click();
+		const shown = () =>
+			[...screen.container.querySelectorAll("tr[data-service]")].map((tr) =>
+				tr.getAttribute("data-service"),
+			);
+		expect(shown()).toContain(last);
+
+		const back = { ...healthy[0], service: "aaa-back-again" } as ServiceRow;
+		await screen.rerender({ rows: [back, ...healthy] });
+		await expect.poll(shown).toContain("aaa-back-again");
+		expect(shown()).toContain(last);
 	});
 });

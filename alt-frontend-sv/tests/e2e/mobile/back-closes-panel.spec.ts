@@ -6,6 +6,7 @@ import {
 	JOB_PROGRESS_RESPONSE,
 	RSS_FEED_DELETE_RESPONSE,
 	RSS_FEED_LINKS_LIST_RESPONSE,
+	RSS_SUBSCRIPTIONS_RESPONSE,
 } from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
@@ -14,7 +15,6 @@ import { fulfillJson } from "../utils/mockHelpers";
 
 const ACOLYTE = "**/api/v2/alt.acolyte.v1.AcolyteService";
 const REPORT_ID = "rpt-back-001";
-const TYPED_URL = "https://example.com/half-typed.xml";
 
 interface Panel {
 	name: string;
@@ -33,6 +33,9 @@ const dialogClose = (page: Page) =>
 		.last();
 
 async function prepareFeedSettings(page: Page) {
+	await page.route("**/alt.feeds.v2.FeedService/ListSubscriptions", (route) =>
+		fulfillJson(route, RSS_SUBSCRIPTIONS_RESPONSE),
+	);
 	await page.route(CONNECT_RSS_PATHS.listRSSFeedLinks, (route) =>
 		fulfillJson(route, RSS_FEED_LINKS_LIST_RESPONSE),
 	);
@@ -49,7 +52,7 @@ async function showFeedLinks(page: Page) {
 		.getByRole("button", { name: "Unsubscribe from feed" })
 		.first();
 	if (await remove.isVisible()) return remove;
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	await page.getByRole("button", { name: "Refresh feed list" }).click();
 	return remove;
 }
 
@@ -58,14 +61,14 @@ const PANELS: Panel[] = [
 		name: "the Swipe filter",
 		route: "feeds/swipe/visual-preview",
 		open: (page) => page.getByTestId("swipe-filter-trigger").click(),
-		panel: (page) => page.getByRole("dialog", { name: "Filter & Sort" }),
-		close: (page) => page.getByLabel("Close dialog").click(),
+		panel: (page) => page.getByRole("dialog", { name: "Filter" }),
+		close: (page) => page.getByRole("button", { name: "Close" }).click(),
 	},
 	{
 		name: "the Feeds source filter",
 		route: "feeds",
-		open: (page) => page.getByTestId("exclude-chip-inactive").click(),
-		panel: (page) => page.getByRole("dialog", { name: "Exclude a Source" }),
+		open: (page) => page.getByTestId("feed-filter-open").click(),
+		panel: (page) => page.getByRole("dialog", { name: "Filter" }),
 		close: (page) => page.keyboard.press("Escape"),
 	},
 	{
@@ -75,7 +78,7 @@ const PANELS: Panel[] = [
 			page.route(JOB_DASHBOARD_PATHS.jobProgress, (route) =>
 				fulfillJson(route, JOB_PROGRESS_RESPONSE),
 			),
-		open: (page) => page.getByTestId("mobile-job-card").first().click(),
+		open: (page) => page.getByTestId("job-row-toggle").first().click(),
 		panel: (page) => page.getByTestId("mobile-job-detail-sheet"),
 		close: (page) => dialogClose(page).click(),
 	},
@@ -100,18 +103,18 @@ const PANELS: Panel[] = [
 				fulfillJson(route, { versions: [], nextCursor: "", hasMore: false }),
 			);
 		},
-		open: (page) => page.getByRole("button", { name: "Show History" }).click(),
+		open: (page) => page.getByRole("button", { name: /^History/ }).click(),
 		panel: (page) => page.getByTestId("history-sheet"),
 		close: (page) => dialogClose(page).click(),
 	},
 	{
-		name: "the add-feed form",
+		name: "the inflow view",
 		route: "settings/feeds",
-		prepare: prepareFeedSettings,
-		open: (page) =>
-			page.getByRole("button", { name: "Add a new feed" }).click(),
-		panel: (page) => page.getByPlaceholder("https://example.com/feed.xml"),
-		close: (page) => page.getByRole("button", { name: "Cancel" }).click(),
+		open: (page) => page.getByTestId("inflow-cap-edit").first().click(),
+		panel: (page) =>
+			page.getByRole("heading", { name: "Inflow and daily cap" }),
+		close: (page) =>
+			page.getByRole("button", { name: "Feeds", exact: true }).click(),
 	},
 	{
 		name: "the delete confirmation",
@@ -119,8 +122,8 @@ const PANELS: Panel[] = [
 		prepare: prepareFeedSettings,
 		open: async (page) => (await showFeedLinks(page)).click(),
 		panel: (page) =>
-			page.getByRole("heading", { name: "Unsubscribe from this feed?" }),
-		close: (page) => page.getByRole("button", { name: "Cancel" }).click(),
+			page.getByRole("group", { name: "Unsubscribe from this feed?" }),
+		close: (page) => page.getByRole("button", { name: "Keep it" }).click(),
 	},
 	{
 		name: "the OPML import result",
@@ -132,7 +135,7 @@ const PANELS: Panel[] = [
 				mimeType: "text/xml",
 				buffer: Buffer.from("<opml/>"),
 			}),
-		panel: (page) => page.getByRole("dialog", { name: "OPML Import Results" }),
+		panel: (page) => page.getByRole("dialog", { name: "OPML import results" }),
 		close: (page) => dialogClose(page).click(),
 	},
 ];
@@ -207,24 +210,13 @@ test.describe("back with a panel open", () => {
 		await expect(page).toHaveURL(/\/today$/);
 	});
 
-	test("keeps what was typed", async ({ page }) => {
-		const form = panelNamed("the add-feed form");
-		await arrive(page, form);
-		await form.open(page);
-		await form.panel(page).fill(TYPED_URL);
-		await page.goBack();
-		await expect(form.panel(page)).toBeHidden();
-		await form.open(page);
-		await expect(form.panel(page)).toHaveValue(TYPED_URL);
-	});
-
 	test("keeps the place on the page", async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 420 });
 		const details = panelNamed("the job details");
 		await arrive(page, details);
 		const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
 		await page
-			.getByTestId("mobile-job-card")
+			.getByTestId("job-row-toggle")
 			.first()
 			.evaluate((card) => card.scrollIntoView({ block: "center" }));
 		const y = await scrollY();
@@ -239,19 +231,18 @@ test.describe("back with a panel open", () => {
 	test("closes two panels one at a time, last opened first", async ({
 		page,
 	}) => {
-		const form = panelNamed("the add-feed form");
 		const confirm = panelNamed("the delete confirmation");
-		await arrive(page, form);
-		await form.open(page);
-		await form.panel(page).fill(TYPED_URL);
+		const result = panelNamed("the OPML import result");
+		await arrive(page, confirm);
 		await confirm.open(page);
-		await expect(confirm.panel(page)).toBeVisible();
+		await result.open(page);
+		await expect(result.panel(page)).toBeVisible();
 
 		await page.goBack();
-		await expect(confirm.panel(page)).toBeHidden();
-		await expect(form.panel(page)).toHaveValue(TYPED_URL);
+		await expect(result.panel(page)).toBeHidden();
+		await expect(confirm.panel(page)).toBeVisible();
 		await page.goBack();
-		await expect(form.panel(page)).toBeHidden();
+		await expect(confirm.panel(page)).toBeHidden();
 		await page.goBack();
 		await expect(page).toHaveURL(/\/today$/);
 	});
@@ -263,21 +254,17 @@ test.describe("back with a panel open", () => {
 		await arrive(page, confirm);
 		await confirm.open(page);
 		await expect(confirm.panel(page)).toBeVisible();
-		const turned = page.getByRole("dialog", {
-			name: "Unsubscribe from this feed?",
-		});
-		for (let i = 0; i < 2; i++) {
-			await page.setViewportSize({ width: 851, height: 393 });
-			await expect(turned).toBeVisible();
-			await page.setViewportSize({ width: 393, height: 727 });
-			await expect(turned).toBeHidden();
+		for (const viewport of [
+			{ width: 1180, height: 820 },
+			{ width: 393, height: 727 },
+			{ width: 1180, height: 820 },
+		]) {
+			await page.setViewportSize(viewport);
 			await expect(confirm.panel(page)).toBeVisible();
 		}
-		await page.setViewportSize({ width: 851, height: 393 });
-		await expect(turned).toBeVisible();
 
 		await page.goBack();
-		await expect(turned).toBeHidden();
+		await expect(confirm.panel(page)).toBeHidden();
 		await expect(page).toHaveURL(/\/settings\/feeds$/);
 		await page.goBack();
 		await expect(page).toHaveURL(/\/today$/);
@@ -286,28 +273,29 @@ test.describe("back with a panel open", () => {
 	test("needs one back after the lower of two panels closed first", async ({
 		page,
 	}) => {
-		const form = panelNamed("the add-feed form");
 		const confirm = panelNamed("the delete confirmation");
-		await arrive(page, form);
+		const result = panelNamed("the OPML import result");
+		await arrive(page, confirm);
 		let finish = () => {};
-		const registering = new Promise<void>((resolve) => {
+		const removing = new Promise<void>((resolve) => {
 			finish = resolve;
 		});
-		await page.route(CONNECT_RSS_PATHS.registerRSSFeed, async (route) => {
-			await registering;
-			await fulfillJson(route, { message: "ok" });
+		await page.route(CONNECT_RSS_PATHS.deleteRSSFeedLink, async (route) => {
+			await removing;
+			await fulfillJson(route, RSS_FEED_DELETE_RESPONSE);
 		});
-		await form.open(page);
-		await form.panel(page).fill(TYPED_URL);
-		await page.getByRole("button", { name: "Add feed" }).click();
 		await confirm.open(page);
-		await expect(confirm.panel(page)).toBeVisible();
+		await page
+			.getByRole("button", { name: "Unsubscribe", exact: true })
+			.click();
+		await result.open(page);
+		await expect(result.panel(page)).toBeVisible();
 		finish();
-		await expect(form.panel(page)).toBeHidden();
-		await expect(confirm.panel(page)).toBeVisible();
+		await expect(confirm.panel(page)).toHaveCount(0);
+		await expect(result.panel(page)).toBeVisible();
 
 		await page.goBack();
-		await expect(confirm.panel(page)).toBeHidden();
+		await expect(result.panel(page)).toBeHidden();
 		await page.goBack();
 		await expect(page).toHaveURL(/\/today$/);
 	});
@@ -340,19 +328,16 @@ test.describe("back with a panel open", () => {
 	test("needs one back after leaving through a link with a panel open", async ({
 		page,
 	}) => {
-		const form = panelNamed("the add-feed form");
-		await arrive(page, form);
-		await form.open(page);
-		await expect(form.panel(page)).toBeVisible();
-		await page.getByRole("button", { name: "Back to feeds list" }).click();
-		await expect(page).toHaveURL(/\/feeds$/);
-		await expect(page.getByTestId("exclude-chip-inactive")).toBeVisible();
+		const confirm = panelNamed("the delete confirmation");
+		await arrive(page, confirm);
+		await confirm.open(page);
+		await expect(confirm.panel(page)).toBeVisible();
+		await page.getByRole("link", { name: "Menu", exact: true }).first().click();
+		await expect(page).toHaveURL(/\/menu$/);
 
 		await page.goBack();
 		await expect(page).toHaveURL(/\/settings\/feeds$/);
-		await expect(
-			page.getByRole("button", { name: "Add a new feed" }),
-		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Add feed" })).toBeVisible();
 		await page.goBack();
 		await expect(page).toHaveURL(/\/today$/);
 	});
@@ -366,6 +351,10 @@ test.describe("back with a panel open", () => {
 		await page.reload();
 		await expect(frontCard(page)).toBeVisible();
 		await expect(filter.panel(page)).toBeHidden();
+		// The entry the panel left behind goes once the page runs; a back before that would only undo it.
+		await expect
+			.poll(() => page.evaluate(() => JSON.stringify(history.state)))
+			.not.toContain("panels");
 		expect(page.url()).toBe(url);
 
 		await page.goBack();

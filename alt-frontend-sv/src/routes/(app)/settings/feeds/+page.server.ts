@@ -29,7 +29,7 @@ export const load: ServerLoad = async ({ request, fetch, locals }) => {
 
 		return {
 			feedLinks: [],
-			error: "Failed to load feed links",
+			error: "Could not load your feeds.",
 		} satisfies PageData;
 	}
 };

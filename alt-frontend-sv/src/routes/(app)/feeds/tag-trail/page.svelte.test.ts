@@ -37,8 +37,8 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 
 import Page from "./+page.svelte";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const TAGS: TagTrailTag[] = [
 	{ id: "tag-1", name: "AI" },
@@ -47,9 +47,13 @@ const TAGS: TagTrailTag[] = [
 
 const INITIAL_FEED = {
 	id: "feed-1",
-	url: "https://example.com/feed",
-	title: "Random Trail Feed",
-	description: "Curated systems and AI articles",
+	url: "https://example.com/posts/incremental-linking",
+	title: "Incremental linking without a global lock",
+	// A "feed" from FetchRandomFeed is one delivered article: its title, body and URL.
+	description:
+		"The linker keeps one lock around the symbol table, and every worker waits on it. ".repeat(
+			15,
+		),
 	tags: TAGS,
 };
 
@@ -132,7 +136,7 @@ describe("/feeds/tag-trail page", () => {
 		).not.toBeNull();
 	});
 
-	it("preserves trail hops and loaded articles across 393x851 <-> 851x393 viewport rotation", async () => {
+	it("preserves trail hops and loaded articles across 820x1180 <-> 1180x820 viewport rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(300);
@@ -144,7 +148,7 @@ describe("/feeds/tag-trail page", () => {
 			.element(page.getByText("AI Trends in 2026"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByTestId("tag-trail-breadcrumb"))
+			.element(page.getByTestId("trail-breadcrumb"))
 			.toBeInTheDocument();
 		expect(fetchArticlesByTagMock).toHaveBeenCalledTimes(1);
 
@@ -166,7 +170,7 @@ describe("/feeds/tag-trail page", () => {
 			.element(page.getByText("AI Trends in 2026"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByTestId("tag-trail-breadcrumb"))
+			.element(page.getByTestId("trail-breadcrumb"))
 			.toBeInTheDocument();
 		expect(fetchArticlesByTagMock).toHaveBeenCalledTimes(1);
 	});
@@ -178,13 +182,11 @@ describe("/feeds/tag-trail page", () => {
 		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(250);
 
-		await page
-			.getByRole("button", { name: /get another random feed/i })
-			.click();
+		await page.getByRole("button", { name: "Another article" }).click();
 		await settle(250);
 
 		await expect
-			.element(page.getByText("Failed to load feed. Please try again."))
+			.element(page.getByText("Could not load another article."))
 			.toBeInTheDocument();
 	});
 
@@ -209,7 +211,7 @@ describe("/feeds/tag-trail page", () => {
 		await vi.advanceTimersByTimeAsync(45000);
 
 		await expect
-			.element(page.getByText("Tag generation timed out. Please refresh."))
+			.element(page.getByText("Could not load tags: generation timed out."))
 			.toBeInTheDocument();
 	});
 
@@ -224,7 +226,7 @@ describe("/feeds/tag-trail page", () => {
 		const firstArticle = assertDefined(ARTICLES[0]);
 
 		await page
-			.getByRole("button", { name: `Show details for ${firstArticle.title}` })
+			.getByRole("link", { name: new RegExp(firstArticle.title) })
 			.click();
 
 		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
@@ -238,7 +240,7 @@ describe("/feeds/tag-trail page", () => {
 		await settle(250);
 
 		await page
-			.getByRole("button", { name: `Show details for ${firstArticle.title}` })
+			.getByRole("link", { name: new RegExp(firstArticle.title) })
 			.click();
 
 		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
@@ -317,7 +319,7 @@ describe("/feeds/tag-trail page when a request fails", () => {
 
 	it.each(VIEWPORTS)(
 		"shows the next feed's tags when the previous feed's tags failed on the way on $name",
-		async ({ name, width, height }) => {
+		async ({ width, height }) => {
 			let deliverNext: (feed: typeof NEXT_FEED) => void = () => {};
 			fetchRandomFeedMock.mockImplementationOnce(
 				() => new Promise((resolve) => (deliverNext = resolve)),
@@ -329,21 +331,14 @@ describe("/feeds/tag-trail page when a request fails", () => {
 			});
 			await settle(50);
 
-			await page
-				.getByRole("button", {
-					name:
-						name === "desktop" ? "New Random Feed" : "Get another random feed",
-				})
-				.click();
+			await page.getByRole("button", { name: "Another article" }).click();
 			streamFor("art-a").fail();
 			deliverNext(NEXT_FEED);
 
 			await expect
 				.element(page.getByRole("button", { name: "Databases" }))
 				.toBeInTheDocument();
-			expect(
-				page.getByText("Failed to load tags. Please refresh.").elements(),
-			).toHaveLength(0);
+			expect(page.getByText("Could not load tags.").elements()).toHaveLength(0);
 		},
 	);
 
@@ -358,7 +353,7 @@ describe("/feeds/tag-trail page when a request fails", () => {
 			streamFor("art-a").fail();
 
 			await expect
-				.element(page.getByText("Failed to load tags. Please refresh."))
+				.element(page.getByText("Could not load tags."))
 				.toBeInTheDocument();
 			expect(page.getByText("No tags available").elements()).toHaveLength(0);
 		},
@@ -387,13 +382,13 @@ describe("/feeds/tag-trail page when a request fails", () => {
 		await render(Page, { props: { data: { initialFeed: FEED_WITHOUT_TAGS } } });
 		await settle(50);
 		streamFor("art-a").fail();
-		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+		await page.getByRole("button", { name: "Try another" }).click();
 
 		await expect
-			.element(page.getByText("Failed to load feed. Please try again."))
+			.element(page.getByText("Could not load another article."))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Failed to load tags. Please refresh."))
+			.element(page.getByText("Could not load tags."))
 			.toBeInTheDocument();
 		expect(page.getByText("No tags available").elements()).toHaveLength(0);
 	});
@@ -425,14 +420,14 @@ describe("/feeds/tag-trail page when a request fails", () => {
 			}
 
 			await expect
-				.element(page.getByText("Failed to load tags."))
+				.element(page.getByText("Could not load tags."))
 				.toBeInTheDocument();
 			expect(
 				page.getByText("No tags", { exact: true }).elements(),
 			).toHaveLength(0);
 			expect(streamArticleTagsMock).toHaveBeenCalledTimes(1);
 
-			await page.getByRole("button", { name: "Try again" }).click();
+			await page.getByRole("button", { name: "Retry" }).click();
 			streamFor("trail-art-1").send({
 				tags: [{ id: "tag-c", name: "Compilers" }],
 				eventType: "completed",
@@ -441,7 +436,7 @@ describe("/feeds/tag-trail page when a request fails", () => {
 			await expect
 				.element(page.getByRole("button", { name: "Compilers" }))
 				.toBeInTheDocument();
-			expect(page.getByText("Failed to load tags.").elements()).toHaveLength(0);
+			expect(page.getByText("Could not load tags.").elements()).toHaveLength(0);
 		},
 	);
 
@@ -479,20 +474,20 @@ describe("/feeds/tag-trail page when a request fails", () => {
 		await page.getByRole("button", { name: "AI" }).click();
 
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.toBeInTheDocument();
 		expect(
-			page.getByText("No articles found with this tag").elements(),
+			page.getByText("No articles have this tag.").elements(),
 		).toHaveLength(0);
 
-		await page.getByRole("button", { name: "Try again" }).click();
+		await page.getByRole("button", { name: "Retry" }).click();
 
 		await expect
 			.element(page.getByText("AI Trends in 2026"))
 			.toBeInTheDocument();
-		expect(
-			page.getByText("Failed to load articles. Please try again.").elements(),
-		).toHaveLength(0);
+		expect(page.getByText("Could not load articles.").elements()).toHaveLength(
+			0,
+		);
 	});
 
 	it("keeps the desktop articles and loads the same page again when loading more fails", async () => {
@@ -512,16 +507,16 @@ describe("/feeds/tag-trail page when a request fails", () => {
 		await page.viewport(DESKTOP.width, DESKTOP.height);
 		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await page.getByRole("button", { name: "AI" }).click();
-		await page.getByRole("button", { name: "Load More Articles" }).click();
+		await page.getByRole("button", { name: "Load more" }).click();
 
 		await expect
-			.element(page.getByText("Failed to load articles. Please try again."))
+			.element(page.getByText("Could not load articles."))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("AI Trends in 2026"))
 			.toBeInTheDocument();
 
-		await page.getByRole("button", { name: "Try again" }).click();
+		await page.getByRole("button", { name: "Retry" }).click();
 
 		await expect.element(page.getByText("Storage Engines")).toBeInTheDocument();
 		expect(fetchArticlesByTagMock).toHaveBeenLastCalledWith(
@@ -568,11 +563,28 @@ describe("/feeds/tag-trail page when a request fails", () => {
 
 			expect(page.getByText("AI Trends in 2026").elements()).toHaveLength(0);
 			expect(
-				page.getByText("Failed to load articles. Please try again.").elements(),
+				page.getByText("Could not load articles.").elements(),
 			).toHaveLength(0);
 			await expect
 				.element(page.getByText("Storage Engines"))
 				.toBeInTheDocument();
 		},
 	);
+});
+
+describe("/feeds/tag-trail page when the first article could not be loaded", () => {
+	it("says so and offers another try", async () => {
+		fetchRandomFeedMock.mockReset().mockResolvedValue(INITIAL_FEED);
+		await render(Page, {
+			props: { data: { initialFeed: null, error: "Failed to load" } },
+		});
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load an article to start from.");
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByRole("button", { name: "AI", exact: true }))
+			.toBeVisible();
+	});
 });

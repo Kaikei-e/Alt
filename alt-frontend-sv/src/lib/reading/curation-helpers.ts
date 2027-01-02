@@ -52,27 +52,6 @@ export function stanceLabel(stance: AnnotationStance): string {
 	}
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function startOfLocalDay(d: Date): number {
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-export function formatSavedAgo(
-	savedAt: Date | string | null | undefined,
-	now: Date = new Date(),
-): string {
-	if (!savedAt) return "";
-	const saved = savedAt instanceof Date ? savedAt : new Date(savedAt);
-	if (Number.isNaN(saved.getTime())) return "";
-	const days = Math.max(
-		0,
-		Math.round((startOfLocalDay(now) - startOfLocalDay(saved)) / DAY_MS),
-	);
-	if (days === 0) return "Saved today";
-	return days === 1 ? "Saved 1 day ago" : `Saved ${days} days ago`;
-}
-
 /**
  * Strips non-whitespace control characters, trims, and clamps by Unicode code
  * points so client-side length bounds match the Go server's rune count limit.
@@ -320,21 +299,6 @@ export function deriveThemeCurationView(
 	}
 
 	const openQuestionRows: ThemeOpenQuestionRow[] = [];
-	for (const item of openQuestions) {
-		const hash = hashTargetSentence(item.text);
-		const matchingResolutions = resolutions.filter((c) =>
-			matchesTarget(c, hash, item.text),
-		);
-		openQuestionRows.push({
-			text: item.text,
-			sourceArticleIds: [...item.sourceArticleIds],
-			hash,
-			isUserAdded: false,
-			userCurationId: null,
-			resolvedCuration: matchingResolutions[0] ?? null,
-			resolvedCurations: matchingResolutions,
-		});
-	}
 	for (const q of userQuestions) {
 		const text = q.targetText.trim();
 		if (!text) continue;
@@ -352,7 +316,21 @@ export function deriveThemeCurationView(
 			resolvedCurations: matchingResolutions,
 		});
 	}
-
+	for (const item of openQuestions) {
+		const hash = hashTargetSentence(item.text);
+		const matchingResolutions = resolutions.filter((c) =>
+			matchesTarget(c, hash, item.text),
+		);
+		openQuestionRows.push({
+			text: item.text,
+			sourceArticleIds: [...item.sourceArticleIds],
+			hash,
+			isUserAdded: false,
+			userCurationId: null,
+			resolvedCuration: matchingResolutions[0] ?? null,
+			resolvedCurations: matchingResolutions,
+		});
+	}
 	return {
 		visibleKeyPoints: [...pinnedRows, ...unpinnedRows],
 		dismissedKeyPoints,
@@ -404,14 +382,14 @@ export function revisitReasonLabel(item: {
 	switch (item.reason) {
 		case RevisitReason.SAVED_DAYS_AGO:
 			return item.daysSinceSaved === 1
-				? "Saved 1 day ago"
-				: `Saved ${item.daysSinceSaved} days ago`;
+				? "saved 1 day ago"
+				: `saved ${item.daysSinceSaved} days ago`;
 		case RevisitReason.OPEN_QUESTION:
-			return "Open question";
+			return "open question";
 		case RevisitReason.RELATED_RECENT_READ:
 			return item.relatedArticleTitle
-				? `Related to "${item.relatedArticleTitle}"`
-				: "Related to a recent read";
+				? `related to "${item.relatedArticleTitle}"`
+				: "related to a recent read";
 		default:
 			return "";
 	}
@@ -421,17 +399,8 @@ export function formatRevisitCount(total: number, capped: boolean): string {
 	return capped ? `${total}+` : String(total);
 }
 
-const READ_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
-	month: "short",
-	day: "numeric",
-});
-
-export function formatReadDate(readAt: Date | null | undefined): string {
-	if (!readAt || Number.isNaN(readAt.getTime())) return "";
-	return `Read ${READ_DATE_FORMAT.format(readAt)}`;
-}
-
-const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", {
+const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", { month: "long" });
+const MONTH_YEAR_FORMAT = new Intl.DateTimeFormat("en-US", {
 	month: "long",
 	year: "numeric",
 });
@@ -442,26 +411,36 @@ export interface MonthGroup<T> {
 	items: T[];
 }
 
+/** Items saved in the last seven days come under "This week", older ones under their month. */
 export function groupTakeawaysByMonth<T extends { createdAt: Date | null }>(
 	items: readonly T[],
+	now = new Date(),
 ): MonthGroup<T>[] {
+	const weekStart = new Date(
+		now.getFullYear(),
+		now.getMonth(),
+		now.getDate() - 6,
+	);
 	const groups: MonthGroup<T>[] = [];
 	for (const item of items) {
 		const date = item.createdAt;
-		const valid = date !== null && !Number.isNaN(date.getTime());
-		const key = valid
-			? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
-			: "undated";
+		let key = "undated";
+		let label = "Undated";
+		if (date !== null && !Number.isNaN(date.getTime())) {
+			const thisYear = date.getFullYear() === now.getFullYear();
+			key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+			label = (thisYear ? MONTH_FORMAT : MONTH_YEAR_FORMAT).format(date);
+			if (date >= weekStart) {
+				key = "week";
+				label = "This week";
+			}
+		}
 		const last = groups[groups.length - 1];
 		if (last && last.key === key) {
 			last.items.push(item);
 			continue;
 		}
-		groups.push({
-			key,
-			label: valid ? MONTH_FORMAT.format(date) : "Undated",
-			items: [item],
-		});
+		groups.push({ key, label, items: [item] });
 	}
 	return groups;
 }

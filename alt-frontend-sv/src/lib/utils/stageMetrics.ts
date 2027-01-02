@@ -38,196 +38,34 @@ export function calculateDurationSecs(
 	return Math.max(0, Math.round((end - start) / 1000));
 }
 
-/**
- * Extract stage durations from status history transitions
- *
- * The status_history contains transitions with stages. We infer duration by
- * finding the time difference between when a stage started running
- * and when it completed (or when the next stage started).
- */
+/** recap-worker writes a stage's row once it has finished, so it lasted since the row before. */
 export function calculateStageDurations(
 	statusHistory: StatusTransition[],
-	_jobKickedAt: string,
+	jobKickedAt: string,
 	jobStatus: JobStatus,
 ): StageDuration[] {
-	if (!statusHistory || statusHistory.length === 0) {
-		return PIPELINE_STAGES.map((stage) => ({
-			stage,
-			durationSecs: 0,
-			startedAt: null,
-			completedAt: null,
-			status: "pending" as const,
-		}));
+	const taken = new Map<string, { start: string; end: string; secs: number }>();
+	let previous = jobKickedAt;
+	for (const row of [...statusHistory].sort((a, b) => a.id - b.id)) {
+		if (row.stage) {
+			const end = row.transitioned_at;
+			const secs = calculateDurationSecs(previous, end);
+			taken.set(row.stage, { start: previous, end, secs });
+		}
+		previous = row.transitioned_at;
 	}
-
-	// Sort transitions by time
-	const sortedTransitions = [...statusHistory].sort(
-		(a, b) =>
-			new Date(a.transitioned_at).getTime() -
-			new Date(b.transitioned_at).getTime(),
+	const reached = PIPELINE_STAGES.reduce(
+		(last, stage, index) => (taken.has(stage) ? index : last),
+		jobStatus === "completed" ? PIPELINE_STAGES.length - 1 : -1,
 	);
-
-	// Map to track stage timing: stage -> { start, end }
-	const stageTiming: Map<
-		string,
-		{ start: string | null; end: string | null; status: JobStatus }
-	> = new Map();
-
-	// Process transitions to extract timing
-	for (const transition of sortedTransitions) {
-		const stage = transition.stage;
-
-		if (!stage) continue;
-
-		const existing = stageTiming.get(stage);
-
-		if (transition.status === "running") {
-			// Stage started
-			if (!existing) {
-				stageTiming.set(stage, {
-					start: transition.transitioned_at,
-					end: null,
-					status: "running",
-				});
-			} else if (!existing.start) {
-				existing.start = transition.transitioned_at;
-				existing.status = "running";
-			}
-		} else if (
-			transition.status === "completed" ||
-			transition.status === "failed"
-		) {
-			// Stage ended
-			if (existing) {
-				existing.end = transition.transitioned_at;
-				existing.status = transition.status;
-			} else {
-				stageTiming.set(stage, {
-					start: null,
-					end: transition.transitioned_at,
-					status: transition.status,
-				});
-			}
-		}
-	}
-
-	// Infer completion for stages that don't have explicit end time
-	// by using the start time of the next stage
-	const stageOrder = PIPELINE_STAGES;
-	for (let i = 0; i < stageOrder.length - 1; i++) {
-		const currentStage = stageOrder[i];
-		const nextStage = stageOrder[i + 1];
-		if (!currentStage || !nextStage) continue;
-		const current = stageTiming.get(currentStage);
-		const next = stageTiming.get(nextStage);
-
-		if (current?.start && !current.end && next?.start) {
-			current.end = next.start;
-			if (current.status === "running") {
-				current.status = "completed";
-			}
-		}
-	}
-
-	// When job is completed, infer timing for stages that have no Status History entries
-	// This handles stages like "evidence" that may not record status transitions
-	if (jobStatus === "completed") {
-		for (let i = 0; i < stageOrder.length; i++) {
-			const stage = stageOrder[i];
-			if (!stage) continue;
-			const timing = stageTiming.get(stage);
-
-			// Skip stages that already have complete timing data (both start and end)
-			if (timing?.start && timing.end) {
-				continue;
-			}
-
-			// Infer timing from surrounding stages
-			let inferredStart: string | null = timing?.start ?? null;
-			let inferredEnd: string | null = timing?.end ?? null;
-			const prevStage = i > 0 ? stageOrder[i - 1] : undefined;
-			const nextStage =
-				i < stageOrder.length - 1 ? stageOrder[i + 1] : undefined;
-
-			// Use previous stage's end time as start
-			if (!inferredStart && prevStage) {
-				const prevTiming = stageTiming.get(prevStage);
-				if (prevTiming?.end) {
-					inferredStart = prevTiming.end;
-				}
-			}
-
-			// Use next stage's start time as end
-			if (!inferredEnd && nextStage) {
-				const nextTiming = stageTiming.get(nextStage);
-				if (nextTiming?.start) {
-					inferredEnd = nextTiming.start;
-				}
-			}
-
-			// For stages with no timing at all (like evidence), use next stage's start for both
-			// since the stage is effectively instantaneous
-			if (!inferredStart && inferredEnd) {
-				inferredStart = inferredEnd;
-			}
-
-			// Update the previous stage's end if it's missing (this completes the chain)
-			if (prevStage) {
-				const prevTiming = stageTiming.get(prevStage);
-				if (prevTiming?.start && !prevTiming.end && inferredStart) {
-					prevTiming.end = inferredStart;
-					if (prevTiming.status === "running") {
-						prevTiming.status = "completed";
-					}
-				}
-			}
-
-			// Set inferred timing - mark as completed since job completed successfully
-			stageTiming.set(stage, {
-				start: inferredStart,
-				end: inferredEnd,
-				status: "completed",
-			});
-		}
-	}
-
-	// Build the result
-	return stageOrder.map((stage): StageDuration => {
-		const timing = stageTiming.get(stage);
-
-		if (!timing) {
-			return {
-				stage,
-				durationSecs: 0,
-				startedAt: null,
-				completedAt: null,
-				status: "pending",
-			};
-		}
-
-		const durationSecs =
-			timing.start && timing.end
-				? calculateDurationSecs(timing.start, timing.end)
-				: 0;
-
-		let status: StageDuration["status"];
-		if (timing.status === "completed") {
-			status = "completed";
-		} else if (timing.status === "failed") {
-			// For failed jobs, mark the failed stage
-			status = "completed"; // Still show it as processed
-		} else if (timing.status === "running") {
-			status = "running";
-		} else {
-			status = "pending";
-		}
-
+	return PIPELINE_STAGES.map((stage, index) => {
+		const timing = taken.get(stage);
 		return {
 			stage,
-			durationSecs,
-			startedAt: timing.start,
-			completedAt: timing.end,
-			status,
+			durationSecs: timing?.secs ?? 0,
+			startedAt: timing?.start ?? null,
+			completedAt: timing?.end ?? null,
+			status: index <= reached ? "completed" : "pending",
 		};
 	});
 }
@@ -266,22 +104,6 @@ export function calculateJobMetrics(
 }
 
 /**
- * Format duration as human-readable string with units
- */
-export function formatDurationWithUnits(seconds: number): string {
-	if (seconds === 0) return "-";
-	if (seconds < 60) return `${seconds}s`;
-	if (seconds < 3600) {
-		const mins = Math.floor(seconds / 60);
-		const secs = seconds % 60;
-		return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-	}
-	const hours = Math.floor(seconds / 3600);
-	const mins = Math.floor((seconds % 3600) / 60);
-	return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-}
-
-/**
  * Get performance label based on ratio
  */
 export function getPerformanceLabel(ratio: number | null): {
@@ -299,16 +121,4 @@ export function getPerformanceLabel(ratio: number | null): {
 	} else {
 		return { label: "Slow", color: "red" };
 	}
-}
-
-/**
- * Calculate the percentage width for a stage duration bar
- * relative to the maximum duration among all stages
- */
-export function calculateBarWidth(
-	durationSecs: number,
-	maxDurationSecs: number,
-): number {
-	if (maxDurationSecs === 0 || durationSecs === 0) return 0;
-	return Math.round((durationSecs / maxDurationSecs) * 100);
 }

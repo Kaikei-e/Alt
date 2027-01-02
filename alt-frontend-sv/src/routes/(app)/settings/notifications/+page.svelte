@@ -2,16 +2,12 @@
 /**
  * Notification settings.
  *
- * Single layout rather than the desktop/mobile fork used by `settings/feeds`:
- * the page is one column of labelled switches, so duplicating the markup would
- * buy nothing and double the places a copy change has to land.
- *
  * The toggle is never optimistic. A control that flips immediately and then
  * quietly fails leaves the user believing notifications are on while nothing is
  * subscribed — the exact silent failure this feature is trying not to
  * reproduce, and the reason there is a test for the failing path.
  */
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 
 import { Switch } from "#lib/components/ui/switch/index.js";
 import {
@@ -35,6 +31,12 @@ import {
 	noPreferences,
 	type Preferences,
 } from "#lib/push/preferences.js";
+import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import BackHeader from "#lib/ui/BackHeader.svelte";
+import Button from "#lib/ui/Button.svelte";
+import Notice from "#lib/ui/Notice.svelte";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 
 let preferences = $state<Preferences>(noPreferences());
 let hasSubscription = $state(false);
@@ -44,16 +46,21 @@ let installed = $state(true);
 let supported = $state(true);
 let loading = $state(true);
 let busyKind = $state<NotificationKind | null>(null);
-let errorText = $state<string | null>(null);
+let loadFailed = $state(false);
+// The change that did not happen, and what to say about it.
+let failure = $state<{
+	kind: NotificationKind;
+	next: boolean;
+	text: string;
+} | null>(null);
 
 function testId(kind: NotificationKind): string {
 	return `notification-toggle-${kind.replace(/_/g, "-")}`;
 }
 
-onMount(async () => {
-	supported = pushSupported();
-	installed = isInstalled(window);
-
+async function load() {
+	loadFailed = false;
+	loading = true;
 	try {
 		const existing = supported ? await currentBrowserSubscription() : null;
 		endpoint = existing?.endpoint ?? "";
@@ -63,17 +70,25 @@ onMount(async () => {
 		hasSubscription = config.hasSubscription;
 		preferences = config.preferences;
 	} catch {
-		errorText = "Could not load your notification settings.";
+		loadFailed = true;
 	} finally {
 		loading = false;
 	}
+}
+
+onMount(() => {
+	supported = pushSupported();
+	installed = isInstalled(window);
+	void load();
 });
 
 async function setKind(kind: NotificationKind, next: boolean) {
 	if (busyKind !== null) return;
 
 	busyKind = kind;
-	errorText = null;
+	failure = null;
+	const way = next ? "on" : "off";
+	const unchanged = `Could not turn ${way} ${KIND_LABELS[kind]}.`;
 
 	const desired: Preferences = { ...preferences, [kind]: next };
 
@@ -83,8 +98,11 @@ async function setKind(kind: NotificationKind, next: boolean) {
 				// Permission first, and early: Safari only honours a request that
 				// still counts as originating from the user's tap.
 				if (!(await ensurePermission())) {
-					errorText =
-						"Notifications are blocked for this site in your browser settings.";
+					failure = {
+						kind,
+						next,
+						text: `${unchanged} Notifications are blocked for this site in your browser settings.`,
+					};
 					return;
 				}
 				const subscription = await createBrowserSubscription(vapidPublicKey);
@@ -109,64 +127,82 @@ async function setKind(kind: NotificationKind, next: boolean) {
 		// Only now — the control must not claim a state the server does not hold.
 		preferences = desired;
 	} catch {
-		errorText = "Could not save that change. Nothing was turned on.";
+		failure = {
+			kind,
+			next,
+			// The request may have landed even though its answer did not.
+			text: `Could not confirm that ${KIND_LABELS[kind]} was turned ${way}. The switch shows what was last confirmed.`,
+		};
 	} finally {
 		busyKind = null;
+	}
+}
+
+// The tab bar of a phone would cover a message at the foot of the list.
+function reveal(node: HTMLElement) {
+	node.scrollIntoView({ block: "nearest" });
+}
+
+async function retry() {
+	if (!failure) return;
+	const { kind, next } = failure;
+	await setKind(kind, next);
+	await tick();
+	// The Retry button has gone, unless it failed again.
+	if (!failure) {
+		document
+			.querySelector<HTMLElement>(`[data-testid="${testId(kind)}"]`)
+			?.focus();
 	}
 }
 </script>
 
 <svelte:head>
-	<title>Notifications · Alt</title>
+	<title>Notifications - Alt</title>
 </svelte:head>
 
-<section class="page">
-	<header class="masthead">
-		<p class="eyebrow">Settings</p>
-		<h1>Notifications</h1>
-		<p class="prose">
-			Alt tells you when something you asked for has finished, and once each
-			morning when the day's entrance is ready. Notifications never carry the
-			content itself — opening one brings you here to read it.
-		</p>
-	</header>
-
-	{#if errorText}
-		<p class="notice error" data-testid="notification-settings-error" role="alert">
-			{errorText}
-		</p>
+<div class="a-page">
+	{#if !isDesktop()}
+		<BackHeader label="Menu" href="/menu" />
 	{/if}
+	<ScreenHeader title="Notifications" />
+	<p class="t-body lede">
+		A notification never shows the article itself. Opening it brings you here to read.
+	</p>
 
 	{#if !supported}
-		<p class="notice">
-			This browser cannot receive push notifications.
-		</p>
+		<Notice tone="warn">This browser cannot receive push notifications.</Notice>
 	{/if}
 
 	{#if !installed}
-		<aside class="notice" data-testid="install-instructions">
-			<p class="eyebrow">Before notifications can arrive</p>
-			<p class="prose">
-				On iPhone and iPad, notifications are only delivered to an app on the
-				Home Screen. Open the share menu and choose <em>Add to Home Screen</em>,
-				then open Alt from the icon.
+		<aside class="install" data-testid="install-instructions">
+			<h2 class="t-section">Before notifications can arrive</h2>
+			<p class="t-body">
+				On iPhone and iPad, notifications are only delivered to an app on the Home Screen.
+				Open the share menu and choose Add to Home Screen, then open Alt from the icon.
 			</p>
-			<p class="prose">
-				An installed app keeps its own session, so you will be asked to sign in
-				once more the first time you open it.
+			<p class="t-body">
+				An installed app keeps its own session, so you will be asked to sign in once more the
+				first time you open it.
 			</p>
 		</aside>
 	{/if}
 
 	{#if loading}
-		<p class="prose loading">Loading your settings</p>
+		<StateBlock state="loading" label="Loading your settings" />
+	{:else if loadFailed}
+		<StateBlock
+			state="error"
+			title="Could not load your notification settings."
+			onretry={() => void load()}
+		/>
 	{:else}
 		<ul class="kinds">
 			{#each NOTIFICATION_KINDS as kind (kind)}
-				<li class="kind">
+				<li>
 					<div class="copy">
-						<p class="kind-label">{KIND_LABELS[kind]}</p>
-						<p class="prose">{KIND_DESCRIPTIONS[kind]}</p>
+						<p class="t-section">{KIND_LABELS[kind]}</p>
+						<p class="t-meta slate">{KIND_DESCRIPTIONS[kind]}</p>
 					</div>
 					<Switch
 						checked={preferences[kind]}
@@ -176,105 +212,61 @@ async function setKind(kind: NotificationKind, next: boolean) {
 						data-testid={testId(kind)}
 						onchange={(next) => setKind(kind, next)}
 					/>
+					{#if failure?.kind === kind}
+						<div class="failed" {@attach reveal}>
+							<Notice tone="bad" data-testid="notification-settings-error">
+								{failure.text}
+								{#snippet action()}
+									<Button variant="quiet" onclick={() => void retry()}>Retry</Button>
+								{/snippet}
+							</Notice>
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
 	{/if}
-</section>
+</div>
 
 <style>
-	.page {
-		max-width: 42rem;
-		margin: 0 auto;
-		padding: 1.5rem 1rem calc(2rem + env(safe-area-inset-bottom, 0px));
+	/* One rule between the way back and the screen's name is enough. */
+	.a-page > :global(.a-back + .a-screen) {
+		border-bottom: 0;
 	}
-
-	.masthead {
-		margin-bottom: 2rem;
+	.a-page {
+		max-width: var(--measure);
 	}
-
-	.eyebrow {
-		font-size: 0.65rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		margin-bottom: 0.5rem;
-	}
-
-	h1 {
-		font-family: var(--font-display);
-		font-size: 1.15rem;
-		font-weight: 700;
-		line-height: 1.3;
-		margin-bottom: 0.75rem;
-	}
-
-	.prose {
-		font-size: 0.95rem;
-		line-height: 1.72;
-		color: var(--alt-charcoal);
-		max-width: 65ch;
-	}
-
-	.notice {
-		border: 1px solid var(--surface-border);
-		background: var(--surface-bg);
-		padding: 1rem;
-		margin-bottom: 1.5rem;
-	}
-
-	.notice.error {
-		border-color: var(--alt-error);
-	}
-
-	/* A single pulsing word, not a spinner. */
-	.loading {
-		font-style: italic;
-		animation: pulse 1.2s ease-in-out infinite;
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-		}
-		50% {
-			opacity: 1;
+	@media (width < 64rem) {
+		.a-page {
+			max-width: none;
 		}
 	}
-
+	.lede {
+		padding: var(--space-2) 0 var(--space-3);
+	}
+	.install {
+		padding: var(--space-4) 0;
+		border-top: var(--rule-row) solid var(--surface-border);
+	}
 	.kinds {
-		list-style: none;
-		padding: 0;
-		margin: 0;
-		border-top: 1px solid var(--surface-border);
+		border-top: var(--rule-head) solid var(--alt-charcoal);
+		margin-bottom: var(--space-5);
 	}
-
-	.kind {
+	.failed {
+		flex-basis: 100%;
+		scroll-margin-bottom: var(--bottom-nav);
+	}
+	li {
+		flex-wrap: wrap;
 		display: flex;
 		align-items: center;
-		gap: 1rem;
-		padding: 1rem 0;
-		border-bottom: 1px solid var(--surface-border);
+		gap: var(--space-4);
+		padding: var(--space-4) 0;
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
-
+	/* Without this the text refuses to wrap and pushes the switch off a narrow screen. */
 	.copy {
-		/* Without this the text refuses to wrap and pushes the switch off-screen
-		   on narrow Android viewports. */
-		min-width: 0;
 		flex: 1;
-	}
-
-	.kind-label {
-		font-weight: 600;
-		margin-bottom: 0.25rem;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.loading {
-			animation: none;
-			opacity: 1;
-		}
+		min-width: 0;
 	}
 </style>

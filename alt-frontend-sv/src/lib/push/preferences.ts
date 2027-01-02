@@ -9,10 +9,10 @@
  */
 
 export const NOTIFICATION_KINDS = [
-	"summary_ready",
-	"acolyte_report_ready",
-	"recap_ready",
 	"today_entrance_ready",
+	"summary_ready",
+	"recap_ready",
+	"acolyte_report_ready",
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -49,7 +49,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
 	summary_ready: "Summary finished",
 	acolyte_report_ready: "Acolyte report finished",
 	recap_ready: "Recap finished",
-	today_entrance_ready: "Today's entrance is ready",
+	today_entrance_ready: "Today is ready",
 };
 
 export const KIND_DESCRIPTIONS: Record<NotificationKind, string> = {

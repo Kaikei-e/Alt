@@ -65,10 +65,9 @@ describe("MetricCard", () => {
 		});
 		const card = screen.container.querySelector('[data-testid="metric-card"]');
 		expect(card?.getAttribute("data-state")).toBe("warn");
-		const glyph = card?.querySelector(".glyph");
-		expect(glyph?.textContent?.trim()).toBe("▲");
-		const stateText = card?.querySelector(".state-text");
-		expect(stateText?.textContent?.trim()).toBe("WARN");
+		const state = card?.querySelector(".a-status");
+		expect(state?.querySelector("svg.a-mark path")).not.toBeNull();
+		expect(state?.textContent?.trim()).toBe("Warning");
 	});
 
 	it("shows degraded reason when the metric source is degraded", async () => {
@@ -87,7 +86,7 @@ describe("MetricCard", () => {
 		expect(card?.classList.contains("degraded")).toBe(true);
 	});
 
-	it("falls back to NO DATA badge and emptyText for missing series (never 'warn' on missing data)", async () => {
+	it("falls back to No data and emptyText for missing series (never 'warn' on missing data)", async () => {
 		const screen = await render(MetricCard, {
 			props: {
 				label: "Edge p95",
@@ -95,8 +94,8 @@ describe("MetricCard", () => {
 				emptyText: "no traffic",
 			},
 		});
-		const stateText = screen.container.querySelector(".state-text");
-		expect(stateText?.textContent?.trim()).toBe("NO DATA");
+		const state = screen.container.querySelector(".a-status");
+		expect(state?.textContent?.trim()).toBe("No data");
 		const num = screen.container.querySelector(".num");
 		expect(num?.textContent?.trim()).toBe("no traffic");
 	});

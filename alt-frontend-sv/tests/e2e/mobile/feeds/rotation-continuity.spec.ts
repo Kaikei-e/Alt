@@ -19,11 +19,15 @@ import { fulfillJson } from "../../utils/mockHelpers";
  * the cards are still there, the page is still where they left it, nothing was
  * re-requested, and an article they dealt with stays dealt with.
  *
- * 851x393 is a Pixel 5 in landscape and 393x851 upright — the widths that
- * straddle the 768px breakpoint on the device this app is mostly read on.
+ * The two sizes are an iPad Air on either side of the 64rem breakpoint.
  */
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
+
+const PHONE = [
+	{ width: 393, height: 851 },
+	{ width: 851, height: 393 },
+] as const;
 
 const LIST_SUBSCRIPTIONS =
 	"**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions";
@@ -90,49 +94,45 @@ test.describe("feeds — rotation continuity", () => {
 					.identityProbe ?? null,
 		);
 
-	test("survives 393 -> 851 -> 393 with the same grid, the same cards, one request and no jump to the top", async ({
-		page,
-	}) => {
-		await page.setViewportSize(PORTRAIT);
-		await gotoMobileRoute(page, "feeds/visual-preview");
+	for (const [name, [upright, turned]] of [
+		["a phone", PHONE],
+		["a tablet", [PORTRAIT, LANDSCAPE]],
+	] as const)
+		test(`survives turning ${name} and back with the same grid, the same cards, one request and no jump to the top`, async ({
+			page,
+		}) => {
+			await page.setViewportSize(upright);
+			await gotoMobileRoute(page, "feeds/visual-preview");
 
-		const cards = page.locator('[data-testid="gallery-grid"] > *');
-		await expect(cards).toHaveCount(FEEDS.data.length);
+			const cards = page.locator('[data-testid="gallery-grid"] > *');
+			await expect(cards).toHaveCount(FEEDS.data.length);
 
-		await page.evaluate(() => window.scrollTo(0, 600));
-		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
-		await markGrid(page);
+			await page.evaluate(() => window.scrollTo(0, 600));
+			await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
+			await markGrid(page);
+			const reading = cards.nth(
+				await cards.evaluateAll((all) =>
+					all.findIndex((card) => card.getBoundingClientRect().bottom > 0),
+				),
+			);
 
-		const before = { cards: await cards.count(), fetches: feedRequests };
-		expect(before.fetches).toBe(1);
+			const before = { cards: await cards.count(), fetches: feedRequests };
+			expect(before.fetches).toBe(1);
 
-		await page.setViewportSize(LANDSCAPE);
-		await expect(cards).toHaveCount(before.cards);
-		expect(feedRequests).toBe(before.fetches);
-		expect(await gridStillMarked(page)).toBe("before-rotation");
+			await page.setViewportSize(turned);
+			await expect(cards).toHaveCount(before.cards);
+			expect(feedRequests).toBe(before.fetches);
+			expect(await gridStillMarked(page)).toBe("before-rotation");
+			await page.setViewportSize(upright);
+			await expect(cards).toHaveCount(before.cards);
+			expect(feedRequests).toBe(before.fetches);
 
-		await page.setViewportSize(PORTRAIT);
-		await expect(cards).toHaveCount(before.cards);
-		expect(feedRequests).toBe(before.fetches);
+			// A remount would have destroyed the marked grid, and the feeds and the cursor with it.
+			expect(await gridStillMarked(page)).toBe("before-rotation");
 
-		// The grid element itself is the one that was here before the rotation —
-		// the mark is still on it — which is what a remount would have destroyed
-		// along with the feeds, the cursor and the scroll position.
-		expect(await gridStillMarked(page)).toBe("before-rotation");
-
-		// And they were not thrown back to the top.
-		//
-		// Deliberately not an exact `scrollY` equality. A tile is 16:9 of half the
-		// viewport width, so a wider window genuinely makes the document taller,
-		// and Chrome restores the *proportion* of the page scrolled rather than
-		// the pixel offset — measured here, 600px at 393 wide comes back as 1216.
-		// That is reflow, and it is the same for any two-column gallery. What a
-		// rebuilt grid did was different in kind: the list collapsed to its first
-		// page, the document shrank under the reader, and the offset became 0.
-		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(
-			600,
-		);
-	});
+			// The pixel offset moves with the height of the tiles; the article in front of the reader must not.
+			await expect(reading).toBeInViewport();
+		});
 
 	test("keeps an article marked read out of the gallery across a rotation", async ({
 		page,
@@ -179,19 +179,16 @@ test.describe("feeds — rotation continuity", () => {
 					(el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
 				);
 
-		// One class string serves both viewports now — `grid-cols-2 gap-2
-		// md:gap-5 lg:grid-cols-3 xl:grid-cols-4`. Read the resolved track list
-		// rather than the class name: a utility that silently stops applying is
-		// exactly what collapsing two class strings into one could break.
+		// The resolved track list rather than a class name, which can stay while the rule stops applying.
 		expect(await columnsAt()).toBe(2);
 
 		await page.setViewportSize({ width: 1280, height: 800 });
 		expect(await columnsAt()).toBe(4);
 
 		await page.setViewportSize({ width: 1024, height: 800 });
-		expect(await columnsAt()).toBe(3);
+		expect(await columnsAt()).toBe(4);
 
-		await page.setViewportSize(LANDSCAPE);
+		await page.setViewportSize({ width: 1023, height: 800 });
 		expect(await columnsAt()).toBe(2);
 	});
 });

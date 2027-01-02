@@ -29,7 +29,9 @@ test.describe("Desktop Feeds Visual Regression", () => {
 
 	test("feed grid layout", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 15000,
 		});
 		await expect(page.locator(".grid")).toBeVisible();
@@ -49,7 +51,9 @@ test.describe("Desktop Feeds Visual Regression", () => {
 		);
 
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 15000,
 		});
 

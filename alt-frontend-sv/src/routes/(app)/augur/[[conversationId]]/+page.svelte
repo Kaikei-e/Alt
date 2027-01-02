@@ -7,6 +7,8 @@ import {
 	getAugurConversation,
 } from "#lib/connect/index.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import ScreenHeader from "#lib/ui/ScreenHeader.svelte";
+import StateBlock from "#lib/ui/StateBlock.svelte";
 import {
 	formatAugurConversationLabel,
 	resolveAugurEntry,
@@ -30,10 +32,11 @@ const themeLink = $derived(
 	}),
 );
 
+const takeawayId = $derived(page.url.searchParams.get("takeaway"));
 const conversationId = $derived(page.params.conversationId ?? "");
 let conversation = $state<AugurStoredConversation | null>(null);
 let isReady = $state(untrack(() => conversationId === ""));
-let errorMessage = $state("");
+let loadFailed = $state(false);
 let chatNumber = $state(0);
 // The conversation on screen, "" for one the server has not named yet. Plain, because the effect below also writes it.
 let shownId = "";
@@ -57,7 +60,7 @@ function toMessages(conv: AugurStoredConversation) {
 		id: `${m.role}-${conv.id}-${index}`,
 		message: m.content,
 		role: m.role,
-		timestamp: m.createdAt ? m.createdAt.toLocaleTimeString() : "",
+		createdAt: m.createdAt,
 		citations: m.citations.map(toCitation),
 		relatedCitations: m.relatedCitations.map(toCitation),
 	}));
@@ -65,15 +68,15 @@ function toMessages(conv: AugurStoredConversation) {
 
 async function load(id: string) {
 	isReady = false;
-	errorMessage = "";
+	loadFailed = false;
 	try {
 		const loaded = await getAugurConversation(createClientTransport(), id);
 		if (shownId !== id) return;
 		conversation = loaded;
 		isReady = true;
-	} catch (err) {
+	} catch {
 		if (shownId !== id) return;
-		errorMessage = err instanceof Error ? err.message : "Failed to load";
+		loadFailed = true;
 	}
 }
 
@@ -86,14 +89,31 @@ $effect(() => {
 		void load(id);
 		return;
 	}
-	errorMessage = "";
+	loadFailed = false;
 	isReady = true;
 	untrack(() => chatNumber++);
 });
 
-function showInUrl(id: string) {
+async function startNew() {
+	await goto("/augur");
+	chatNumber++;
+}
+
+function dropQuestion() {
+	// An address that names a conversation holds no question to ask again.
+	if (conversationId) return;
+	const params = new URLSearchParams(page.url.search);
+	for (const key of ["q", "context", "articleId"]) params.delete(key);
+	const qs = params.toString();
+	void goto(qs ? `/augur?${qs}` : "/augur", { replace: true, reset: false });
+}
+
+function showInUrl(id: string, afresh = false) {
 	shownId = id;
+	// The title was that of the conversation left behind.
+	if (conversation?.id !== id) conversation = null;
 	const params = new URLSearchParams();
+	if (takeawayId && !afresh) params.set("takeaway", takeawayId);
 	if (themeLink.themeId) {
 		params.set("themeId", themeLink.themeId);
 		if (themeLink.themeTitle) {
@@ -122,20 +142,27 @@ $effect(() => {
 
 <svelte:head>
 	<title>
-		{conversationLabel ? `Augur · ${conversationLabel}` : "Ask Augur - Alt"}
+		{conversationLabel
+			? `${conversationLabel} · Ask Augur - Alt`
+			: "Ask Augur - Alt"}
 	</title>
 </svelte:head>
 
 <!-- One chat, mounted once: a rotation or the URL of the conversation just started must not destroy the thread and ask `?q=` again. -->
-{#if errorMessage}
-	<div class="status">
-		<p class="status-error" role="alert">{errorMessage}</p>
-		<button type="button" class="retry" onclick={() => load(conversationId)}>
-			Retry
-		</button>
+{#if loadFailed}
+	<div class="a-page">
+		<ScreenHeader title="Ask Augur" />
+		<StateBlock
+			state="error"
+			title="Could not load this conversation."
+			onretry={() => load(conversationId)}
+		/>
 	</div>
 {:else if !isReady}
-	<p class="status">Loading conversation…</p>
+	<div class="a-page">
+		<ScreenHeader title="Ask Augur" />
+		<StateBlock state="loading" label="Loading conversation" />
+	</div>
 {:else}
 	<div class="augur-frame">
 		{#key chatNumber}
@@ -146,7 +173,10 @@ $effect(() => {
 				initialConversationId={conversation?.id ?? ""}
 				themeId={themeLink.themeId}
 				themeTitle={themeLink.themeTitle}
+				resolvesId={takeawayId}
 				onConversationIdChange={showInUrl}
+				onNew={() => void startNew()}
+				onStopUnnamed={dropQuestion}
 			/>
 		{/key}
 	</div>
@@ -159,40 +189,16 @@ $effect(() => {
 		overflow: hidden !important;
 	}
 
-	.status {
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-		letter-spacing: 0.18em;
-		text-transform: uppercase;
-		color: var(--text-muted);
-		text-align: center;
-		padding: 3rem 1rem;
-	}
-
-	.status-error {
-		color: #b91c1c;
-	}
-
-	.retry {
-		min-height: 44px;
-		margin-top: 1rem;
-		padding: 0.5rem 1.25rem;
-		border: 1px solid currentColor;
-		text-transform: inherit;
-		letter-spacing: inherit;
-	}
-
 	.augur-frame {
 		position: fixed;
 		top: 0;
 		left: 0;
 		right: 0;
-		bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+		bottom: var(--bottom-nav);
 		overflow: hidden;
 	}
 
-	/* The same 48rem the `md:` utilities and `isDesktop()` use. */
-	@media (min-width: 48rem) {
+	@media (width >= 64rem) {
 		.augur-frame {
 			position: static;
 			overflow: visible;

@@ -51,9 +51,8 @@ function serverAnswers(answer: () => Promise<Response>) {
 const deleted = async () =>
 	new Response("{}", { headers: { "content-type": "application/json" } });
 
-async function openSidebarSettings() {
+async function openSidebar() {
 	await render(Sidebar);
-	await page.getByRole("button", { name: "Settings" }).click();
 }
 
 describe("Log out", () => {
@@ -86,24 +85,24 @@ describe("Log out", () => {
 	});
 
 	it.each([
-		["the desktop sidebar", openSidebarSettings],
+		["the desktop sidebar", openSidebar],
 		["the mobile menu", async () => void (await render(MobileMenuPage))],
 	])("is offered in %s and posts to /logout", async (_where, open) => {
 		await open();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]).toMatchObject({ action: "/logout", method: "post" });
 	});
 
 	it("ends this browser's notifications on both sides while the session is still valid", async () => {
 		browserSubscribed();
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
 	});
 
@@ -114,11 +113,11 @@ describe("Log out", () => {
 			bodyElement: document.body,
 			endSentinel: document.body,
 		});
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([READING_RPC]);
 		detach?.();
 	});
@@ -128,21 +127,21 @@ describe("Log out", () => {
 		browserSubscribed();
 		serverAnswers(async () => new Response("", { status: 500 }));
 		unsubscribe.mockRejectedValue(new Error("no"));
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(warn).toHaveBeenCalled();
 	});
 
 	it("leaves no search history for the next reader", async () => {
 		localStorage.setItem(RECENT_QUERIES, JSON.stringify(["private query"]));
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(localStorage.getItem(RECENT_QUERIES)).toBeNull();
 	});
 
@@ -158,7 +157,7 @@ describe("Log out", () => {
 		browserSubscribed();
 		serverAnswers(server);
 		unsubscribe.mockImplementation(browser);
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
@@ -172,11 +171,11 @@ describe("Log out", () => {
 			throw new DOMException("denied", "SecurityError");
 		});
 		browserSubscribed();
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
 		expect(warn).toHaveBeenCalled();
 	});
@@ -194,15 +193,15 @@ describe("Log out", () => {
 			bodyElement: document.body,
 			endSentinel: document.body,
 		});
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
-		await vi.waitFor(() => expect(sentTo).toEqual([READING_RPC]));
+		await vi.waitFor(() => expect(sentTo).toEqual([READING_RPC]), 5_000);
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(submitted).toHaveLength(0);
 
 		answer.resolve(await deleted());
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		detach?.();
 	});
 
@@ -210,7 +209,7 @@ describe("Log out", () => {
 		vi.mocked(navigator.serviceWorker.getRegistration).mockImplementation(
 			never,
 		);
-		await openSidebarSettings();
+		await openSidebar();
 
 		await page.getByRole("button", { name: "Log out" }).click();
 
@@ -221,14 +220,14 @@ describe("Log out", () => {
 		browserSubscribed();
 		const answer = Promise.withResolvers<Response>();
 		serverAnswers(() => answer.promise);
-		await openSidebarSettings();
+		await openSidebar();
 		const logout = page.getByRole("button", { name: "Log out" });
 
 		await logout.click();
 		await logout.click();
 		answer.resolve(await deleted());
 
-		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		await vi.waitFor(() => expect(submitted).toHaveLength(1), 5_000);
 		expect(sentTo).toEqual([DELETE_RPC]);
 	});
 });

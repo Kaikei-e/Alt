@@ -12,9 +12,6 @@ import { page } from "$app/state";
 let { children, class: className = "" }: { children: Snippet; class?: string } =
 	$props();
 
-const FULL_BLEED_PATHS = ["/feeds/tag-verse"];
-
-const isFullBleed = $derived(FULL_BLEED_PATHS.includes(page.url.pathname));
 const isImmersive = $derived(
 	isImmersiveRoute(page.url.pathname) ||
 		page.state.reader?.surface === ReadingSurface.SWIPE,
@@ -54,7 +51,7 @@ afterNavigate(({ shallow }) => {
 	no page state — and because putting both in the DOM behind CSS would leave a
 	screen reader announcing two navigations.
 -->
-<div class="block min-h-screen bg-[var(--surface-bg)] md:flex">
+<div class="block min-h-screen lg:flex">
 	{#if isDesktop()}
 		<Sidebar />
 	{/if}
@@ -63,15 +60,12 @@ afterNavigate(({ shallow }) => {
 		tabindex="-1"
 		bind:this={mainEl}
 		class={cn(
-			"min-w-0 outline-none md:flex-1",
-			// Desktop padding, previously `className || (isFullBleed ? "p-0" : "p-6")`:
-			// an explicit `class` prop replaced the default padding outright.
-			// Immersive routes fill the screen, which a phone on its side makes `md`-wide.
-			!className && (isFullBleed || isImmersive ? "md:p-0" : "md:p-6"),
+			"min-w-0 lg:flex-1",
+			// On a phone each screen brings its own margins (`.a-page`); an explicit `class` replaces these.
+			!className && !isImmersive && "lg:px-10 lg:pt-2 lg:pb-10",
 			// Mobile clearance for the fixed bottom nav; immersive routes drop
 			// the bar, so they drop the reservation with it.
-			!isImmersive &&
-				"max-md:pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))]",
+			!isImmersive && "max-lg:pb-(--bottom-nav)",
 			className,
 		)}
 	>
@@ -84,23 +78,26 @@ afterNavigate(({ shallow }) => {
 {/if}
 
 <style>
+	/* Focus lands here after every navigation to move the reader, not to mark a control. */
+	main:focus-visible {
+		outline: none;
+	}
+
 	.skip-link {
 		position: absolute;
-		left: 0.5rem;
-		top: 0.5rem;
+		left: var(--space-2);
+		top: var(--space-2);
 		z-index: 9999;
-		padding: 0.5rem 0.75rem;
-		background: var(--alt-charcoal, #1a1a1a);
-		color: var(--surface-bg, #faf9f7);
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		text-decoration: none;
+		padding: var(--space-3) var(--space-4);
+		background: var(--alt-charcoal);
+		color: var(--surface-bg);
+		font-size: var(--text-ui);
 		transform: translateY(-200%);
-		transition: transform 0.15s ease-out;
 	}
+
 	.skip-link:focus {
-		transform: translateY(0);
-		outline: 2px solid var(--alt-primary, #2f4f4f);
+		transform: none;
+		outline: var(--rule-focus) solid var(--alt-pencil);
 		outline-offset: 2px;
 	}
 </style>

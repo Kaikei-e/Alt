@@ -1,8 +1,12 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { getFavoriteFeedsWithCursorClient } from "#lib/api/client/feeds.js";
-import { removeFavoriteFeedClient } from "#lib/api/client/index.js";
+import {
+	registerFavoriteFeedClient,
+	removeFavoriteFeedClient,
+} from "#lib/api/client/index.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
@@ -24,9 +28,10 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 }));
 
 import Page from "./+page.svelte";
+import "../../../layout.css";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 const clipping: RenderFeed = {
 	id: "feed-1",
@@ -101,7 +106,7 @@ describe("Clippings File page", () => {
 			.element(page.getByText("A Clipped Dispatch"))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText(/Retrieving your clippings/))
+			.element(page.getByText(/Loading favorites/))
 			.not.toBeInTheDocument();
 	});
 });
@@ -125,7 +130,8 @@ function gridRoot(): HTMLElement | null {
 
 function cardCount(): number {
 	return (
-		gridRoot()?.querySelector('[class*="grid-cols"]')?.children.length ?? 0
+		gridRoot()?.querySelector('[data-testid="favorites-list"]')?.children
+			.length ?? 0
 	);
 }
 
@@ -148,6 +154,8 @@ describe("Clippings File continuity across a rotation", () => {
 		} as unknown as Awaited<
 			ReturnType<typeof getFavoriteFeedsWithCursorClient>
 		>);
+		vi.mocked(registerFavoriteFeedClient).mockReset();
+		vi.mocked(registerFavoriteFeedClient).mockResolvedValue({ message: "ok" });
 		vi.mocked(removeFavoriteFeedClient).mockReset();
 		vi.mocked(removeFavoriteFeedClient).mockResolvedValue(
 			undefined as unknown as Awaited<
@@ -156,7 +164,7 @@ describe("Clippings File continuity across a rotation", () => {
 		);
 	});
 
-	it("keeps the same list element across a 851 -> 393 -> 851 round trip", async () => {
+	it("keeps the same list element across a 1180 -> 820 -> 1180 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
 		await render(Page);
 		await settle(400);
@@ -174,7 +182,7 @@ describe("Clippings File continuity across a rotation", () => {
 		expect(gridRoot()?.dataset.identityProbe).toBe("landscape");
 	});
 
-	it("does not re-fetch the clippings, or lose any, when the phone is rotated", async () => {
+	it("does not re-fetch the clippings, or lose any, when the tablet is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
 		await settle(400);
@@ -205,7 +213,7 @@ describe("Clippings File continuity across a rotation", () => {
 		expect(cardCount()).toBe(MANY.length);
 
 		await page
-			.getByRole("button", { name: "Remove from clippings" })
+			.getByRole("button", { name: /^Remove from Favorites/ })
 			.first()
 			.click();
 		await settle(400);
@@ -226,7 +234,7 @@ describe("Clippings File continuity across a rotation", () => {
 		await settle(400);
 
 		const box = page
-			.getByRole("button", { name: "Remove from clippings" })
+			.getByRole("button", { name: /^Remove from Favorites/ })
 			.first()
 			.element()
 			.getBoundingClientRect();
@@ -251,14 +259,183 @@ describe("Clippings File continuity across a rotation", () => {
 		await settle(400);
 
 		await page
-			.getByRole("button", { name: "Remove from clippings" })
+			.getByRole("button", { name: /^Remove from Favorites/ })
 			.first()
 			.click();
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toMatchTextContent("Couldn't remove. The clipping is still here.");
+			.toMatchTextContent(
+				"Could not confirm the removal. Reload to see if it is still in Favorites.",
+			);
 		expect(cardCount()).toBe(MANY.length);
+		// The offer to undo must not go on saying it was done.
+		expect(page.getByRole("button", { name: "Undo" }).query()).toBeNull();
+
+		vi.mocked(removeFavoriteFeedClient).mockResolvedValue({ message: "ok" });
+		await settle(600);
+		await page.getByRole("button", { name: "Retry" }).click();
+		await settle(100);
+		expect(cardCount()).toBe(MANY.length - 1);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("takes a removal the server has no record of as done", async () => {
+		vi.mocked(removeFavoriteFeedClient).mockRejectedValue(
+			new ConnectError("favorite feed not found", Code.NotFound),
+		);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page
+			.getByRole("button", { name: /^Remove from Favorites/ })
+			.first()
+			.click();
+		await settle(100);
+
+		expect(cardCount()).toBe(MANY.length - 1);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("adds the article back when the removal is undone", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page
+			.getByRole("button", { name: /^Remove from Favorites/ })
+			.first()
+			.click();
+		await page.getByRole("button", { name: "Undo" }).click();
+
+		await expect.poll(cardCount).toBe(MANY.length);
+		await expect
+			.poll(() => vi.mocked(registerFavoriteFeedClient).mock.calls)
+			.toEqual([["https://example.com/clip-1"]]);
+	});
+
+	it("says so when an undone removal cannot be saved", async () => {
+		vi.mocked(registerFavoriteFeedClient).mockRejectedValue(new Error("boom"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page
+			.getByRole("button", { name: /^Remove from Favorites/ })
+			.first()
+			.click();
+		await page.getByRole("button", { name: "Undo" }).click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not put “Clipping 1” back.");
+		expect(cardCount()).toBe(MANY.length - 1);
+
+		vi.mocked(registerFavoriteFeedClient).mockResolvedValue({ message: "ok" });
+		await settle(600);
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect.poll(cardCount).toBe(MANY.length);
+	});
+
+	const remove = (n: number) =>
+		page.getByRole("button", {
+			name: `Remove from Favorites: Clipping ${n}`,
+		});
+
+	it("waits for the add back before removing the same article again", async () => {
+		const adding = Promise.withResolvers<{ message: string }>();
+		vi.mocked(registerFavoriteFeedClient).mockReturnValue(adding.promise);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await remove(1).click();
+		await page.getByRole("button", { name: "Undo" }).click();
+		await settle(600);
+		await remove(1).click();
+		await settle(100);
+		expect(removeFavoriteFeedClient).toHaveBeenCalledTimes(1);
+
+		adding.resolve({ message: "ok" });
+		await expect
+			.poll(() => vi.mocked(removeFavoriteFeedClient).mock.calls.length)
+			.toBe(2);
+		expect(cardCount()).toBe(MANY.length - 1);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("names every article that could not be put back", async () => {
+		vi.mocked(registerFavoriteFeedClient).mockRejectedValue(new Error("boom"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		for (const n of [1, 2]) {
+			await remove(n).click();
+			await page.getByRole("button", { name: "Undo" }).click();
+			await settle(600);
+		}
+
+		expect(
+			page
+				.getByRole("alert")
+				.elements()
+				.map((el) => el.textContent),
+		).toEqual([
+			expect.stringContaining("Could not put “Clipping 1” back."),
+			expect.stringContaining("Could not put “Clipping 2” back."),
+		]);
+	});
+
+	it("keeps the source close under the title, with a row's worth to press", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		const box = (el: Element) => el.getBoundingClientRect();
+		const row = document.querySelector(".entry");
+		const title = row?.querySelector(".t-row");
+		const source = row?.querySelector(".from");
+		if (!row || !title || !source) throw new Error("no row");
+
+		expect(box(source).top - box(title).bottom).toBeLessThanOrEqual(12);
+		expect(box(remove(1).element()).height).toBeGreaterThanOrEqual(44);
+		expect(box(row).height).toBeGreaterThanOrEqual(48);
+		// Pressing the source line opens the article too.
+		const at = box(source);
+		expect(
+			document
+				.elementFromPoint(at.left + 4, at.top + at.height / 2)
+				?.getAttribute("aria-label"),
+		).toBe("Open Clipping 1");
+	});
+
+	it("moves focus to the next row when the removed one had it", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		const first = page
+			.getByRole("button", { name: /^Remove from Favorites/ })
+			.first()
+			.element() as HTMLElement;
+		first.focus();
+		first.click();
+
+		await expect
+			.poll(() => document.activeElement?.getAttribute("aria-label"))
+			.toBe("Open Clipping 2");
+	});
+
+	it("is called Favorites", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("heading", { level: 1, name: "Favorites" }))
+			.toBeInTheDocument();
+		expect(document.title).toBe("Favorites - Alt");
 	});
 
 	it("opens the unified reader overlay on mobile Details and desktop card click", async () => {
@@ -269,9 +446,7 @@ describe("Clippings File continuity across a rotation", () => {
 		const firstFeed = assertDefined(MANY[0]);
 		const secondFeed = assertDefined(MANY[1]);
 
-		await page
-			.getByRole("button", { name: `Show details for ${firstFeed.title}` })
-			.click();
+		await page.getByRole("button", { name: `Open ${firstFeed.title}` }).click();
 
 		expect(openReaderOverlay).toHaveBeenCalledTimes(1);
 		const mobileCtx = vi.mocked(openReaderOverlay).mock.calls[0]?.[0];

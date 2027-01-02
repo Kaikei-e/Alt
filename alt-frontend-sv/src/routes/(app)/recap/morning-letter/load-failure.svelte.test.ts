@@ -73,7 +73,7 @@ describe("Morning Letter page when a request fails", () => {
 				.element(page.getByText("Could not load the Morning Letter."))
 				.toBeInTheDocument();
 			expect(
-				page.getByText("Letter Not Yet Published").elements(),
+				page.getByText("Today's letter is not written yet.").elements(),
 			).toHaveLength(0);
 			expect(getLatestLetter).not.toHaveBeenCalled();
 
@@ -89,7 +89,7 @@ describe("Morning Letter page when a request fails", () => {
 		await render(Page);
 
 		await expect
-			.element(page.getByText("Letter Not Yet Published"))
+			.element(page.getByText("Today's letter is not written yet."))
 			.toBeInTheDocument();
 		expect(getLatestLetter).not.toHaveBeenCalled();
 	});
@@ -119,7 +119,7 @@ describe("Morning Letter page when a request fails", () => {
 		);
 
 		await render(Page);
-		await page.getByRole("button", { name: "Generate today's letter" }).click();
+		await page.getByRole("button", { name: "Write it now" }).click();
 
 		await expect
 			.element(page.getByRole("alert"))
@@ -181,5 +181,64 @@ describe("Morning Letter page when a request fails", () => {
 			.toBeInTheDocument();
 		await vi.waitFor(() => expect(getLetterEnrichment).toHaveBeenCalled());
 		expect(page.getByRole("alert").elements()).toHaveLength(0);
+	});
+
+	it("offers the other ways in while there is no letter", async () => {
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("link", { name: "3-Day Recap" }))
+			.toHaveAttribute("href", "/recap");
+		await expect
+			.element(page.getByRole("link", { name: "Today" }))
+			.toHaveAttribute("href", "/today");
+	});
+
+	it("keeps the focus in reach when a retry brings the letter", async () => {
+		pageState.data = { letter: null, requestedDate: null, error: true };
+		vi.mocked(getLatestLetter).mockResolvedValueOnce(LETTER);
+
+		await render(Page);
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect
+			.element(page.getByText("Compilers got faster."))
+			.toBeInTheDocument();
+		await expect.poll(() => document.activeElement?.tagName).toBe("H1");
+	});
+
+	it("keeps the focus in the sources when they are asked for again", async () => {
+		pageState.data = { letter: LETTER, requestedDate: null };
+		vi.mocked(getLetterSources)
+			.mockRejectedValueOnce(new Error("upstream"))
+			.mockResolvedValueOnce([]);
+
+		await render(Page);
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect
+			.poll(() => document.activeElement?.textContent)
+			.toBe("Sources");
+	});
+
+	it("offers today's letter, and nothing else, under a date that has none", async () => {
+		pageState.data = { letter: null, requestedDate: "2026-04-03" };
+
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("button", { name: "Write today's letter" }))
+			.toBeVisible();
+		expect(page.getByText("While you wait").elements()).toEqual([]);
+		expect(page.getByRole("textbox").elements()).toEqual([]);
+	});
+
+	it("asks about a letter only where there is one", async () => {
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Today's letter is not written yet."))
+			.toBeInTheDocument();
+		expect(page.getByRole("textbox").elements()).toEqual([]);
 	});
 });

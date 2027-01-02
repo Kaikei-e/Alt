@@ -43,6 +43,7 @@ vi.mock("#lib/api/client/index.js", async (importOriginal) => {
 });
 
 import Page from "./+page.svelte";
+import "../../../../layout.css";
 
 describe("Swipe visual preview page reading telemetry", () => {
 	beforeEach(async () => {
@@ -271,7 +272,9 @@ describe("Swipe visual preview page first card", () => {
 				},
 			},
 		});
-		await expect.element(page.getByText("optimized for mobile")).toBeVisible();
+		await expect
+			.element(page.getByText("Swipe works on a phone."))
+			.toBeVisible();
 		await settle();
 		expect(getText).not.toHaveBeenCalled();
 
@@ -292,7 +295,7 @@ describe("Swipe visual preview page first card", () => {
 		const second = page.getByRole("heading", { name: "Second Card" });
 		await expect.element(second).toBeVisible();
 
-		await page.viewport(851, 393);
+		await page.viewport(1180, 820);
 		await settle();
 		await expect.element(second).toBeVisible();
 		await expect.element(page.getByTestId("dispatch-undo")).toBeEnabled();
@@ -304,5 +307,20 @@ describe("Swipe visual preview page first card", () => {
 		await expect
 			.element(page.getByRole("heading", { name: "First Card" }))
 			.toBeVisible();
+	});
+});
+
+describe("Swipe opened on a wide screen", () => {
+	it("keeps its words off the edge", async () => {
+		await page.viewport(1280, 800);
+		await render(Page, {
+			props: { data: { initialFeeds: [], nextCursor: null } },
+		});
+
+		const heading = page.getByRole("heading", { level: 1 });
+		await expect.element(heading).toBeVisible();
+		expect(heading.element().getBoundingClientRect().x).toBeGreaterThanOrEqual(
+			32,
+		);
 	});
 });

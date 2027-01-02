@@ -1,0 +1,13 @@
+/* One operational record: its state, then what it is and when. */
+.ops-rows > li {
+	display: grid;
+	grid-template-columns: 6rem minmax(0, 1fr);
+	align-items: start;
+	gap: var(--space-1) var(--space-3);
+	padding: var(--space-3) 0;
+	border-bottom: var(--rule-row) solid var(--surface-border);
+	overflow-wrap: anywhere;
+}
+.ops-rows > li > div {
+	min-width: 0;
+}

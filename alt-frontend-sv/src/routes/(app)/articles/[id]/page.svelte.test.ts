@@ -156,6 +156,15 @@ const connectError = (
 		headers,
 	);
 
+// On a narrow screen Read today and Fetch live behind More.
+async function openMore() {
+	const more = testPage.getByRole("button", { name: "More", exact: true });
+	await expect.element(more).toBeInTheDocument();
+	if (more.element().getAttribute("aria-expanded") === "false") {
+		await more.click();
+	}
+}
+
 describe("Article page fetch button", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -170,9 +179,10 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toBeInTheDocument();
-		await expect.element(button).toHaveTextContent("Fetching...");
+		await expect.element(button).toHaveTextContent("Fetching…");
 		await expect.element(button).toBeDisabled();
 	});
 
@@ -209,7 +219,7 @@ describe("Article page fetch button", () => {
 		).toBeTruthy();
 	});
 
-	it("shows Re-fetch button after successful fetch", async () => {
+	it("offers Fetch again after a successful fetch", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article content</p>",
 			article_id: "a1",
@@ -217,17 +227,19 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 	});
 
-	it("shows destructive Try again button on fetch error", async () => {
+	it("offers Retry on a fetch error", async () => {
 		mockGetFeedContent.mockRejectedValueOnce(new Error("Network error"));
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Try again");
+		await expect.element(button).toHaveTextContent("Retry fetch");
 	});
 
 	it("calls getFeedContentOnTheFlyClient with forceRefresh on re-fetch", async () => {
@@ -242,8 +254,9 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 
 		await button.click();
 
@@ -266,8 +279,9 @@ describe("Article page fetch button", () => {
 
 		await renderPage();
 
+		await openMore();
 		const button = testPage.getByTestId("fetch-button");
-		await expect.element(button).toHaveTextContent("Re-fetch");
+		await expect.element(button).toHaveTextContent("Fetch again");
 
 		await button.click();
 
@@ -284,7 +298,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		currentPageURL = new URL(DEFAULT_PAGE_URL);
 	});
 
-	it("renders editorial masthead with page-kicker role and article title", async () => {
+	it("renders the masthead with the article title as its heading", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article body</p>",
 			article_id: "a1",
@@ -294,7 +308,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 
 		const masthead = testPage.getByTestId("article-masthead");
 		await expect.element(masthead).toBeInTheDocument();
-		await expect.element(masthead).toHaveAttribute("data-role", "page-kicker");
+		await expect
+			.element(masthead.getByRole("heading", { level: 1 }))
+			.toBeInTheDocument();
 		await expect.element(masthead).toMatchTextContent("Test Article");
 	});
 
@@ -316,7 +332,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		expect(offenders.length).toBe(0);
 	});
 
-	it("renders AI SUMMARY kicker when summary is present", async () => {
+	it("says Alt wrote the summary", async () => {
 		summarizerOverride = {
 			summary: "Condensed bullet list",
 			buttonState: "success",
@@ -330,7 +346,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 
 		const summary = testPage.getByTestId("ai-summary");
 		await expect.element(summary).toBeInTheDocument();
-		await expect.element(summary).toMatchTextContent("AI SUMMARY");
+		await expect.element(summary).toMatchTextContent("Summary by Alt");
 		await expect.element(summary).toMatchTextContent("Condensed bullet list");
 	});
 
@@ -354,7 +370,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 			.toMatchTextContent("Half a sentence before the stream");
 		await expect
 			.element(testPage.getByTestId("summary-interrupted"))
-			.toMatchTextContent("Stream interrupted. Summary may be incomplete.");
+			.toMatchTextContent(
+				"Could not finish the summary. What is shown is incomplete.",
+			);
 	});
 
 	it("shows the summarize error on its own when no text arrived", async () => {
@@ -371,7 +389,9 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await renderPage();
 
 		const alert = testPage.getByRole("alert");
-		await expect.element(alert).toMatchTextContent("SUMMARIZE ERROR");
+		await expect
+			.element(alert)
+			.toMatchTextContent("Could not summarize this article.");
 		await expect
 			.element(alert)
 			.toMatchTextContent("Failed to generate summary");
@@ -398,7 +418,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 		).toBeNull();
 	});
 
-	it("exposes icon-only actions with accessible labels on mobile", async () => {
+	it("names every action in words on mobile", async () => {
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Article body</p>",
 			article_id: "a1",
@@ -407,14 +427,15 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await renderPage();
 
 		await expect
-			.element(testPage.getByRole("button", { name: /back to today/i }))
+			.element(testPage.getByRole("link", { name: "Today", exact: true }))
 			.toBeInTheDocument();
+		await openMore();
 		await expect
 			.element(testPage.getByTestId("fetch-button"))
-			.toHaveAttribute("aria-label");
+			.toHaveAccessibleName("Fetch again");
 		await expect
 			.element(testPage.getByTestId("summarize-button"))
-			.toHaveAttribute("aria-label");
+			.toHaveAccessibleName("Summarize");
 		await expect
 			.element(testPage.getByRole("link", { name: /open original/i }))
 			.toBeInTheDocument();
@@ -566,7 +587,7 @@ describe("Article page content states", () => {
 		await expect
 			.element(failed)
 			.toMatchTextContent(
-				"Source content is temporarily unavailable. Please try again shortly.",
+				"Could not load the full text. The source is temporarily unavailable.",
 			);
 		// ADR-000959 §6: the backend's prose must not reach the reader.
 		await expect.element(failed).not.toMatchTextContent("circuit breaker");
@@ -823,11 +844,14 @@ describe("Article page reading session recording", () => {
 			.element(testPage.getByText("Standalone queue toggle."))
 			.toBeInTheDocument();
 
+		await openMore();
 		const toggleBtn = testPage.getByTestId("read-today-toggle-button");
 		await expect.element(toggleBtn).toHaveAccessibleName("Read today");
 		await toggleBtn.click();
 
-		await expect.element(toggleBtn).toHaveAccessibleName("In Read today");
+		await expect
+			.element(toggleBtn)
+			.toHaveAccessibleName("Remove from Read today");
 		expect(queueArticle).toHaveBeenCalledWith(expect.anything(), {
 			articleId: READ_PAGE_ID,
 			surface: ReadingSurface.ARTICLE_PAGE,
@@ -857,5 +881,190 @@ describe("Article page reading session recording", () => {
 			.element(testPage.getByTestId("summarize-unavailable-note"))
 			.toHaveTextContent("This source is for reading only.");
 		expect(mockSummarize).not.toHaveBeenCalled();
+	});
+});
+
+describe("Article page next article", () => {
+	const ids = [
+		"01938e82-7c00-7a7b-9b10-00000000000a",
+		"01938e82-7c00-7a7b-9b10-00000000000b",
+		"01938e82-7c00-7a7b-9b10-00000000000c",
+	] as const;
+
+	const queued = (articleId: string, index: number) => ({
+		articleId,
+		title: `Queued ${index + 1}`,
+		url: `https://example.com/q${index + 1}`,
+		sourceName: "example.com",
+		imageUrl: "",
+		queuedAt: new Date(),
+		expiresAt: new Date(Date.now() + 3600_000),
+	});
+
+	const visit = (articleId: string, path: string) => {
+		currentArticleId = articleId;
+		currentPageURL = new URL(
+			`http://localhost/articles/${articleId}?url=https%3A%2F%2Fexample.com%2F${path}&title=${path}`,
+		);
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: ids.map((id, index) => queued(id, index)),
+			cap: 7,
+			readCountSince: 0,
+		});
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Body.</p>",
+			article_id: "",
+		});
+	});
+
+	const next = () => testPage.getByTestId("reader-next-article");
+
+	it("offers the article after this one, not the one before", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+
+		await expect.element(next()).toMatchTextContent("Queued 3");
+	});
+
+	it("offers nothing after the last article", async () => {
+		visit(ids[2], "q3");
+		await renderPage();
+		await expect
+			.element(testPage.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("q3");
+		await expect.poll(() => readTodayQueue.items.length).toBe(3);
+
+		await expect.element(next()).not.toBeInTheDocument();
+	});
+
+	it("starts from the first when this article is not in the queue", async () => {
+		visit("01938e82-7c00-7a7b-9b10-00000000000f", "elsewhere");
+		await renderPage();
+
+		await expect.element(next()).toMatchTextContent("Queued 1");
+	});
+
+	const serve = (listedIds: readonly string[]) =>
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: listedIds.map((id) =>
+				queued(id, [...ids, fourth].indexOf(id as (typeof ids)[number])),
+			),
+			cap: 7,
+			readCountSince: 0,
+		});
+	const fourth = "01938e82-7c00-7a7b-9b10-00000000000e";
+
+	it("still offers what came after an article that left the queue once read", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+		await expect.element(next()).toMatchTextContent("Queued 3");
+
+		serve([ids[0], ids[2]]);
+		await readTodayQueue.refresh();
+
+		await expect.poll(() => readTodayQueue.items.length).toBe(2);
+		await expect.element(next()).toMatchTextContent("Queued 3");
+		await expect
+			.element(testPage.getByRole("banner"))
+			.toMatchTextContent("2 of 3");
+	});
+
+	it("passes over a remembered article that has left as well", async () => {
+		serve([...ids, fourth]);
+		visit(ids[1], "q2");
+		await renderPage();
+		await expect.element(next()).toMatchTextContent("Queued 3");
+
+		serve([ids[0], fourth]);
+		await readTodayQueue.refresh();
+
+		await expect.element(next()).toMatchTextContent("Queued 4");
+	});
+
+	it("puts the focus on the new title after Read next", async () => {
+		visit(ids[1], "q2");
+		vi.mocked(goto).mockImplementationOnce(async () => {
+			visit(ids[2], "q3");
+		});
+		await renderPage();
+
+		await next().getByRole("button", { name: "Read next" }).click();
+
+		const title = testPage.getByRole("heading", { level: 1, name: "q3" });
+		await expect.element(title).toHaveFocus();
+	});
+
+	it("sets the next title large beside a body", async () => {
+		visit(ids[1], "q2");
+		await renderPage();
+
+		const title = next().getByText("Queued 3");
+		await expect.element(title).toHaveClass("t-title");
+	});
+});
+
+describe("Article page once it has been read to the end", () => {
+	it("says Finished in the back row", async () => {
+		vi.clearAllMocks();
+		currentArticleId = "01938e82-7c00-7a7b-9b10-00000000000d";
+		currentPageURL = new URL(
+			`http://localhost/articles/${currentArticleId}?url=https%3A%2F%2Fexample.com%2Flong&title=Long`,
+		);
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>A paragraph.</p>".repeat(100),
+			article_id: currentArticleId,
+		});
+		await testPage.viewport(390, 700);
+		await renderPage();
+		const banner = testPage.getByRole("banner");
+		await expect.element(banner).toMatchTextContent("min");
+		expect(banner.element().textContent).not.toContain("Finished");
+
+		testPage
+			.getByTestId("article-content-surface")
+			.element()
+			.querySelector(".reading-end-sentinel")
+			?.scrollIntoView({ block: "center" });
+
+		await expect.element(banner).toMatchTextContent(/Finished · \d+ min/);
+	});
+
+	it("does not call an article that fits on the screen finished", async () => {
+		vi.clearAllMocks();
+		currentArticleId = "01938e82-7c00-7a7b-9b10-0000000000aa";
+		currentPageURL = new URL(
+			`http://localhost/articles/${currentArticleId}?url=https%3A%2F%2Fexample.com%2Fshort&title=Short`,
+		);
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [
+				{
+					articleId: currentArticleId,
+					title: "Short",
+					url: "https://example.com/short",
+					sourceName: "example.com",
+					imageUrl: "",
+					queuedAt: new Date(),
+					expiresAt: new Date(Date.now() + 3600_000),
+				},
+			],
+			cap: 7,
+			readCountSince: 0,
+		});
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Short.</p>",
+			article_id: currentArticleId,
+		});
+		await testPage.viewport(390, 900);
+		await renderPage();
+		await readTodayQueue.refresh();
+
+		const banner = testPage.getByRole("banner");
+		await expect.element(banner).toMatchTextContent("1 of 1");
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(banner.element().textContent).not.toContain("Finished");
 	});
 });

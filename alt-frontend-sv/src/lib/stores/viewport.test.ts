@@ -9,8 +9,8 @@ import { BREAKPOINT_REM, isDesktop, isMobile } from "./viewport.svelte";
  * guessing desktop and making every phone hydrate into a swap.
  */
 describe("viewport (SSR / no window)", () => {
-	it("exports the TailwindCSS `md` breakpoint", () => {
-		expect(BREAKPOINT_REM).toBe(48);
+	it("exports the TailwindCSS `lg` breakpoint", () => {
+		expect(BREAKPOINT_REM).toBe(64);
 	});
 
 	it("falls back to mobile-first when there is no window to measure", () => {

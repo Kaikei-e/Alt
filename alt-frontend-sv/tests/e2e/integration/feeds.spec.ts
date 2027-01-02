@@ -9,7 +9,9 @@ test.describe("Feeds Integration", () => {
 		await page.goto("./feeds");
 
 		// Wait for actual data to load (no mocks)
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 
@@ -23,7 +25,9 @@ test.describe("Feeds Integration", () => {
 
 	test("feed detail modal opens with real data", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 
@@ -44,7 +48,9 @@ test.describe("Feeds Integration", () => {
 
 	test("search returns results from real Meilisearch", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 

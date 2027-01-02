@@ -28,9 +28,9 @@ test.describe("Desktop Feeds - StreamSummarize", () => {
 		await feedsPage.waitForFeedsLoaded();
 		await feedsPage.selectFeed("AI Trends");
 
-		await expect(
-			page.getByRole("button", { name: /re-fetch article/i }),
-		).toBeVisible({ timeout: 10_000 });
+		await expect(page.getByRole("button", { name: "Fetch again" })).toBeVisible(
+			{ timeout: 10_000 },
+		);
 
 		await feedsPage.summarizeButton.click();
 
@@ -47,7 +47,7 @@ test.describe("Desktop Feeds - StreamSummarize", () => {
 			),
 		).toBeVisible({ timeout: 10_000 });
 		await expect(
-			page.getByRole("button", { name: /re-summarize/i }),
+			page.getByRole("button", { name: "Summarize again" }),
 		).toBeVisible();
 	});
 
@@ -78,9 +78,9 @@ test.describe("Desktop Feeds - StreamSummarize", () => {
 		await feedsPage.waitForFeedsLoaded();
 		await feedsPage.selectFeed("AI Trends");
 
-		await expect(
-			page.getByRole("button", { name: /re-fetch article/i }),
-		).toBeVisible({ timeout: 10_000 });
+		await expect(page.getByRole("button", { name: "Fetch again" })).toBeVisible(
+			{ timeout: 10_000 },
+		);
 
 		await expect(feedsPage.summarizeButton).toBeVisible();
 		await expect(feedsPage.summarizeButton).toBeDisabled();

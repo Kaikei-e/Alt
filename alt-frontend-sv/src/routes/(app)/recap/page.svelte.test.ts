@@ -21,12 +21,9 @@ import {
 	type RecapSearchResultItem,
 	searchRecaps,
 } from "#lib/connect/index.js";
-import {
-	createLoadingStore,
-	LOADING_STORE_KEY,
-} from "#lib/stores/loading.svelte.js";
 import { goto } from "$app/navigation";
 import { page as appPage } from "$app/state";
+import "../../layout.css";
 import Page from "./+page.svelte";
 
 const VIEWPORTS = [
@@ -57,10 +54,6 @@ const RECAP = {
 /** What `goto` moves; the app itself only ever reads it. */
 const address = appPage.url as unknown as URL;
 
-/** The root layout provides this store to every page. */
-const layoutContext = () =>
-	new Map([[LOADING_STORE_KEY, createLoadingStore()]]);
-
 describe("Recap page", () => {
 	beforeEach(() => {
 		vi.mocked(getThreeDayRecap).mockReset();
@@ -79,21 +72,21 @@ describe("Recap page", () => {
 				.mockResolvedValueOnce(RECAP);
 
 			await page.viewport(width, height);
-			await render(Page, { context: layoutContext() });
+			await render(Page);
 
 			await expect
-				.element(page.getByText("Error loading recap"))
+				.element(page.getByText("Could not load the recap."))
 				.toBeInTheDocument();
-			expect(
-				page.getByText("No recap data available yet").elements(),
-			).toHaveLength(0);
+			expect(page.getByText("No recap yet.").elements()).toHaveLength(0);
 
 			await page.getByRole("button", { name: "Retry" }).click();
 
 			await expect
 				.element(page.getByText("Compilers got faster.").first())
 				.toBeInTheDocument();
-			expect(page.getByText("Error loading recap").elements()).toHaveLength(0);
+			expect(
+				page.getByText("Could not load the recap.").elements(),
+			).toHaveLength(0);
 		},
 	);
 
@@ -103,12 +96,16 @@ describe("Recap page", () => {
 		);
 
 		await page.viewport(1280, 800);
-		await render(Page, { context: layoutContext() });
+		await render(Page);
 
+		await expect.element(page.getByText("No recap yet.")).toBeInTheDocument();
+		expect(page.getByText("Could not load the recap.").elements()).toHaveLength(
+			0,
+		);
+		// This screen is the only way to the topic cards.
 		await expect
-			.element(page.getByText("No recap data available"))
-			.toBeInTheDocument();
-		expect(page.getByText("Error loading recap").elements()).toHaveLength(0);
+			.element(page.getByRole("link", { name: "Topic Cards" }))
+			.toHaveAttribute("href", "/recap/cards");
 	});
 
 	const found = (genre: string): RecapSearchResultItem => ({
@@ -128,7 +125,7 @@ describe("Recap page", () => {
 			vi.mocked(searchRecaps).mockResolvedValue([found("Technology")]);
 
 			await page.viewport(width, height);
-			await render(Page, { context: layoutContext() });
+			await render(Page);
 
 			await expect
 				.element(page.getByText("What happened in Technology."))
@@ -149,7 +146,7 @@ describe("Recap page", () => {
 				.mockResolvedValueOnce([found("Technology")])
 				.mockResolvedValueOnce([found("Science")]);
 			await page.viewport(width, height);
-			await render(Page, { context: layoutContext() });
+			await render(Page);
 
 			const box = page.getByRole("textbox");
 			await box.fill("");
@@ -173,9 +170,9 @@ describe("Recap page", () => {
 			.mockRejectedValueOnce(new Error("The line dropped"))
 			.mockResolvedValueOnce([found("Technology")]);
 		await page.viewport(393, 851);
-		await render(Page, { context: layoutContext() });
+		await render(Page);
 		await expect
-			.element(page.getByText("Failed to search recaps."))
+			.element(page.getByText("Could not search recaps."))
 			.toBeVisible();
 
 		await page.getByRole("textbox").click();
@@ -192,7 +189,7 @@ describe("Recap page", () => {
 			.mockReturnValueOnce(older.promise)
 			.mockResolvedValueOnce([found("Newer")]);
 		await page.viewport(1280, 800);
-		await render(Page, { context: layoutContext() });
+		await render(Page);
 
 		await page.getByRole("textbox").fill("newer");
 		await userEvent.keyboard("{Enter}");
@@ -215,7 +212,7 @@ describe("Recap page", () => {
 			vi.mocked(searchRecaps).mockResolvedValue([found("Technology")]);
 			vi.mocked(getThreeDayRecap).mockResolvedValue(RECAP);
 			await page.viewport(width, height);
-			await render(Page, { context: layoutContext() });
+			await render(Page);
 
 			await page.getByRole("button", { name: "Back to latest" }).click();
 			await expect
@@ -226,19 +223,184 @@ describe("Recap page", () => {
 		},
 	);
 
-	it("takes the loading cover away when the phone is turned upright meanwhile", async () => {
+	const TWO = {
+		...RECAP,
+		genres: [
+			{
+				...RECAP.genres[0],
+				genre: "software_dev",
+				summary: "コンパイラが速くなった\n要点のひとつ目。\n要点のふたつ目。",
+				bullets: ["要点のひとつ目。", "要点のふたつ目。"],
+			},
+			{
+				...RECAP.genres[0],
+				genre: "science",
+				summary: "高さの差を測り直した\n時計を二つ使った。",
+				bullets: ["時計を二つ使った。"],
+			},
+		],
+	} as typeof RECAP;
+
+	const lead = () => page.getByRole("heading", { level: 2 }).first();
+
+	it.each(VIEWPORTS)(
+		"names the window and offers the ways onward on $name",
+		async ({ width, height }) => {
+			vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+			await page.viewport(width, height);
+			await render(Page);
+
+			await expect.element(lead()).toHaveTextContent("コンパイラが速くなった");
+			await expect
+				.element(page.getByRole("heading", { level: 1 }))
+				.toHaveTextContent("3-Day Recap");
+			await expect.element(page.getByText(/Apr 4.* – Apr 7/)).toBeVisible();
+			await expect.element(page.getByText(/12 articles/)).toBeVisible();
+			for (const [name, href] of [
+				["Topic Cards", "/recap/cards"],
+				["Search recaps", "/search"],
+			] as const)
+				await expect
+					.element(page.getByRole("link", { name }))
+					.toHaveAttribute("href", href);
+		},
+	);
+
+	it("lists the other topics on a phone and leads with the one pressed", async () => {
+		vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+		await page.viewport(393, 851);
+		await render(Page);
+
+		await page.getByRole("button", { name: /高さの差を測り直した/ }).click();
+
+		await expect.element(lead()).toHaveTextContent("高さの差を測り直した");
+		await expect.poll(() => document.activeElement?.tagName).toBe("H2");
+		await expect
+			.element(page.getByRole("button", { name: /コンパイラが速くなった/ }))
+			.toBeVisible();
+	});
+
+	it("keeps the chosen topic when the screen is turned", async () => {
+		vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		const chosen = page.getByRole("button", { name: /^Science/ });
+		await chosen.click();
+		await expect.element(chosen).toHaveAttribute("aria-current", "true");
+		await expect.element(lead()).toHaveTextContent("高さの差を測り直した");
+
+		await page.viewport(393, 851);
+		await expect.element(lead()).toHaveTextContent("高さの差を測り直した");
+		expect(getThreeDayRecap).toHaveBeenCalledTimes(1);
+	});
+
+	it.each(VIEWPORTS)(
+		"opens on the genre the address names on $name",
+		async ({ width, height }) => {
+			address.href = "http://localhost/recap?genre=science";
+			vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+			await page.viewport(width, height);
+			await render(Page);
+
+			await expect.element(lead()).toHaveTextContent("高さの差を測り直した");
+		},
+	);
+
+	it("moves the focus to the recap when a retry brings it back", async () => {
+		vi.mocked(getThreeDayRecap)
+			.mockRejectedValueOnce(new ConnectError("upstream", Code.Internal))
+			.mockResolvedValueOnce(TWO);
+		await page.viewport(393, 851);
+		await render(Page);
+
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect.poll(() => document.activeElement?.tagName).toBe("H2");
+	});
+
+	it("shows the recap when the phone is turned upright while it loads", async () => {
 		const answer = Promise.withResolvers<typeof RECAP>();
 		vi.mocked(getThreeDayRecap).mockReturnValueOnce(answer.promise);
-		const store = createLoadingStore();
-		await page.viewport(851, 393);
-		await render(Page, { context: new Map([[LOADING_STORE_KEY, store]]) });
-		await expect.poll(() => store.isDesktopLoading).toBe(true);
+		await page.viewport(1180, 820);
+		await render(Page);
+		await expect.element(page.getByRole("status")).toBeVisible();
 
 		await page.viewport(393, 851);
 		answer.resolve(RECAP);
 		await expect
 			.element(page.getByText("Compilers got faster.").first())
 			.toBeVisible();
-		expect(store.isDesktopLoading).toBe(false);
+		expect(page.getByRole("status").elements()).toEqual([]);
 	});
+
+	it("tells apart the topics that share a name", async () => {
+		const first = RECAP.genres[0] as (typeof RECAP.genres)[number];
+		vi.mocked(getThreeDayRecap).mockResolvedValue({
+			...RECAP,
+			genres: [
+				{
+					...first,
+					genre: "software_dev_001",
+					summary: `${"A very long headline about compilers ".repeat(3)}\nA.`,
+					articleCount: 12,
+				},
+				{ ...first, genre: "software_dev_002", summary: "Databases\nB." },
+				{ ...first, genre: "science", summary: "Towers\nC." },
+			],
+		});
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await expect
+			.element(
+				page.getByRole("button", {
+					name: /^Software dev A very long headline/,
+				}),
+			)
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: /^Software dev Databases/ }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole("button", { name: /^Science/ }))
+			.not.toHaveTextContent("Towers");
+		for (const row of page
+			.getByRole("button", { name: /article/ })
+			.elements()) {
+			const count = row.lastElementChild as HTMLElement;
+			const line = Number.parseFloat(getComputedStyle(count).lineHeight);
+			expect(count.getBoundingClientRect().height).toBeLessThan(line * 1.5);
+		}
+	});
+
+	it("leaves the focus ring room inside the topic list", async () => {
+		vi.mocked(getThreeDayRecap).mockResolvedValue(TWO);
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		const row = page.getByRole("button", { name: /^Science/ });
+		await expect.element(row).toBeVisible();
+		const button = row.element().getBoundingClientRect();
+		const column = row.element().closest(".index")?.getBoundingClientRect();
+
+		expect(button.left - (column?.left ?? 0)).toBeGreaterThanOrEqual(4);
+		expect((column?.right ?? 0) - button.right).toBeGreaterThanOrEqual(4);
+	});
+
+	it.each(VIEWPORTS)(
+		"moves the focus to the screen's name when a retry finds nothing on $name",
+		async ({ width, height }) => {
+			vi.mocked(getThreeDayRecap)
+				.mockRejectedValueOnce(new ConnectError("upstream", Code.Internal))
+				.mockRejectedValueOnce(new ConnectError("none", Code.NotFound));
+			await page.viewport(width, height);
+			await render(Page);
+
+			await page.getByRole("button", { name: "Retry" }).click();
+
+			await expect.element(page.getByText("No recap yet.")).toBeVisible();
+			await expect.poll(() => document.activeElement?.tagName).toBe("H1");
+		},
+	);
 });

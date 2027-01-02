@@ -6,36 +6,30 @@ let { pathname }: { pathname: string } = $props();
 const activeIndex = $derived(getActiveTabIndex(pathname));
 </script>
 
-<nav
-	aria-label="Main navigation"
-	class="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-5 border-t border-[var(--nav-border-top)] bg-[var(--nav-bg)]"
-	style="padding-bottom: env(safe-area-inset-bottom, 0px); touch-action: manipulation; box-shadow: 0 50px 0 0 var(--nav-bg);"
->
+<nav aria-label="Main navigation" class="a-tabs bar">
 	{#each NAV_TABS as tab, i}
-		{@const isActive = activeIndex === i}
-		<a
-			href={tab.href}
-			aria-current={isActive ? "page" : undefined}
-			aria-label={tab.label}
-			data-active={isActive}
-			class="flex h-11 flex-col items-center justify-center gap-px"
-		>
-			<tab.icon
-				size={18}
-				strokeWidth={isActive ? 2.5 : 1.8}
-				class={isActive
-					? "text-[var(--nav-active-icon)]"
-					: "text-[var(--nav-inactive-icon)]"}
-			/>
-			<span
-				class="text-[10px] leading-none"
-				class:font-semibold={isActive}
-				class:text-[var(--nav-label-active)]={isActive}
-				class:font-normal={!isActive}
-				class:text-[var(--nav-label-inactive)]={!isActive}
-			>
-				{tab.label}
-			</span>
+		<a href={tab.href} aria-current={activeIndex === i ? "page" : undefined}>
+			<tab.icon size={20} strokeWidth={1.8} aria-hidden="true" />
+			{tab.label}
 		</a>
 	{/each}
 </nav>
+
+<style>
+	.bar {
+		position: fixed;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		z-index: 50;
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+	}
+
+	/* Paper below the bar, for the strip iOS uncovers while it bounces. */
+	.bar::after {
+		content: "";
+		position: absolute;
+		inset: 100% 0 -50px;
+		background: var(--surface-bg);
+	}
+</style>

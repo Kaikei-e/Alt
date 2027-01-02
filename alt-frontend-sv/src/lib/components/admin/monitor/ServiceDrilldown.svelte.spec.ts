@@ -56,7 +56,7 @@ describe("ServiceDrilldown", () => {
 		});
 		expect(screen.container.textContent).toContain("Targets up · RED unknown");
 		expect(screen.container.textContent).toContain(
-			"NO DATA — request metrics unavailable.",
+			"No data: request metrics unavailable.",
 		);
 		expect(screen.container.textContent).not.toContain(
 			"All thresholds passing",

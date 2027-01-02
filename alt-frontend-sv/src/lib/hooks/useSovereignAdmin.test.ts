@@ -147,6 +147,20 @@ describe("useSovereignAdmin", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("is not loaded until a snapshot has arrived", async () => {
+		const fetcher = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("network failed"))
+			.mockResolvedValueOnce(sampleSnapshot);
+		const admin = useSovereignAdmin(fetcher);
+
+		await admin.fetchData();
+		expect(admin.loaded).toBe(false);
+
+		await admin.fetchData();
+		expect(admin.loaded).toBe(true);
+	});
+
 	it("preserves existing state and records error when fetchData or runRetention fails", async () => {
 		const fetcher = vi
 			.fn()
@@ -169,8 +183,16 @@ describe("useSovereignAdmin", () => {
 		vi.stubGlobal("fetch", fetchMock);
 
 		await admin.runRetention(true);
-		expect(admin.error?.message).toBe("Retention lock held");
+		expect(admin.actionError).toEqual({
+			kind: "retention-dry",
+			what: "run the retention dry run",
+			reason: "Retention lock held",
+		});
+		expect(admin.error?.message).toBe("Sovereign metrics unreachable");
 		expect(admin.acting).toBe(false);
+		expect(admin.running).toBeNull();
+		admin.dismissActionError();
+		expect(admin.actionError).toBeNull();
 
 		vi.unstubAllGlobals();
 	});

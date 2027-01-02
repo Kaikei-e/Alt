@@ -35,7 +35,10 @@ test("coming back from a source shows the conversation without asking again", as
 	await expect(page.getByText(ANSWER)).toBeVisible();
 	await expect(page).toHaveURL(/\/augur\/conv-9$/);
 
-	await page.getByRole("link", { name: "History", exact: true }).click();
+	await page
+		.getByRole("main")
+		.getByRole("link", { name: "History", exact: true })
+		.click();
 	await expect(page).toHaveURL(/\/augur\/history$/);
 	await page.goBack();
 

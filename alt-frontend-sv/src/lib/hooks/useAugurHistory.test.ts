@@ -111,7 +111,8 @@ describe("useAugurHistory", () => {
 
 		// Rolled back to original snapshot and errorMessage set
 		expect(history.conversations.map((c) => c.id)).toEqual(["c-1", "c-2"]);
-		expect(history.errorMessage).toBe("Delete RPC failed");
+		// The list itself was read fine, so a failed delete is not its error.
+		expect(history.errorMessage).toBe("");
 	});
 
 	it("lists a conversation once when a new one pushed it onto the next page", async () => {

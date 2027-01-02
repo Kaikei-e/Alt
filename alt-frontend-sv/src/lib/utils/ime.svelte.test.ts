@@ -1,7 +1,6 @@
 // The Enter that confirms a Japanese conversion must not send. Safari does not mark it `isComposing`, only with the legacy key code 229.
-import { flushSync } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 const { pageState, send } = vi.hoisted(() => ({
@@ -41,8 +40,7 @@ vi.mock("#lib/api/client/feeds.js", async (importOriginal) => ({
 }));
 
 import AugurChat from "#lib/components/desktop/augur/AugurChat.svelte";
-import DesktopLetterChat from "#lib/components/desktop/morning-letter/MorningLetterChat.svelte";
-import MobileLetterChat from "#lib/components/mobile/morning-letter/MorningLetterChat.svelte";
+import LetterChat from "#lib/components/morning-letter/MorningLetterChat.svelte";
 import FeedSearch from "../../routes/(app)/feeds/search/+page.svelte";
 import Search from "../../routes/(app)/search/+page.svelte";
 
@@ -51,22 +49,22 @@ const PHONE = 393;
 
 const FIELDS = [
 	["Ask Augur", AugurChat, DESK],
-	["the morning letter on a desktop", DesktopLetterChat, DESK],
-	["the morning letter on a phone", MobileLetterChat, PHONE],
+	["the morning letter on a desktop", LetterChat, DESK],
+	["the morning letter on a phone", LetterChat, PHONE],
 	["/search", Search, DESK],
 	["/feeds/search on a desktop", FeedSearch, DESK],
 	["/feeds/search on a phone", FeedSearch, PHONE],
 ] as const;
 
 function pressEnter(field: Element, mark: object) {
-	field.dispatchEvent(
-		new KeyboardEvent("keydown", {
-			key: "Enter",
-			bubbles: true,
-			cancelable: true,
-			...mark,
-		}),
-	);
+	const event = new KeyboardEvent("keydown", {
+		key: "Enter",
+		bubbles: true,
+		cancelable: true,
+		...mark,
+	});
+	field.dispatchEvent(event);
+	return event;
 }
 
 describe.each(FIELDS)("Enter in %s", (_name, Field, width) => {
@@ -77,19 +75,27 @@ describe.each(FIELDS)("Enter in %s", (_name, Field, width) => {
 
 	it("sends nothing while a conversion is being confirmed, then sends once", async () => {
 		const { container } = await render(Field as typeof AugurChat);
-		container.querySelector<HTMLElement>(".disclosure-toggle")?.click();
-		flushSync();
 		const field = container.querySelector("textarea, input") as HTMLElement;
 		const box = page.elementLocator(field);
 		await box.fill("半導体の動き");
 
-		pressEnter(field, { isComposing: true });
-		pressEnter(field, { keyCode: 229 });
+		const composing = [
+			pressEnter(field, { isComposing: true }),
+			pressEnter(field, { keyCode: 229 }),
+		];
+		// A synthetic press never submits a form, so the field must be seen to refuse it.
+		if (_name.startsWith("/")) {
+			expect(composing.map((event) => event.defaultPrevented)).toEqual([
+				true,
+				true,
+			]);
+		}
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(send).not.toHaveBeenCalled();
 		await expect.element(box).toHaveValue("半導体の動き");
 
-		pressEnter(field, { keyCode: 13 });
+		field.focus();
+		await userEvent.keyboard("{Enter}");
 		await expect.poll(() => send.mock.calls.length).toBe(1);
 	});
 });

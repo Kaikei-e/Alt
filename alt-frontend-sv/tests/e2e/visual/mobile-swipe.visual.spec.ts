@@ -31,7 +31,9 @@ test.describe("Mobile Swipe Visual Regression", () => {
 
 	test("swipe card layout", async ({ page }) => {
 		await page.goto("feeds/swipe");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 15000,
 		});
 

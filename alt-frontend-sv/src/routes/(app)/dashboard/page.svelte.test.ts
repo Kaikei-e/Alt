@@ -17,9 +17,10 @@ vi.mock("#lib/connect/index.js", { spy: true });
 vi.mock("#lib/hooks/useFeedStats.svelte.js", { spy: true });
 
 import Page from "./+page.svelte";
+import "../../layout.css";
 
-const PORTRAIT = { width: 393, height: 851 };
-const LANDSCAPE = { width: 851, height: 393 };
+const PORTRAIT = { width: 820, height: 1180 };
+const LANDSCAPE = { width: 1180, height: 820 };
 
 /** The media query listener fires off a browser event, so yield a frame. */
 async function settle() {
@@ -30,6 +31,7 @@ describe("Dashboard page", () => {
 	beforeEach(() => {
 		vi.mocked(goto).mockReset();
 		vi.mocked(goto).mockImplementation(async () => {});
+		vi.mocked(getFeedsWithCursorClient).mockReset();
 		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
 			data: [],
 			next_cursor: undefined,
@@ -37,6 +39,7 @@ describe("Dashboard page", () => {
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);
+		vi.mocked(getThreeDayRecap).mockReset();
 		vi.mocked(getThreeDayRecap).mockResolvedValue(
 			null as unknown as Awaited<ReturnType<typeof getThreeDayRecap>>,
 		);
@@ -51,54 +54,56 @@ describe("Dashboard page", () => {
 		});
 	});
 
-	it("sends a phone-sized arrival to Today", async () => {
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+	it.each([
+		["a phone", PORTRAIT],
+		["a desk", LANDSCAPE],
+	])(
+		"is read in place on %s, under the same name as the menu",
+		async (_, size) => {
+			await page.viewport(size.width, size.height);
+			await render(Page);
+			await settle();
+
+			await expect
+				.element(page.getByRole("heading", { level: 1, name: "Daily Pulse" }))
+				.toBeInTheDocument();
+			await expect
+				.element(page.getByRole("heading", { name: "New and unread" }))
+				.toBeInTheDocument();
+			expect(getFeedsWithCursorClient).toHaveBeenCalledWith(undefined, 5);
+			expect(getThreeDayRecap).toHaveBeenCalledOnce();
+			expect(goto).not.toHaveBeenCalled();
+			expect(document.title).toBe("Daily Pulse - Alt");
+		},
+	);
+
+	it("starts both columns on one line on a desktop screen", async () => {
+		await page.viewport(1280, 800);
 		await render(Page);
 		await settle();
 
-		expect(goto).toHaveBeenCalledWith("/today", { replace: true });
+		const left = page.getByText("No recap yet.").element();
+		const right = page
+			.getByRole("heading", { name: "New and unread" })
+			.element();
+		const top = (el: Element) => el.getBoundingClientRect().top;
+		const first = left.closest(".first")?.firstElementChild as Element;
+		const head = right.parentElement as Element;
+		expect(Math.abs(top(head) - top(first))).toBeLessThanOrEqual(25);
+		expect(getComputedStyle(head.parentElement as Element).paddingTop).toBe(
+			"0px",
+		);
 	});
 
-	it("renders the brief when the app opens at a desktop width", async () => {
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await render(Page);
-
-		await expect
-			.element(page.getByRole("heading", { name: "Editorial Brief" }))
-			.toBeInTheDocument();
-		expect(goto).not.toHaveBeenCalled();
-	});
-
-	it("offers a way out instead of stalling when the phone is rotated upright", async () => {
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		await render(Page);
-		await expect
-			.element(page.getByRole("heading", { name: "Editorial Brief" }))
-			.toBeInTheDocument();
-
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		await settle();
-
-		// The narrow branch used to say "Redirecting…" and lean on the `onMount`
-		// redirect to make that true. `onMount` does not run again for a
-		// rotation, so the sentence became a permanent lie with nothing on
-		// screen to act on. Whatever it says now, it has to be actionable.
-		await expect
-			.element(page.getByRole("link", { name: /go to today/i }))
-			.toBeInTheDocument();
-	});
-
-	it("does not navigate just because the phone was rotated", async () => {
-		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+	it("asks for the recap again on Retry and keeps the other sections", async () => {
+		vi.mocked(getThreeDayRecap).mockRejectedValueOnce(new Error("down"));
 		await render(Page);
 		await settle();
-		expect(goto).not.toHaveBeenCalled();
 
-		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		await settle();
-
-		// A resize is not an arrival: redirecting here would throw away a brief
-		// the reader is part-way through every time a window crossed 768px.
-		expect(goto).not.toHaveBeenCalled();
+		await expect
+			.element(page.getByRole("heading", { name: "Alt so far" }))
+			.toBeInTheDocument();
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect.element(page.getByText("No recap yet.")).toBeInTheDocument();
 	});
 });

@@ -4,7 +4,6 @@ import { BasePage } from "../BasePage";
 
 /**
  * Page Object for Mobile Stats page
- * Alt-Paper "Circulation Ledger" editorial layout
  */
 export class MobileStatsPage extends BasePage {
 	readonly pageTitle: Locator;
@@ -19,10 +18,11 @@ export class MobileStatsPage extends BasePage {
 	constructor(page: Page) {
 		super(page);
 
-		this.pageTitle = page
-			.getByRole("heading", { name: /circulation ledger/i })
-			.first();
-		this.loadingDot = page.locator(".loading-pulse").first();
+		this.pageTitle = page.getByRole("heading", {
+			level: 1,
+			name: "Statistics",
+		});
+		this.loadingDot = page.locator(".a-wait").first();
 
 		this.totalFeeds = page.getByTestId("stat-total-feeds");
 		this.totalArticles = page.getByTestId("stat-total-articles");
@@ -35,6 +35,7 @@ export class MobileStatsPage extends BasePage {
 	}
 
 	async waitForStatsLoaded(): Promise<void> {
+		await expect(this.totalArticles).toBeVisible({ timeout: 15000 });
 		await expect(this.loadingDot).not.toBeVisible({ timeout: 15000 });
 	}
 

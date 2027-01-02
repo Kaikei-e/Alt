@@ -1,170 +1,80 @@
 <script lang="ts">
-import SurfaceStatusBanner from "#lib/components/recap/SurfaceStatusBanner.svelte";
-import type { RecapGenre, RecapSummary } from "#lib/schema/recap.js";
+import { tick } from "svelte";
+import { genreLabel } from "#lib/reading/recap-summary.js";
+import {
+	type RecapTopicGenre,
+	readRecapTopic,
+} from "#lib/reading/recap-topic.js";
+import ArticleRow from "#lib/ui/ArticleRow.svelte";
+import { formatArticles } from "#lib/ui/format.js";
+import Section from "#lib/ui/Section.svelte";
 import SwipeRecapCard from "./SwipeRecapCard.svelte";
 
 interface Props {
-	genres: RecapGenre[];
-	summaryData?: RecapSummary | null;
+	genres: RecapTopicGenre[];
+	activeIndex?: number;
 }
 
-const { genres, summaryData }: Props = $props();
+let { genres, activeIndex = $bindable(0) }: Props = $props();
 
-// State
-let activeIndex = $state(0);
-
-// Derived
 const activeGenre = $derived(genres[activeIndex]);
-const nextGenre = $derived(genres[(activeIndex + 1) % genres.length]);
-const prevGenre = $derived(
-	genres[(activeIndex - 1 + genres.length) % genres.length],
-);
-const currentPosition = $derived(activeIndex + 1);
-const totalCount = $derived(genres.length);
+let pile = $state<HTMLElement>();
+
+// The card that left may still be flying out, and it is inert until it is gone.
+async function show(index: number, takeFocus = false) {
+	activeIndex = index;
+	await tick();
+	if (!pile) return;
+	if (pile.getBoundingClientRect().top < 0) pile.scrollIntoView();
+	if (takeFocus)
+		pile
+			.querySelector<HTMLElement>(":scope > :not([inert]) h2")
+			?.focus({ preventScroll: true });
+}
 
 function handleSwipe(direction: number) {
-	if (direction > 0) {
-		activeIndex = activeIndex === 0 ? genres.length - 1 : activeIndex - 1;
-	} else {
-		activeIndex = activeIndex === genres.length - 1 ? 0 : activeIndex + 1;
-	}
+	const step = direction > 0 ? genres.length - 1 : 1;
+	void show((activeIndex + step) % genres.length);
 }
 </script>
 
-<div class="recap-screen">
-  {#if genres.length === 0}
-    <div class="empty-state">
-      <p class="empty-text">No recap data available</p>
-    </div>
-  {:else if activeGenre}
-    <!-- Header -->
-    {#if summaryData}
-      <div class="screen-header">
-        <div class="header-card">
-          <div class="flex justify-between items-center">
-            <h1 class="header-title">3-Day Recap</h1>
-            <span class="header-position">
-              {currentPosition} / {totalCount}
-            </span>
-          </div>
-          <p class="header-meta">
-            {new Date(summaryData.executedAt).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })} · {summaryData.totalArticles.toLocaleString()} articles
-          </p>
-        </div>
-        <div class="mt-2">
-          <SurfaceStatusBanner surfaceStatus={summaryData.surfaceStatus} />
-        </div>
-      </div>
-    {/if}
+{#if activeGenre}
+	<div bind:this={pile} class="card-container">
+		{#key activeGenre.genre}
+			<SwipeRecapCard
+				genre={activeGenre}
+				position={genres.length > 1 ? `${activeIndex + 1} of ${genres.length}` : undefined}
+				onDismiss={handleSwipe}
+			/>
+		{/key}
+	</div>
 
-    <!-- Card Container -->
-    <div class="card-container">
-      <!-- Background card -->
-      <div
-        class="background-card"
-        aria-hidden="true"
-      ></div>
-
-      <!-- Active card -->
-      {#key activeGenre.genre}
-        <SwipeRecapCard
-          genre={activeGenre}
-          onDismiss={handleSwipe}
-          isBusy={false}
-        />
-      {/key}
-    </div>
-  {/if}
-</div>
+	{#if genres.length > 1}
+		<Section title="Also in these 3 days">
+			{#each genres as genre, i (genre.genre)}
+				{#if i !== activeIndex}
+					{@const headline = readRecapTopic(genre).headline}
+					<ArticleRow
+						title={headline ?? genreLabel(genre.genre)}
+						source={headline
+							? `${genreLabel(genre.genre)} · ${formatArticles(genre.articleCount)}`
+							: formatArticles(genre.articleCount)}
+						onclick={() => void show(i, true)}
+					/>
+				{/if}
+			{/each}
+		</Section>
+	{/if}
+{/if}
 
 <style>
-  .recap-screen {
-    min-height: calc(100dvh - 2.75rem - env(safe-area-inset-bottom, 0px));
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    overflow: hidden;
-    background: var(--surface-bg);
-  }
-
-  .screen-header {
-    width: 100%;
-    max-width: 30rem;
-    margin: 0 auto;
-    padding: 0.75rem 1rem;
-    z-index: 20;
-  }
-
-  .header-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--surface-border);
-    background: var(--surface-bg);
-  }
-
-  .header-title {
-    font-family: var(--font-display);
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: var(--alt-charcoal);
-    margin: 0;
-  }
-
-  .header-position {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--alt-charcoal);
-  }
-
-  .header-meta {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    color: var(--alt-ash);
-    margin: 0;
-  }
-
-  .card-container {
-    position: relative;
-    width: 100%;
-    max-width: 30rem;
-    flex: 1;
-    padding: 0 0.5rem;
-    overflow: hidden;
-  }
-
-  .background-card {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    max-width: calc(100% - 1rem);
-    background: var(--surface-bg);
-    border: 1px solid var(--surface-border);
-    opacity: 0.3;
-    pointer-events: none;
-  }
-
-  .empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 1.5rem;
-    text-align: center;
-  }
-
-  .empty-text {
-    font-family: var(--font-body);
-    font-size: 0.9rem;
-    color: var(--alt-slate);
-    margin: 0;
-  }
+	/* Both cards take one cell, so the next one is in place while the last flies off. */
+	.card-container {
+		display: grid;
+		overflow-x: clip;
+	}
+	.card-container > :global(*) {
+		grid-area: 1 / 1;
+		min-width: 0;
+	}
 </style>

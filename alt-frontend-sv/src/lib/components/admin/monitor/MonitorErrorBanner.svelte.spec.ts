@@ -43,7 +43,7 @@ describe("MonitorErrorBanner", () => {
 		expect(banner?.textContent).toContain("prometheus timeout");
 	});
 
-	it("appears while the stream is connecting (no first frame yet) with state text 'connecting' + glyph ▲", async () => {
+	it("appears while the stream is connecting (no first frame yet) with the word 'Connecting'", async () => {
 		const screen = await render(MonitorErrorBanner, {
 			props: { metrics: [], streamState: "connecting" },
 		});
@@ -51,21 +51,21 @@ describe("MonitorErrorBanner", () => {
 			'[data-testid="monitor-error-banner"]',
 		);
 		expect(banner?.textContent).toContain("Connecting");
-		const head = screen.container.querySelector(".head");
-		expect(head?.textContent).toContain("▲");
-		expect(head?.textContent?.toLowerCase()).toContain("connecting");
-		expect(head?.textContent?.toLowerCase()).not.toContain("degraded");
+		expect(banner?.classList.contains("is-warn")).toBe(true);
+		expect(banner?.textContent?.toLowerCase()).not.toContain("degraded");
 	});
 
-	it("encodes the state with text 'degraded' + glyph ▲, not color alone", async () => {
+	it("encodes the state with text 'degraded' and a shape, not color alone", async () => {
 		const screen = await render(MonitorErrorBanner, {
 			props: {
 				metrics: [makeMetric(true, "prometheus unreachable")],
 				streamState: "live",
 			},
 		});
-		const head = screen.container.querySelector(".head");
-		expect(head?.textContent).toContain("▲");
-		expect(head?.textContent?.toLowerCase()).toContain("degraded");
+		const banner = screen.container.querySelector(
+			'[data-testid="monitor-error-banner"]',
+		);
+		expect(banner?.querySelector("svg.a-mark")).not.toBeNull();
+		expect(banner?.textContent?.toLowerCase()).toContain("degraded");
 	});
 });

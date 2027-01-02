@@ -213,17 +213,16 @@ export function streamMorningLetterChat(
 			}
 
 			// If stream completes without done event, call onComplete with accumulated data
-			if (
-				!abortController.signal.aborted &&
-				!completeCalled &&
-				onComplete &&
-				accumulatedText
-			) {
+			if (!abortController.signal.aborted && !completeCalled) {
 				completeCalled = true;
-				onComplete({
-					answer: accumulatedText,
-					citations: latestCitations,
-				});
+				if (accumulatedText) {
+					onComplete?.({
+						answer: accumulatedText,
+						citations: latestCitations,
+					});
+				} else {
+					onError?.(new Error("The stream closed without an answer"));
+				}
 			}
 		} catch (error) {
 			// Only report error if not aborted

@@ -354,6 +354,46 @@ describe("reading-instrumentation", () => {
 		expect(disconnect).toHaveBeenCalledTimes(1);
 	});
 
+	it("counts the end as reached once the sentinel has been scrolled past", () => {
+		const root = Object.assign(new EventTarget(), {
+			getBoundingClientRect: () => ({ top: 50 }) as DOMRect,
+		});
+		let bottom = 900;
+		let isRendered = false;
+		const sentinel = {
+			getBoundingClientRect: () => ({ bottom }) as DOMRect,
+			getClientRects: () => (isRendered ? [{}] : []) as unknown as DOMRectList,
+		};
+		class NeverIntersecting {
+			observe = vi.fn();
+			disconnect = vi.fn();
+		}
+		const onReachedEnd = vi.fn();
+		const scroll = () => root.dispatchEvent(new Event("scroll"));
+
+		const cleanup = observeEndSentinel(
+			sentinel as unknown as Element,
+			root as unknown as Element,
+			onReachedEnd,
+			NeverIntersecting as unknown as typeof IntersectionObserver,
+		);
+
+		bottom = 0;
+		scroll();
+		expect(onReachedEnd).not.toHaveBeenCalled();
+
+		isRendered = true;
+		bottom = 900;
+		scroll();
+		expect(onReachedEnd).not.toHaveBeenCalled();
+
+		bottom = 20;
+		scroll();
+		scroll();
+		expect(onReachedEnd).toHaveBeenCalledTimes(1);
+		cleanup();
+	});
+
 	it("resumes element reading session when document becomes visible again with new dwell, seeded scroll ratio, and re-observed sentinel", async () => {
 		let now = 1000;
 		const send = vi.fn<SendFn>().mockResolvedValue(undefined);

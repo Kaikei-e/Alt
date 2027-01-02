@@ -40,7 +40,6 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => ({
 
 // The controls' real sizes come from the app stylesheet.
 import "../../routes/layout.css";
-import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import {
 	getReadTodayQueue,
 	listArticleAnnotations,
@@ -48,6 +47,8 @@ import {
 } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
+import Toast from "#lib/ui/Toast.svelte";
+import "../../routes/layout.css";
 import ArticleReaderOverlay from "./ArticleReaderOverlay.svelte";
 import {
 	openReaderOverlay,
@@ -97,13 +98,20 @@ describe("ArticleReaderOverlay layout", () => {
 				.element(testPage.getByText("Zoomed bar test."))
 				.toBeInTheDocument();
 
-			const bar = testPage.getByRole("banner", { name: "Article actions" });
+			const more = testPage.getByRole("button", { name: "More", exact: true });
+			await more.click();
+			const row = testPage.getByRole("group", { name: "Article actions" });
+			const panel = testPage.getByTestId("reader-more-panel");
 			const controls = [
-				...bar.getByRole("button").elements(),
-				...bar.getByRole("link").elements(),
+				...testPage.getByRole("banner").getByRole("button").elements(),
+				...row.getByRole("button").elements(),
+				...row.getByRole("link").elements(),
+				...panel.getByRole("button").elements(),
 			];
-			expect(controls).toHaveLength(9);
+			// Back, Previous, Next; Summarize, Translate, Open original, Mark as read, More; two behind it.
+			expect(controls).toHaveLength(10);
 			for (const control of controls) {
+				control.scrollIntoView({ block: "nearest" });
 				const {
 					left,
 					right,

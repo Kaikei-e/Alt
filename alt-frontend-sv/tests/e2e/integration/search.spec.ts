@@ -7,7 +7,9 @@ import { expect, test } from "../fixtures/pomFixtures";
 test.describe("Search Integration", () => {
 	test("search page loads without error", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 
@@ -17,7 +19,9 @@ test.describe("Search Integration", () => {
 
 	test("search with known term returns results", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 
@@ -41,7 +45,9 @@ test.describe("Search Integration", () => {
 
 	test("empty search shows appropriate state", async ({ page }) => {
 		await page.goto("./feeds");
-		await expect(page.locator(".animate-spin").first()).not.toBeVisible({
+		await expect(
+			page.locator(".a-wait, .animate-spin").first(),
+		).not.toBeVisible({
 			timeout: 30000,
 		});
 

@@ -1,6 +1,9 @@
 <script lang="ts">
+import Section from "#lib/ui/Section.svelte";
+import Status from "#lib/ui/Status.svelte";
 import { formatLocalTime } from "./format";
-import { type AlertRow, alertRowSeverity, badge } from "./model";
+import { type AlertRow, alertRowSeverity } from "./model";
+import { stateOf } from "./words";
 
 let {
 	rows,
@@ -52,197 +55,86 @@ const heartbeatLine = $derived.by(() => {
 });
 </script>
 
-<section id="alerts" class="alerts" aria-label="Alerts">
-	<header class="section-bar">
-		<h2 class="section-head">Alerts</h2>
-		<span class="count">
-			{#if !availability.available}
-				alerts unknown
-			{:else}
-				{activeRows.length} {activeRows.length === 1 ? "alert" : "alerts"} active
-			{/if}
-		</span>
-	</header>
-
-	<div class="table-wrap">
-		<table>
-			<thead>
-				<tr>
-					<th scope="col">State</th>
-					<th scope="col">Severity</th>
-					<th scope="col">Alert</th>
-					<th scope="col">Target</th>
-					<th scope="col" class="num-col">Active since</th>
-				</tr>
-			</thead>
-			<tbody>
+<div id="alerts">
+	<Section title="Alerts">
+		{#snippet action()}
+			<span class="t-meta slate num">
 				{#if !availability.available}
-					<tr>
-						<td colspan="5" class="empty">
-							NO DATA — alert state unavailable{availability.reason ? ` (${availability.reason})` : ""}
-						</td>
-					</tr>
-				{:else if activeRows.length === 0}
-					<tr>
-						<td colspan="5" class="empty">
-							No firing or pending alerts.
-						</td>
-					</tr>
+					alerts unknown
 				{:else}
+					{activeRows.length} {activeRows.length === 1 ? "alert" : "alerts"} active
+				{/if}
+			</span>
+		{/snippet}
+
+		{#if !availability.available}
+			<p class="t-meta slate note">No data: alert state unavailable{availability.reason ? ` (${availability.reason})` : ""}</p>
+		{:else if activeRows.length === 0}
+			<p class="t-meta slate note">No firing or pending alerts.</p>
+		{:else}
+			<table class="a-table">
+				<thead>
+					<tr>
+						<th scope="col">State</th>
+						<th scope="col">Severity</th>
+						<th scope="col">Alert</th>
+						<th scope="col">Target</th>
+						<th scope="col" class="r">Active since</th>
+					</tr>
+				</thead>
+				<tbody>
 					{#each activeRows as r (r.key)}
 						{@const sev = alertRowSeverity(r)}
-						{@const b = badge(sev)}
 						<tr data-severity={sev}>
-							<td class="state-cell">
-								<span class="state-pill" data-severity={sev}>
-									<span class="glyph" aria-hidden="true">{b.glyph}</span>
-									<span class="state-text">{r.state}</span>
-								</span>
-							</td>
-							<td class="sev-cell">
-								<span class="sev-text" data-severity={sev}>
-									{b.label} · {r.severity}
-								</span>
-							</td>
-							<td class="alert-name">{r.alertname}</td>
-							<td class="target">{formatTarget(r.labels)}</td>
-							<td class="num">{formatActiveSince(r.activeSince, now)}</td>
+							<td><Status tone={stateOf(sev).tone} label={r.state === "firing" ? "Firing" : "Pending"} /></td>
+							<td>{r.severity}</td>
+							<td class="t-code">{r.alertname}</td>
+							<td class="t-code">{formatTarget(r.labels)}</td>
+							<td class="r">{formatActiveSince(r.activeSince, now)}</td>
 						</tr>
 					{/each}
-				{/if}
-			</tbody>
-		</table>
-	</div>
+				</tbody>
+			</table>
+		{/if}
 
-	{#if heartbeatLine}
-		<p class="heartbeat" data-testid="alerts-heartbeat">
-			{heartbeatLine}
-		</p>
-	{/if}
-</section>
+		{#if heartbeatLine}
+			<p class="t-meta slate note" data-testid="alerts-heartbeat">{heartbeatLine}</p>
+		{/if}
+	</Section>
+</div>
 
 <style>
-	.alerts {
-		display: grid;
-		gap: 0.5rem;
-		min-width: 0;
+	.note {
+		padding: var(--space-3) 0;
+		overflow-wrap: anywhere;
 	}
-
-	.section-bar {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 0.5rem;
-		border-top: 1px solid var(--obs-rule-strong, var(--surface-border));
-		padding-top: 0.55rem;
+	td {
+		overflow-wrap: anywhere;
 	}
-
-	.section-head {
-		font-family: var(--font-display, var(--font-serif));
-		font-size: 0.92rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		margin: 0;
-		color: var(--alt-charcoal);
-	}
-
-	.count {
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-slate);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.table-wrap {
-		width: 100%;
-		max-width: 100%;
-		overflow-x: auto;
-		min-width: 0;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-
-	thead th {
-		font-family: var(--font-body);
-		font-size: 0.66rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--alt-slate);
-		text-align: left;
-		padding: 0.4rem 0.6rem 0.4rem 0;
-		border-bottom: 1px solid var(--alt-charcoal);
-		white-space: nowrap;
-	}
-
-	.num-col {
-		text-align: right;
-	}
-
-	tbody td {
-		padding: 0.5rem 0.6rem 0.5rem 0;
-		font-size: 0.82rem;
-		color: var(--alt-charcoal);
-		border-bottom: 0.5px solid var(--obs-rule, var(--surface-border));
-		vertical-align: baseline;
-	}
-
-	.state-pill {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 0.3rem;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-	}
-
-	.state-pill[data-severity="crit"],
-	.sev-text[data-severity="crit"] {
-		color: var(--obs-critical, var(--alt-error));
-	}
-
-	.state-pill[data-severity="warn"],
-	.sev-text[data-severity="warn"] {
-		color: var(--obs-warn, var(--alt-warning));
-	}
-
-	.sev-text {
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-	}
-
-	.alert-name {
-		font-family: var(--font-mono);
-		font-weight: 500;
-	}
-
-	.target {
-		font-family: var(--font-mono);
-		font-size: 0.76rem;
-		color: var(--alt-slate);
-	}
-
-	.num {
-		text-align: right;
-		font-family: var(--font-mono);
-		font-size: 0.76rem;
-		white-space: nowrap;
-	}
-
-	.empty {
-		color: var(--alt-ash);
-		font-style: italic;
-	}
-
-	.heartbeat {
-		margin: 0;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--obs-muted, var(--alt-ash));
+	@media (width < 48rem) {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		table,
+		tbody {
+			display: block;
+		}
+		tbody tr {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 0 var(--space-3);
+			padding: var(--space-2) 0;
+			border-bottom: var(--rule-row) solid var(--surface-border);
+		}
+		.a-table tbody td {
+			height: auto;
+			padding: 0;
+			border-bottom: 0;
+		}
 	}
 </style>

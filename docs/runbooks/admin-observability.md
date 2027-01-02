@@ -228,41 +228,35 @@ RED-per-service, USE-per-resource, and the 1h/6h SLO burn rates.
 - Picker-driven `window` and `step` are bound to the same `RangeWindow`/`Step`
   enums; the picker disables any step that would exceed the 720-point server
   guard for the chosen window.
-- Burn-rate tiers follow the SRE Workbook 99.9% baseline: page-tier 1 at
-  14.4× (1h), page-tier 2 at 6× (6h), ticket at 1×. The SLOBurnPanel encodes
-  the tier with text + glyph; dashed reference lines mark the thresholds.
+- Burn-rate tiers follow the SRE Workbook 99.9% baseline: page when both 1h
+  and 5m are above 14.4×, ticket when both 6h and 30m are above 6×. The
+  SLOBurnPanel encodes the tier with text + glyph; reference lines mark the
+  thresholds.
 - `MonitorErrorBanner` surfaces the `service_quality` 3-state (ADR-000485)
   whenever any allowlisted key returns `degraded=true`, or the stream is in
   `connecting`/`degraded`. Color is never the sole channel — banner uses
   `●` glyph + the literal text `degraded`.
 
-## Visual contract (Alt-Paper editorial palette)
+## Visual contract
 
-Global Alt-Paper theme (`src/app.css :root, [data-style="alt-paper"]`) ships
-editorial-ink semantic colors that meet WCAG AA on cream `#faf9f7`:
+The admin screens use the tokens of `alt-frontend-sv/src/app.css` like every
+other screen. The rules are in `alt-frontend-sv/docs/DESIGN_LANGUAGE.md`. The
+three colors of a state, on the page background `#faf9f7`:
 
 | token | HEX | contrast |
 |---|---|---|
-| `--alt-success` | `#2f6b3a` | 5.73:1 |
-| `--alt-warning` | `#8a5a00` | 6.12:1 |
-| `--alt-error`   | `#8c1d1d` | 8.29:1 |
+| `--alt-success` | `#2f6b3a` | 6.08:1 |
+| `--alt-warning` | `#8a5a00` | 5.63:1 |
+| `--alt-error`   | `#8c1d1d` | 8.65:1 |
 
-Observability scoped tokens (`ObservabilityPanel.svelte`) add:
-
-- `--obs-spark-stroke: #3b3630` — 10.5:1 sparkline primary
-- `--obs-spark-threshold: var(--obs-warn)` — dashed threshold
-- `--obs-series-1..4` — Okabe–Ito palette, colorblind-safe
-- `--obs-rule` / `--obs-rule-strong` — decorative hairlines only
-
-Pure-yellow `#ffff00` / pure-red `#ff0000` from the global base are intentionally
-overridden here because their contrast on cream is 1.07:1 / ~4.0:1 with the
-wrong chroma for editorial layout (they read as "neon", not "ink"). Non-Alt-Paper
-themes (vaporwave, liquid-beige) keep their own values.
+Charts are drawn with `--alt-charcoal` and `--alt-slate` only. What would need a
+third line becomes another small chart. There are no tokens of their own for
+observability, and no other themes.
 
 ### State rule
 
-Meaning is carried by **text + glyph** (`▲ ▼ ● ○ "up" "down"`) so color is
-never the sole channel (WCAG 1.4.1). Sparkline threshold lines are dashed.
+Meaning is carried by **a shape and a word** (`●` ok, `▲` warning, `■` failed,
+`○` not known) so color is never the sole channel (WCAG 1.4.1). Sparkline threshold lines are dashed.
 
 ## Load check
 

@@ -204,7 +204,7 @@ test.describe("Mobile Swipe Feed - Page Object Model Tests", () => {
 			await expect(swipePage.swipeCard.locator("h2")).toContainText(
 				"Svelte 5 Tips",
 			);
-			await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+			await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
 		});
 
 		test("turning the phone on its side and back keeps the pile where it was", async ({
@@ -286,7 +286,7 @@ test.describe("Mobile Swipe Feed - Page Object Model Tests", () => {
 
 			// SwipeFeedScreen surfaces a distinct error state (not the
 			// generic empty state) with a retry action.
-			await expect(page.getByText("Error loading feeds")).toBeVisible();
+			await expect(page.getByText("Could not load feeds.")).toBeVisible();
 			await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 			await expect(swipePage.swipeCard).not.toBeVisible();
 		});

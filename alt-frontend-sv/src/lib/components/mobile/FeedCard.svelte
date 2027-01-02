@@ -1,147 +1,186 @@
 <script lang="ts">
+import { sourceHost } from "#lib/feeds/list-labels.js";
+import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
-import { formatPublishedDate } from "#lib/utils/feed.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
+import Notice from "#lib/ui/Notice.svelte";
 
 interface Props {
 	feed: RenderFeed;
-	isReadStatus: boolean;
+	/** Drops the row altogether; `isRead` keeps it and only takes the mark away. */
+	isReadStatus?: boolean;
+	isRead?: boolean;
 	setIsReadStatus: (feedLink: string) => void;
 	onSelect?: (feed: RenderFeed) => void;
+	/** The last mark did not reach the server. */
+	failed?: boolean;
+	onRetry?: () => void;
+	/** Title and source only, beside a panel that holds the excerpt and the actions. */
+	compact?: boolean;
+	/** This row is the one the panel shows. */
+	current?: boolean;
 }
 
-const { feed, isReadStatus, setIsReadStatus, onSelect }: Props = $props();
+const {
+	feed,
+	isReadStatus = false,
+	isRead = false,
+	setIsReadStatus,
+	onSelect,
+	failed = false,
+	onRetry,
+	compact = false,
+	current = false,
+}: Props = $props();
 
-const handleReadStatus = () => {
-	setIsReadStatus(feed.normalizedUrl);
-};
+const uid = $props.id();
+const from = $derived(
+	[sourceHost(feed.link), feed.author].filter(Boolean).join(" · "),
+);
 </script>
 
 {#if !isReadStatus}
 	<article
-		class="dispatch-card"
+		class={["entry", isRead && "is-read", compact && "is-compact", current && "is-current"]}
 		data-testid="feed-card-container"
 		aria-label="Feed: {feed.title}"
 	>
-		<div class="dispatch-stripe" aria-hidden="true"></div>
-		<div class="dispatch-content">
-			<a
-				href={feed.normalizedUrl}
-				target="_blank"
-				rel="noopener noreferrer"
-				class="dispatch-title"
+		{#if failed}
+			<Notice tone="bad">
+				{MARK_AS_READ_FAILED_MESSAGE}
+				{#snippet action()}<Button variant="quiet" onclick={onRetry}>Retry</Button>{/snippet}
+			</Notice>
+		{/if}
+
+		<!-- The button's hit area is stretched over the excerpt, which stays out of its name. -->
+		<div class="head">
+			<button
+				type="button"
+				class="open"
+				aria-label="Open {feed.title}"
+				aria-describedby={feed.excerpt && !compact ? uid : undefined}
+				aria-current={current ? "true" : undefined}
+				onclick={() => onSelect?.(feed)}
 			>
-				{feed.title}
-			</a>
+				<span class="t-row title" lang={langOf(feed.title)}>{feed.title}</span>
+			</button>
+			{#if feed.excerpt && !compact}
+				<p id={uid} class="excerpt" lang={langOf(feed.excerpt)}>{feed.excerpt}</p>
+			{/if}
+		</div>
 
-			<p class="dispatch-excerpt">{feed.excerpt}</p>
-
-			<span class="dispatch-dateline">
-				{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
-			</span>
-
-			<div class="dispatch-actions">
-				<button
-					onclick={handleReadStatus}
-					class="action-btn"
-					aria-label="Mark as Read: {feed.title}"
-				>
-					Mark as Read
-				</button>
-
-				<button
-					type="button"
-					onclick={() => onSelect?.(feed)}
-					class="action-btn"
-					aria-label="Show details: {feed.title}"
-				>
-					Show Details
-				</button>
-			</div>
+		<div class="foot">
+			<span class="t-meta slate from">{from}</span>
+			{#if isRead}
+				<span class="t-meta slate done">Read</span>
+			{:else if !compact}
+				<Button
+					variant="quiet"
+					aria-label="Mark as read: {feed.title}"
+					onclick={() => setIsReadStatus(feed.normalizedUrl)}
+				>Mark as read</Button>
+			{/if}
 		</div>
 	</article>
 {/if}
 
 <style>
-	.dispatch-card {
-		display: flex;
-		border-bottom: 1px solid var(--surface-border);
+	.entry {
+		padding: var(--space-4) 0 var(--space-1);
+		border-bottom: var(--rule-row) solid var(--surface-border);
 	}
 
-	.dispatch-stripe {
-		width: 3px;
-		flex-shrink: 0;
-		background: var(--alt-primary);
+	.entry :global(.a-notice) {
+		margin-bottom: var(--space-3);
 	}
 
-	.dispatch-content {
-		flex: 1;
-		padding: 0.75rem 0.75rem 0.75rem 0.75rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.dispatch-title {
-		font-family: var(--font-display);
-		font-size: 0.95rem;
-		font-weight: 600;
-		color: var(--alt-primary);
-		line-height: 1.3;
-		text-decoration: none;
-	}
-
-	.dispatch-title:hover {
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.dispatch-excerpt {
-		font-family: var(--font-body);
-		font-size: 0.82rem;
+	.head {
+		position: relative;
 		color: var(--alt-charcoal);
-		line-height: 1.5;
+	}
+
+	.open {
+		display: block;
+		width: 100%;
+		text-align: left;
+		touch-action: manipulation;
+	}
+
+	.open::after {
+		position: absolute;
+		inset: 0;
+		content: "";
+	}
+
+	.head:active {
+		background: var(--surface-2);
+	}
+
+	@media (hover: hover) {
+		.head:hover {
+			background: var(--surface-2);
+		}
+	}
+
+	.title,
+	.excerpt {
+		overflow-wrap: anywhere;
+	}
+
+	.title {
+		display: block;
+	}
+
+	.excerpt {
 		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		-webkit-box-orient: vertical;
+		max-width: var(--measure);
+		margin-top: var(--space-1);
 		overflow: hidden;
-		margin: 0;
-	}
-
-	.dispatch-dateline {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--alt-ash);
-		letter-spacing: 0.04em;
-	}
-
-	.dispatch-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.75rem;
-		margin-top: 0.5rem;
-	}
-
-	.action-btn {
 		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		padding: 0.4rem 0.75rem;
-		min-height: 44px;
-		cursor: pointer;
-		transition:
-			background 0.15s,
-			color 0.15s;
+		font-size: var(--text-ui);
+		line-height: 1.6;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 	}
 
-	.action-btn:active {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
+	.is-read .title {
+		color: var(--alt-slate);
+		font-weight: 500;
+	}
+
+	.foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-4);
+		min-height: var(--target-min);
+	}
+
+	.is-compact {
+		padding: var(--space-4);
+	}
+
+	.is-compact .foot {
+		min-height: 0;
+		margin-top: var(--space-1);
+	}
+
+	.is-current {
+		background: var(--surface-2);
+	}
+
+	.from {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.done {
+		flex-shrink: 0;
+	}
+
+	.foot :global(.a-btn) {
+		flex-shrink: 0;
 	}
 </style>

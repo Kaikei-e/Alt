@@ -12,8 +12,9 @@ test.describe("Takeaways (desktop)", () => {
 
 		const section = page.getByTestId("today-recall-section");
 		await expect(section.getByTestId("today-recall-row")).toHaveCount(3);
-		await expect(section.getByText("Saved 10 days ago")).toBeVisible();
-		await expect(section.getByText("Open question")).toBeVisible();
+		await expect(section.getByText("saved 10 days ago")).toBeVisible();
+		await expect(section.getByText("Question", { exact: true })).toBeVisible();
+		await expect(section.getByText("open question")).toHaveCount(0);
 	});
 
 	test("/today keeps the revisit section when nothing is due", async ({
@@ -24,7 +25,7 @@ test.describe("Takeaways (desktop)", () => {
 
 		const section = page.getByTestId("today-recall-section");
 		await expect(section.getByText("Nothing to revisit today.")).toBeVisible();
-		await expect(page.getByTestId("today-recall-count")).toHaveText("42");
+		await expect(page.getByTestId("today-recall-count")).toHaveText("All 42");
 	});
 
 	test("opening a revisit row and going back returns to /today", async ({

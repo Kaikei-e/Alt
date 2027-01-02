@@ -1,5 +1,6 @@
 import type { ThemeSourceItem } from "#lib/connect/reading.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
+import { formatDate } from "#lib/ui/format.js";
 
 export interface ThemeSourceMarker {
 	number: number;
@@ -44,57 +45,25 @@ export function formatArticleCount(count: number): string {
 	return count === 1 ? "1 article" : `${count} articles`;
 }
 
-export function formatSourceCount(count: number): string {
-	return count === 1 ? "1 source" : `${count} sources`;
-}
-
 export function formatThemeListMeta(
 	articleCount: number,
 	updatedAt: Date | null | undefined,
+	now = new Date(),
 ): string {
 	const countPart = formatArticleCount(articleCount);
-	const datePart = formatCompactDate(updatedAt);
+	const datePart = formatDate(updatedAt, now);
 	return datePart ? `${countPart} · updated ${datePart}` : countPart;
 }
 
 export function formatThemeStatusLabel(
 	lastOpenedVersion: number,
 	latestVersion: number,
-): "new" | "updated since you read it" | null {
-	if (lastOpenedVersion === 0) return "new";
+): "New" | "Updated since you read it" | null {
+	if (lastOpenedVersion === 0) return "New";
 	if (lastOpenedVersion > 0 && lastOpenedVersion < latestVersion) {
-		return "updated since you read it";
+		return "Updated since you read it";
 	}
 	return null;
-}
-
-export function formatThemePageMeta(
-	version: number,
-	latestVersion: number,
-	createdAt: Date | null | undefined,
-	sourceCount: number,
-): string {
-	const parts = [`Version ${version} of ${latestVersion}`];
-	const datePart = formatCompactDate(createdAt);
-	if (datePart) {
-		parts.push(datePart);
-	}
-	parts.push(formatSourceCount(sourceCount));
-	return parts.join(" · ");
-}
-
-export function formatThemeVersionRow(
-	version: number,
-	createdAt: Date | null | undefined,
-	articleCount: number,
-): string {
-	const parts = [`Version ${version}`];
-	const datePart = formatCompactDate(createdAt);
-	if (datePart) {
-		parts.push(datePart);
-	}
-	parts.push(formatArticleCount(articleCount));
-	return parts.join(" · ");
 }
 
 export function sourceHostOf(url: string | null | undefined): string {

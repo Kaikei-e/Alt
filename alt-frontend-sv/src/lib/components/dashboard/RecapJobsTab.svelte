@@ -1,7 +1,15 @@
 <script lang="ts">
 import { getRecapJobs } from "#lib/api/client/dashboard.js";
-import { Button } from "#lib/components/ui/button/index.js";
-import type { RecapJob } from "#lib/schema/dashboard.js";
+import {
+	stageName,
+	stateOf,
+} from "#lib/components/recap/job-status/jobView.js";
+import type { JobStatus } from "#lib/schema/dashboard.js";
+import Button from "#lib/ui/Button.svelte";
+import { formatCount, pluralize } from "#lib/ui/format.js";
+import Status from "#lib/ui/Status.svelte";
+import RecordsPanel from "./RecordsPanel.svelte";
+import { CAP, formatAt, RANGE_WORDS, useRecords } from "./records.svelte.js";
 
 interface Props {
 	windowSeconds: number;
@@ -9,102 +17,57 @@ interface Props {
 
 let { windowSeconds }: Props = $props();
 
-let jobs = $state<RecapJob[]>([]);
-let loading = $state(true);
-let error = $state<string | null>(null);
+const jobs = useRecords(() => getRecapJobs(fetch, windowSeconds, CAP));
 
-async function load() {
-	loading = true;
-	error = null;
-	try {
-		// Pass windowSeconds and limit (default 200)
-		jobs = await getRecapJobs(fetch, windowSeconds, 200);
-	} catch (e: unknown) {
-		error = e instanceof Error ? e.message : String(e);
-		console.error("Failed to load recap jobs", e);
-	} finally {
-		loading = false;
-	}
-}
-
-$effect(() => {
-	// Runs on mount and whenever windowSeconds changes
-	if (windowSeconds) {
-		void load();
-	}
-});
+const failed = $derived(jobs.rows.filter((j) => j.status === "failed").length);
+const summary = $derived(
+	jobs.rows.length < CAP
+		? `${formatCount(failed)} of ${pluralize(jobs.rows.length, "job")} failed in the last ${RANGE_WORDS[windowSeconds]}.`
+		: `${formatCount(failed)} of the newest ${CAP} jobs failed.`,
+);
 </script>
 
-<div class="overflow-x-auto">
-	<div class="flex justify-between items-center mb-4">
-		<h3 class="text-lg font-medium" style="color: var(--text-primary)">
-			Recap Jobs History
-		</h3>
-		<Button onclick={load} variant="outline" size="sm">Refresh</Button>
-	</div>
+{#snippet refresh()}
+	<Button variant="quiet" busy={jobs.busy} onclick={jobs.retry}>Refresh</Button>
+{/snippet}
 
-	{#if loading}
-		<div class="p-4 text-center" style="color: var(--text-muted)">
-			Loading jobs...
-		</div>
-	{:else if error}
-		<div class="p-4 text-center text-red-500">Error: {error}</div>
-	{:else if jobs.length === 0}
-		<div class="p-4 text-center" style="color: var(--text-muted)">
-			No jobs found in this period.
-		</div>
-	{:else}
-		<table
-			class="min-w-full divide-y"
-			style="border-color: var(--surface-border)"
-		>
-			<thead>
+<RecordsPanel title="Recap Jobs History" what="jobs" {windowSeconds} records={jobs} {summary} action={refresh}>
+	<p class="note t-meta slate">Includes morning updates and topic cards jobs.</p>
+	<table class="a-table">
+		<thead>
+			<tr>
+				<th scope="col" class="job">Job</th>
+				<th scope="col">Kicked at</th>
+				<th scope="col">Updated at</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each jobs.rows as job (job.job_id)}
+				{@const state = stateOf(job.status as JobStatus)}
 				<tr>
-					{#each ["Job ID", "Status", "Last Stage", "Kicked At", "Updated At"] as header}
-						<th
-							class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider"
-							style="color: var(--text-muted)"
-						>
-							{header}
-						</th>
-					{/each}
+					<td>
+						<Status tone={state.tone} label={job.status === "morning_completed" ? "Done, morning update" : state.label} />
+						<span class="line t-code">{job.job_id}</span>
+						{#if job.last_stage}
+							<span class="line t-meta slate">Last stage: {stageName(job.last_stage)} <span class="t-code">{job.last_stage}</span></span>
+						{:else}
+							<span class="line t-meta slate">Last stage: —</span>
+						{/if}
+					</td>
+					<td class="num">{formatAt(job.kicked_at)}</td>
+					<td class="num">{formatAt(job.updated_at)}</td>
 				</tr>
-			</thead>
-			<tbody class="divide-y" style="border-color: var(--surface-border)">
-				{#each jobs as job}
-					<tr
-						class="hover:bg-gray-50 transition"
-						style="color: var(--text-primary)"
-					>
-						<td class="px-6 py-4 whitespace-nowrap text-sm font-mono"
-							>{job.job_id}</td
-						>
-						<td class="px-6 py-4 whitespace-nowrap text-sm">
-							<span
-								class={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-								${
-									job.status === "completed"
-										? "bg-green-100 text-green-800"
-										: job.status === "failed"
-											? "bg-red-100 text-red-800"
-											: "bg-yellow-100 text-yellow-800"
-								}`}
-							>
-								{job.status}
-							</span>
-						</td>
-						<td class="px-6 py-4 whitespace-nowrap text-sm"
-							>{job.last_stage || "-"}</td
-						>
-						<td class="px-6 py-4 whitespace-nowrap text-sm"
-							>{new Date(job.kicked_at).toLocaleString()}</td
-						>
-						<td class="px-6 py-4 whitespace-nowrap text-sm"
-							>{new Date(job.updated_at).toLocaleString()}</td
-						>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
-</div>
+			{/each}
+		</tbody>
+	</table>
+</RecordsPanel>
+
+<style>
+	.line {
+		display: block;
+		overflow-wrap: anywhere;
+	}
+	.job {
+		width: 56%;
+	}
+</style>

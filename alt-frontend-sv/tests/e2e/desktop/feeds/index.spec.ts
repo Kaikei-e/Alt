@@ -82,7 +82,7 @@ test.describe("Desktop Feeds", () => {
 		await expect(feedsPage.markAsReadButton).toBeVisible();
 		await expect(
 			page.getByRole("button", {
-				name: /fetch article|re-fetch article|fetching article/i,
+				name: /fetch article|fetch again|fetching/i,
 			}),
 		).toBeVisible();
 	});
@@ -108,7 +108,7 @@ test.describe("Desktop Feeds", () => {
 		await feedsPage.goto();
 		await feedsPage.waitForFeedsLoaded();
 
-		// Get initial feed count
+		await expect(feedsPage.getFeedCards().first()).toBeVisible();
 		const initialCount = await feedsPage.getFeedCount();
 
 		// Open first feed and mark as read
@@ -191,9 +191,9 @@ test.describe("Desktop Feeds", () => {
 		// Open modal - article should be auto-fetched (mock is set in beforeEach)
 		await feedsPage.selectFeed("AI Trends");
 
-		// Wait for button state to change to "Re-fetch Article" (= content loaded) without clicking
+		// "Fetch again" appears once the content has loaded, without a click
 		await expect(
-			feedsPage.page.getByRole("button", { name: /re-fetch article/i }),
+			feedsPage.page.getByRole("button", { name: "Fetch again" }),
 		).toBeVisible({ timeout: 10000 });
 	});
 
@@ -210,12 +210,8 @@ test.describe("Desktop Feeds", () => {
 
 		// Open modal - Mark as Read should be immediately available
 		await feedsPage.selectFeed("AI Trends");
-		await expect(
-			page.getByRole("button", { name: /mark as read/i }),
-		).toBeVisible();
-		await expect(
-			page.getByRole("button", { name: /mark as read/i }),
-		).toBeEnabled();
+		await expect(feedsPage.markAsReadButton).toBeVisible();
+		await expect(feedsPage.markAsReadButton).toBeEnabled();
 	});
 
 	test("renders editorial rail inside FeedDetailModal on wide viewport", async ({
@@ -238,20 +234,53 @@ test.describe("Desktop Feeds", () => {
 		await expect(rail.getByText(/example\.com/i)).toBeVisible();
 	});
 
-	test("displays feed grid with 3 columns on large screens", async ({
+	test("comes back from a tag's page to the article that was selected", async ({
 		page,
 	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.route("**/FetchArticleTags", (route) =>
+			fulfillJson(route, { tags: [{ id: "1", name: "tls" }] }),
+		);
+		const withIds = {
+			...CONNECT_FEEDS_RESPONSE,
+			data: CONNECT_FEEDS_RESPONSE.data.map((feed, i) => ({
+				...feed,
+				articleId: `article-${i}`,
+			})),
+		};
+		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
+			fulfillJson(route, withIds),
+		);
 		await feedsPage.goto();
 		await feedsPage.waitForFeedsLoaded();
 
-		// Ensure viewport is large screen (lg breakpoint: 1024px+)
+		await feedsPage.getFeedCardByTitle("Svelte 5 Tips").click();
+		const panel = page.getByRole("region", { name: "Selected article" });
+		await panel.getByRole("link", { name: "tls" }).click();
+		await expect(page).toHaveURL(/articles\/by-tag/);
+		await page.goBack();
+
+		await expect(panel.getByRole("heading", { level: 2 })).toHaveText(
+			"Svelte 5 Tips",
+		);
+	});
+
+	test("lists the rows one under another on large screens", async ({
+		page,
+	}) => {
 		await page.setViewportSize({ width: 1280, height: 800 });
+		await feedsPage.goto();
+		await feedsPage.waitForFeedsLoaded();
 
-		// Get the feed grid element
-		const feedGrid = page.locator(".grid").first();
-
-		// Verify grid has lg:grid-cols-3 class (not lg:grid-cols-4)
-		await expect(feedGrid).toHaveClass(/lg:grid-cols-3/);
+		const [first, second] = await Promise.all(
+			["AI Trends", "Svelte 5 Tips"].map((title) =>
+				feedsPage.getFeedCardByTitle(title).boundingBox(),
+			),
+		);
+		expect(second?.x).toBe(first?.x);
+		expect(second?.y).toBeGreaterThan(first?.y ?? 0);
+		await expect(page.getByRole("heading", { level: 1 })).toHaveText("Library");
+		await expect(page).toHaveTitle("Library - Alt");
 	});
 });
 

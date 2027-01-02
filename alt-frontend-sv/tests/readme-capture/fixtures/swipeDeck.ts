@@ -204,7 +204,9 @@ export async function mockSwipeRoutes(page: Page): Promise<void> {
 	await Promise.all([
 		page.route(SWIPE_RPCS.swipeData, async (route) => {
 			const res = await route.fetch();
-			const json = (await res.json()) as {
+			// The first line is the screen; the lines after it follow as they are ready.
+			const [screen = "", ...later] = (await res.text()).split("\n");
+			const json = JSON.parse(screen) as {
 				type: string;
 				nodes: Array<Record<string, unknown>>;
 			};
@@ -226,7 +228,10 @@ export async function mockSwipeRoutes(page: Page): Promise<void> {
 					uses: last?.uses ?? {},
 				};
 			}
-			await route.fulfill({ response: res, json });
+			await route.fulfill({
+				response: res,
+				body: [JSON.stringify(json), ...later].join("\n"),
+			});
 		}),
 		page.route(SWIPE_RPCS.getUnreadFeeds, (route) =>
 			fulfillJson(route, {

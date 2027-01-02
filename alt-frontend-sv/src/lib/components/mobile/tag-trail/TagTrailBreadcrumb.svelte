@@ -1,6 +1,8 @@
 <script lang="ts">
-import { ChevronRight } from "@lucide/svelte";
+import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import type { TagTrailHop } from "#lib/schema/tagTrail.js";
+import Button from "#lib/ui/Button.svelte";
+import { langOf } from "#lib/ui/format.js";
 
 interface Props {
 	hops: TagTrailHop[];
@@ -8,77 +10,66 @@ interface Props {
 }
 
 const { hops, onHopClick }: Props = $props();
+
+let listEl = $state<HTMLElement | null>(null);
+
+// One line however long the trail gets, scrolled to where the reader is.
+$effect(() => {
+	if (hops.length && listEl) listEl.scrollLeft = listEl.scrollWidth;
+});
 </script>
 
-<nav
-	class="flex items-center gap-1 overflow-x-auto py-2 px-4 scrollbar-hide"
-	style="-webkit-overflow-scrolling: touch;"
-	data-testid="tag-trail-breadcrumb"
-	data-role="trail-breadcrumb"
-	aria-label="Trail breadcrumb"
->
-	<button
-		type="button"
-		class="trail-hop"
-		onclick={() => onHopClick(-1)}
-		aria-label="Go to start"
-	>
-		Start
-	</button>
-
-	{#each hops as hop, index (index)}
-		<ChevronRight size={14} class="flex-shrink-0" style="color: var(--surface-border, #c8c8c8);" />
-		<button
-			type="button"
-			class="trail-hop"
-			class:trail-hop--current={index === hops.length - 1}
-			onclick={() => onHopClick(index)}
-			aria-label="Go to {hop.name}"
-		>
-			{hop.name}
-		</button>
-	{/each}
+<nav class="crumbs" data-testid="trail-breadcrumb" aria-label="Trail">
+	<ol bind:this={listEl}>
+		<li><Button variant="quiet" onclick={() => onHopClick(-1)}>Start</Button></li>
+		{#each hops as hop, index (index)}
+			<li>
+				<ChevronRight size={20} strokeWidth={1.8} aria-hidden="true" />
+				{#if index === hops.length - 1}
+					<span class="t-ui name current" aria-current="page" lang={langOf(hop.name)}>{hop.name}</span>
+				{:else}
+					<Button variant="quiet" onclick={() => onHopClick(index)}>
+						<span class="name" lang={langOf(hop.name)}>{hop.name}</span>
+					</Button>
+				{/if}
+			</li>
+		{/each}
+	</ol>
 </nav>
 
 <style>
-	.scrollbar-hide {
-		-ms-overflow-style: none;
-		scrollbar-width: none;
-	}
-	.scrollbar-hide::-webkit-scrollbar {
-		display: none;
+	.crumbs {
+		border-bottom: var(--rule-control) solid var(--alt-charcoal);
 	}
 
-	.trail-hop {
-		display: inline-flex;
+	ol {
+		display: flex;
 		align-items: center;
-		min-height: 44px;
-		padding: 0 0.5rem;
-		flex-shrink: 0;
-		max-width: 120px;
+		overflow-x: auto;
+		/* Room for the focus ring, taken back outside so the names start where the heading does. */
+		margin-inline: calc(-1 * var(--space-2));
+		padding: var(--space-2);
+		scrollbar-width: none;
+		gap: 0 var(--space-2);
+	}
 
-		font-family: var(--font-body, "Source Sans 3", sans-serif);
-		font-size: 0.65rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		white-space: nowrap;
+	li {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex: none;
+		min-height: var(--target-min);
+	}
+
+	.name {
+		max-width: calc(var(--space-16) * 2);
+		padding-bottom: var(--space-1);
 		overflow: hidden;
+		white-space: nowrap;
 		text-overflow: ellipsis;
-
-		color: var(--alt-ash, #999);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		transition: color 0.15s;
 	}
 
-	.trail-hop:hover {
-		color: var(--alt-charcoal, #1a1a1a);
-	}
-
-	.trail-hop--current {
-		color: var(--alt-charcoal, #1a1a1a);
+	.current {
 		font-weight: 700;
 	}
 </style>

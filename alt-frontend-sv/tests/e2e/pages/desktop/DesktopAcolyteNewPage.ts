@@ -15,13 +15,11 @@ export class DesktopAcolyteNewPage extends BasePage {
 
 	constructor(page: Page) {
 		super(page);
-		this.heading = page.getByRole("heading", { name: /compose new report/i });
-		this.titleInput = page.getByLabel(/title/i);
-		this.topicInput = page.getByLabel(/topic/i);
-		this.submitButton = page.getByRole("button", {
-			name: /create.*queue.*generation|create report|generate/i,
-		});
-		this.errorBanner = page.locator(".aco-error");
+		this.heading = page.getByRole("heading", { name: "New report" });
+		this.titleInput = page.getByLabel("Title", { exact: true });
+		this.topicInput = page.getByLabel("What should it cover?");
+		this.submitButton = page.getByRole("button", { name: "Create report" });
+		this.errorBanner = page.getByRole("alert");
 	}
 
 	get url(): string {

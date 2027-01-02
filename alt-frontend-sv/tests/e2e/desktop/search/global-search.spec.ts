@@ -62,7 +62,7 @@ test.describe("Desktop Global Search (/search)", () => {
 		await page.goto("./search?q=rust");
 
 		await expect(
-			page.getByRole("heading", { name: "Reference Desk" }),
+			page.getByRole("heading", { name: "Search", level: 1 }),
 		).toBeVisible();
 		await expect
 			.poll(() => capturedBody, { timeout: 10000 })
@@ -83,12 +83,13 @@ test.describe("Desktop Global Search (/search)", () => {
 		);
 		await expect(recapsSection).toBeVisible();
 		await expect(recapsSection.getByText("Systems Programming")).toBeVisible();
+		await expect(recapsSection.getByText(/7-Day Recap/)).toBeVisible();
 
 		// Tag section
 		const tagsSection = page.locator('[data-role="reference-tags-section"]');
 		await expect(tagsSection).toBeVisible();
 		await expect(tagsSection.getByText("rust")).toBeVisible();
-		await expect(tagsSection.getByText("(24)")).toBeVisible();
+		await expect(tagsSection.getByText("24 articles")).toBeVisible();
 	});
 
 	test("renders degraded section warning banner when degradedSections is non-empty", async ({
@@ -106,7 +107,9 @@ test.describe("Desktop Global Search (/search)", () => {
 
 		const banner = page.getByRole("status");
 		await expect(banner).toBeVisible();
-		await expect(banner).toContainText("Some sections are unavailable: recaps");
+		await expect(banner).toContainText(
+			"Recaps are unavailable. Articles and tags are complete.",
+		);
 		await expect(
 			page.locator('[data-role="reference-articles-section"]'),
 		).toBeVisible();
