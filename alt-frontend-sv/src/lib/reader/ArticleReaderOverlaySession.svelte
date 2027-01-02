@@ -324,6 +324,7 @@ async function handleMarkAsRead() {
 
 	@media (width >= 64rem) {
 		.overlay-bar {
+			max-width: var(--spread);
 			margin: 0 var(--space-10);
 		}
 

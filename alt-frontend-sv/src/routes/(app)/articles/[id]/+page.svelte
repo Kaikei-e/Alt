@@ -169,4 +169,10 @@ beforeNavigate(({ shallow }) => {
 			padding-top: env(safe-area-inset-top, 0px);
 		}
 	}
+
+	@media (width >= 64rem) {
+		.back {
+			max-width: var(--spread);
+		}
+	}
 </style>
