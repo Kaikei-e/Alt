@@ -115,6 +115,7 @@ export async function captureSurface(
 		contentLocator: Locator;
 		expectedTitles: string[];
 		minVisibleTitles?: number;
+		clip?: { x: number; y: number; width: number; height: number };
 	},
 ): Promise<void> {
 	const minVisibleTitles = options.minVisibleTitles ?? 3;
@@ -148,6 +149,7 @@ export async function captureSurface(
 	await page.screenshot({
 		path: path.join(CAPTURE_RAW_DIR, options.filename),
 		fullPage: false,
+		clip: options.clip,
 		animations: "disabled",
 	});
 }

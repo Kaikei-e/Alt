@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { daysAgo, fulfillJson, hoursAgo } from "../helpers";
+import { READER_ARTICLE } from "./reader";
 
 export const SWIPE_RPCS = {
 	swipeData: "**/feeds/swipe/visual-preview/__data.json*",
@@ -40,13 +41,13 @@ export const SWIPE_DECK_ITEMS = [
 		id: "swipe-feed-1",
 		feedId: "019a9f00-5000-7000-8000-000000000001",
 		articleId: "019a9f00-5100-7000-8000-000000000001",
-		title: "Designing editorial grids with variable display type",
+		title: READER_ARTICLE.title,
 		description:
-			"Fluid measure constraints and optical font sizing preserve scanning rhythm across wide desktop desks and compact mobile screens. Pairing high-contrast ink tokens with warm paper backgrounds reduces eye fatigue during long morning reading sessions. Column rules and monospace datelines create clear structural hierarchy without heavy borders or decorative cards. Consistent vertical spacing keeps dense multi-column headlines readable even on narrow portrait viewports.",
-		link: "https://example.org/design/editorial-grids-variable-type",
+			"We rebuilt every read model from offset zero. Every drift we found came from the same mistake.",
+		link: READER_ARTICLE.url,
 		published: "2 hours ago",
 		createdAt: hoursAgo(2),
-		author: "Example Design Review",
+		author: "Example Systems Blog",
 		ogImageProxyUrl: "/v1/images/proxy/readme-sig-1/cover-1",
 	},
 	{

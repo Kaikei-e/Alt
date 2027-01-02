@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { daysAgo, fulfillJson, hoursAgo, hoursFromNow } from "../helpers";
+import { READER_ARTICLE } from "./reader";
 import {
 	IDEMPOTENCY_QUESTION_ANNOTATION,
 	THEME_ID,
@@ -17,9 +18,9 @@ export const TODAY_RPCS = {
 
 export const TODAY_QUEUE_ITEMS = [
 	{
-		articleId: "019a9f00-3000-7000-8000-000000000001",
-		title: "Structured concurrency patterns for Go worker pipelines",
-		url: "https://example.com/systems/structured-concurrency-go",
+		articleId: READER_ARTICLE.articleId,
+		title: READER_ARTICLE.title,
+		url: READER_ARTICLE.url,
 		sourceName: "Example Systems Blog",
 		imageUrl: "",
 		queuedAt: hoursAgo(2),
