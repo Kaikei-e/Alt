@@ -6,7 +6,7 @@
 
 It runs on your own machine, AI models included, so there is no cloud account and no API key. You need Docker and a GPU. The screens are in English; what the AI writes is in Japanese, even when the article is in English.
 
-[Try it](#try-it) · [How it works](#how-it-works) · [Work on it](#work-on-it) · [Documentation](#documentation)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Work on it](#work-on-it) · [Documentation](#documentation)
 
 ## One article, start to finish
 
@@ -87,7 +87,7 @@ To catch up on the news as a whole, there are a **3-Day Recap**, **Topic Cards**
 
 The screenshots show the real app with sample data. The AI text in them is in English so that you can read it here.
 
-## Try it
+## Quick start
 
 You need:
 
@@ -106,6 +106,23 @@ With an NVIDIA GPU, write `--gpu cuda` instead.
 The first run fetches or builds every service and downloads the models, so give it time. If a step fails, the script says what to fix, and you can run it again.
 
 When it says `Alt is ready`, open <http://localhost/>, create an account, and add your first feed under **Settings → Feeds** (on a phone, **Menu → Feeds**).
+
+<details>
+<summary><b>Check it from a terminal</b></summary>
+
+<br />
+
+```bash
+./bin/altctl status
+curl -fsS "http://localhost:${PLECTO_ADMIN_HOST_PORT:-8080}/readyz"  # edge
+curl -fsS http://localhost:9000/v1/health  # backend
+curl -fsS http://localhost:9250/health     # backend for the web app
+curl -fsS http://localhost:7700/health     # search
+```
+
+If port 8080 was taken, `altctl init` chose another one. It is `PLECTO_ADMIN_HOST_PORT` in `.env`.
+
+</details>
 
 ### Turn on the rest
 
