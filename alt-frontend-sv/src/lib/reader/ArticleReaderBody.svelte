@@ -374,6 +374,11 @@ const translationStatus = $derived.by(() => {
 		margin-top: var(--space-4);
 	}
 
+	.next-act,
+	.failed > .a-btnrow {
+		max-width: var(--measure);
+	}
+
 	.next-act > :global(.next-wide) {
 		width: 100%;
 	}
@@ -386,8 +391,9 @@ const translationStatus = $derived.by(() => {
 
 		.reader--rail {
 			display: grid;
-			max-width: none;
-			grid-template-columns: minmax(0, var(--measure)) minmax(16rem, 20rem);
+			max-width: var(--spread);
+			margin: 0;
+			grid-template-columns: minmax(0, var(--measure-wide)) minmax(16rem, 20rem);
 			grid-template-rows: auto 1fr;
 			grid-template-areas: "main side" "end side";
 			justify-content: space-between;
@@ -396,6 +402,10 @@ const translationStatus = $derived.by(() => {
 
 		.reader--rail .reader__main {
 			grid-area: main;
+		}
+
+		.reader--rail .article-surface {
+			--measure: var(--measure-wide);
 		}
 
 		.reader--rail .reader__end {

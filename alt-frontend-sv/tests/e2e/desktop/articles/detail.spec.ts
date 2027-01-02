@@ -1,4 +1,5 @@
 import { expect, test } from "../../fixtures/pomFixtures";
+import { expectTextBesideRail } from "../../helpers/readerLayout";
 import { fulfillJson } from "../../utils/mockHelpers";
 
 const FETCH_CONTENT =
@@ -111,45 +112,25 @@ test.describe("Desktop Article Detail", () => {
 		expect(railBox.width).toBeLessThanOrEqual(328);
 	});
 
-	test("article body keeps the reading measure beside the sidebar", async ({
-		page,
-	}) => {
-		await page.setViewportSize({ width: 1440, height: 900 });
-		const longBody = `<p>${"word ".repeat(400)}</p>`;
-		await page.route(FETCH_CONTENT, (route) =>
-			fulfillJson(route, {
-				content: longBody,
+	for (const width of [1280, 1440, 1920]) {
+		test(`the text reaches its side column at ${width}px`, async ({ page }) => {
+			await page.setViewportSize({ width, height: 900 });
+			const longBody = {
+				content: `<p>${"word ".repeat(400)}</p>`,
 				article_id: "art-measure",
-			}),
-		);
-		await page.route("**/api/client/articles/content**", (route) =>
-			fulfillJson(route, {
-				content: longBody,
-				article_id: "art-measure",
-			}),
-		);
+			};
+			await page.route(FETCH_CONTENT, (route) => fulfillJson(route, longBody));
+			await page.route("**/api/client/articles/content**", (route) =>
+				fulfillJson(route, longBody),
+			);
 
-		await page.goto(
-			"./articles/art-measure?url=https%3A%2F%2Fexample.com&title=Measure",
-		);
-		await page.waitForLoadState("domcontentloaded");
-
-		const content = page.locator(".article-content").first();
-		await expect(content).toBeVisible({ timeout: 10000 });
-
-		const box = await content.boundingBox();
-		expect(box).not.toBeNull();
-		if (!box) return;
-
-		// Body measure stays within readable band (≈55–80ch at current font)
-		expect(box.width).toBeGreaterThanOrEqual(480);
-		expect(box.width).toBeLessThanOrEqual(760);
-
-		// Body must not be pinned to the far left of the main area:
-		// its left edge should be meaningfully offset from the sidebar edge.
-		// At 1440px viewport with ~240px sidebar, anything under 280px means pinned-left.
-		expect(box.x).toBeGreaterThanOrEqual(280);
-	});
+			await page.goto(
+				"./articles/art-measure?url=https%3A%2F%2Fexample.com&title=Measure",
+			);
+			await expect(page.locator(".article-content").first()).toBeVisible();
+			await expectTextBesideRail(page.getByRole("main"));
+		});
+	}
 
 	test("rail is hidden on mobile viewport", async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });

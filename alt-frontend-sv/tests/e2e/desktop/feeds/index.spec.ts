@@ -9,6 +9,7 @@ import {
 	CONNECT_RPC_PATHS,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { expectTextBesideRail } from "../../helpers/readerLayout";
 import { DesktopFeedsPage } from "../../pages/desktop/DesktopFeedsPage";
 import { fulfillJson } from "../../utils/mockHelpers";
 
@@ -233,6 +234,21 @@ test.describe("Desktop Feeds", () => {
 		await expect(rail.getByText(/^source$/i)).toBeVisible();
 		await expect(rail.getByText(/example\.com/i)).toBeVisible();
 	});
+
+	for (const width of [1280, 1442, 1920]) {
+		test(`the overlay's text reaches its side column at ${width}px`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await feedsPage.goto();
+			await feedsPage.waitForFeedsLoaded();
+			await feedsPage.selectFeed("AI Trends");
+			await expect(
+				feedsPage.feedDetailModal.locator(".article-content").first(),
+			).toBeVisible();
+			await expectTextBesideRail(feedsPage.feedDetailModal);
+		});
+	}
 
 	test("comes back from a tag's page to the article that was selected", async ({
 		page,

@@ -29,6 +29,9 @@
 	--target-min: 44px;
 	--target-wide: 40px;
 	--measure: 36rem;
+	/* An article beside its side column, and the two together with the gap between them. */
+	--measure-wide: 60rem;
+	--spread: 85rem;
 
 	--rule-row: 1px;
 	--rule-head: 1px;
