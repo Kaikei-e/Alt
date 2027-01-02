@@ -99,7 +99,7 @@ body {
 }
 .hero-browser {
 	position: absolute;
-	left: 70px;
+	left: 50px;
 	top: 80px;
 	box-shadow:
 		0 34px 70px -24px rgba(0, 0, 0, 0.26),
@@ -107,7 +107,7 @@ body {
 }
 .hero-phone {
 	position: absolute;
-	right: 90px;
+	right: 50px;
 	bottom: 60px;
 	box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.36);
 }`;
@@ -122,12 +122,18 @@ const DESKTOP_FRAMES = [
 		filename: "gallery-desktop.png",
 		address: "localhost/feeds/visual-preview",
 	},
-	{ filename: "augur-desktop.png", address: "localhost/augur" },
+	{
+		filename: "augur-desktop.png",
+		address: `localhost/augur/${AUGUR_CONVERSATION_ID}`,
+	},
 	{
 		filename: "morning-letter-desktop.png",
 		address: "localhost/recap/morning-letter",
 	},
-	{ filename: "acolyte-desktop.png", address: "localhost/acolyte/reports" },
+	{
+		filename: "acolyte-desktop.png",
+		address: `localhost/acolyte/reports/${ACOLYTE_REPORT_ID}`,
+	},
 ] as const;
 
 const PHONE_FRAMES = [
@@ -312,6 +318,10 @@ test.describe("README Screenshot Captures", () => {
 			await page.goto(`/augur/${AUGUR_CONVERSATION_ID}`);
 
 			await expect(page.locator(".citation-rail")).toBeVisible();
+			// A saved conversation opens at its end; the picture starts at the first question.
+			await page.locator(".augur-thread").evaluate((thread) => {
+				thread.scrollTop = 0;
+			});
 
 			await captureSurface(page, {
 				filename: "augur-desktop.png",
@@ -503,7 +513,7 @@ test.describe("README Screenshot Captures", () => {
 				body: `${browserFrame({
 					src: themeDataUri,
 					address: `localhost/knowledge/themes/${THEME_ID}`,
-					width: 1250,
+					width: 1220,
 					className: "hero-browser",
 				})}
 ${phoneFrame({

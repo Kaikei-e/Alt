@@ -39,35 +39,37 @@ Storage, search and the language models all run on your machine under Docker Com
 
 | Stage | What you get | Where in the app |
 | :--- | :--- | :--- |
-| **Collect** | Subscribe by RSS link or OPML import. Feeds are polled every hour, with daily inflow caps. | Manage Feed Links |
-| **Read** | A short Today queue, swipe triage on your phone, a Gallery of covers and one quiet reader with a summary at hand. Favorites and history keep what you finished. | Today · Swipe · Gallery · Reader · Favorites · Read History |
-| **Digest** | A summary and tags for each article, a 3-Day Recap by genre, cross-source Topic Cards and a daily Morning Letter. | 3-Day Recap · Topic Cards · Morning Letter |
+| **Collect** | Subscribe by RSS link or OPML import. Feeds are polled every hour, with daily inflow caps. | Feeds |
+| **Read** | A short Today queue, swipe triage on your phone, a Gallery of covers, a Library of everything that arrived and one quiet reader with a summary at hand. Favorites and Viewed keep what you finished. | Today · Swipe · Gallery · Library · Reader · Favorites · Viewed |
+| **Digest** | A summary and tags for each article, a 3-Day Recap by genre, cross-source Topic Cards, a daily Morning Letter and a Daily Pulse that sets the recap beside what is new and unread. | 3-Day Recap · Topic Cards · Morning Letter · Daily Pulse |
 | **Ask** | Search across articles, recaps and tags. **Ask Augur** answers questions from your own articles, with citations; ask from a theme and the answer can be saved back to it. **Acolyte** writes long, versioned reports with sources. | Search · Ask Augur · Acolyte Reports |
 | **Keep** | Save a **takeaway** as you finish an article: a surprise, a question, a counterpoint or an insight. **Themes** turn the articles you have read into versioned pages where every key point links to its sources, next to your own questions and notes. Today brings takeaways back when they are worth a second look. **Tag Verse** maps your tags in 3D. | Reader · Themes · Takeaways · Today · Tag Trail · Tag Verse |
-| **Operate** | Web Push notifications, statistics, recap job status, and admin consoles for projections and system health. | Notifications · Dashboard · Statistics · Job Status · Admin |
+| **Operate** | Web Push notifications, statistics, recap job status, and admin screens for projections and system health. | Notifications · Statistics · Job Status · Knowledge Home · System Monitor |
 
 ## Screens
 
-On a phone the main tabs are **Today**, **Swipe**, **Gallery** and **Themes**; on a desktop the sidebar leads with Today, Themes, Gallery and Search. Everything else, from Ask Augur to the Morning Letter, sits one level down in the menu.
+On a phone the tabs are **Today**, **Swipe**, **Gallery**, **Themes** and **Menu**, and Menu leads to everything else. On a desktop the sidebar lists the main screens, from Today and Gallery to Ask Augur and Statistics, and shows related ones, such as the Morning Letter under 3-Day Recap, while you are in that part of the app.
+
+Every screen follows one design system: one main thing per screen, a typeface for each voice, and color only where it means something. The rules are in [DESIGN_LANGUAGE.md](alt-frontend-sv/docs/DESIGN_LANGUAGE.md) (in Japanese).
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/readme/today-desktop.webp" alt="Today: a Read today queue and a list of takeaways to revisit" /><br /><sub><b>Today</b> · what to read now, and what to think about again</sub></td>
-    <td width="50%" align="center"><img src="docs/images/readme/reader-desktop.webp" alt="Reader: an article with an AI summary in the side rail and saved takeaways below the text" /><br /><sub><b>Reader</b> · one reader, with a takeaway kept at the end</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/today-desktop.webp" alt="Today: one article to read now, the rest of the queue beside it, and takeaways to revisit below" /><br /><sub><b>Today</b> · what to read now, and what to think about again</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/reader-desktop.webp" alt="Reader: an article with its summary above the text and saved takeaways beside it" /><br /><sub><b>Reader</b> · one reader, with your takeaways beside the text</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/readme/gallery-desktop.webp" alt="Gallery: a grid of article cards with cover images" /><br /><sub><b>Gallery</b> · browse what arrived by its cover</sub></td>
-    <td width="50%" align="center"><img src="docs/images/readme/augur-desktop.webp" alt="Ask Augur: an answer with numbered citations and a rail of cited articles" /><br /><sub><b>Ask Augur</b> · answers from your own articles, with citations</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/gallery-desktop.webp" alt="Gallery: a grid of cover images, each with its title, source and date" /><br /><sub><b>Gallery</b> · browse what arrived by its cover</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/augur-desktop.webp" alt="Ask Augur: an answer with numbered citations and its sources listed beside it" /><br /><sub><b>Ask Augur</b> · answers from your own articles, with citations</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/readme/morning-letter-desktop.webp" alt="Morning Letter: a daily briefing document with a follow-up question pane" /><br /><sub><b>Morning Letter</b> · a daily briefing you can question</sub></td>
-    <td width="50%" align="center"><img src="docs/images/readme/acolyte-desktop.webp" alt="Acolyte: a long-form report with sections and sources" /><br /><sub><b>Acolyte</b> · long-form reports, versioned and sourced</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/morning-letter-desktop.webp" alt="Morning Letter: a daily briefing that opens with the top stories" /><br /><sub><b>Morning Letter</b> · a daily briefing you can question</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/acolyte-desktop.webp" alt="Acolyte: a long-form report with its sections, numbered citations and sources" /><br /><sub><b>Acolyte</b> · long-form reports, versioned and sourced</sub></td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/readme/today-phone.webp" alt="Today on a phone: a short reading queue above the bottom navigation" /><br /><sub><b>Today</b> · a short queue, not a backlog</sub></td>
+    <td width="33%" align="center"><img src="docs/images/readme/today-phone.webp" alt="Today on a phone: one article to read now, with the rest of the queue below it" /><br /><sub><b>Today</b> · a short queue, not a backlog</sub></td>
     <td width="33%" align="center"><img src="docs/images/readme/swipe-phone.webp" alt="Swipe on a phone: one article card with Pass and Read today actions" /><br /><sub><b>Swipe</b> · triage one card at a time</sub></td>
     <td width="33%" align="center"><img src="docs/images/readme/themes-phone.webp" alt="Themes on a phone: a list of themes with article counts and update dates" /><br /><sub><b>Themes</b> · one page per subject you keep reading about</sub></td>
   </tr>

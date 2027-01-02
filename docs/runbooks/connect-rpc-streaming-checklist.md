@@ -102,7 +102,7 @@ PM-2026-045 が「ログは出ていたが SLI / alert が無く 4 週間放置�
 
 ```bash
 # 1. 直近 30 日の HAR 取得 (ユーザフロー再現)
-#    Chrome DevTools → /home (alt-frontend-sv/src/routes/(app)/home) / augur conversation 開く →
+#    Chrome DevTools → /stats (alt-frontend-sv/src/routes/(app)/stats) / augur conversation 開く →
 #    Network tab Save all as HAR → tmp/<date>.har
 
 # 2. SSE body size が heartbeat 以上か (PM-2026-045 で body 42 byte = heartbeat のみ)

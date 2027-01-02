@@ -92,7 +92,7 @@ export function phoneFrame(options: {
 	className?: string;
 }): string {
 	const padding = Math.round(options.screenWidth * 0.03);
-	const screenRadius = Math.round(options.screenWidth * 0.14);
+	const screenRadius = Math.round(options.screenWidth * 0.1);
 	const outerRadius = screenRadius + padding;
 	const classes = options.className
 		? `phone-frame ${options.className}`

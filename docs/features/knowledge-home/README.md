@@ -2,6 +2,8 @@
 
 Knowledge Home is Alt's central knowledge discovery surface. It transforms raw RSS articles into a personalized, explainable feed where every item tells you *why* it appeared. Built on an **immutable, event-sourced CQRS architecture**, Knowledge Home treats events as the source of truth and read models as disposable projections that can be rebuilt at any time.
 
+> **Screen status**: `/home` has redirected to `/today` since [[001043]], and no screen renders Knowledge Home items. The event log, the projections, the API and the admin screen (`/admin/knowledge-home`) described here remain.
+
 The system spans multiple services: **alt-backend** hosts the API handlers and usecases, **knowledge-sovereign** owns all durable state, the event log, and the projectors (ADR 000944) via a dedicated database, and **alt-frontend-sv** renders the UI through a BFF layer. External services like **pre-processor** (summaries) and **tag-generator** (tags) feed events into the pipeline.
 
 ```mermaid
