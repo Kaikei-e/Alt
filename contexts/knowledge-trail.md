@@ -14,8 +14,9 @@ Alt の primary surface である **Knowledge Trail** 境界の用語集。実�
 
 **Knowledge Trail**:
 ユーザの認知の軌跡 (footprint の連なり) を背骨とし、システムが型付き分岐 (branch) を提案する
-閉じた認知フィードバック循環。`/knowledge/trail` に住む**調査の再開点 (resume surface)** であり、
-低頻度・高価値の rediscovery を仕事とする。毎日の入口は Knowledge Home が担い、Trail は
+閉じた認知フィードバック循環。**調査の再開点 (resume surface)** であり (画面は ADR-001043 で
+`/knowledge` に統合し、`/knowledge/trail` は転送だけ)、
+低頻度・高価値の rediscovery を仕事とする。毎日の入口は Today が担い、Trail は
 「中断した調査に戻る・過去に読んだものを再発見する」瞬間に開かれる (2026-07-18 grill で
 primary surface の位置づけを改訂)。成功の尺度は訪問頻度ではなく再開・再発見の成功。
 _Avoid_: feed, timeline, recommendation list, loop (旧世代の意味では), primary surface (改訂済み),

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
 	ACOLYTE_EXPECTED_TEXTS,
 	ACOLYTE_REPORT_ID,
@@ -31,7 +31,6 @@ import {
 	mockThemeRoutes,
 	THEME_EXPECTED_TEXTS,
 	THEME_ID,
-	THEME_LIST_TITLES,
 	THEME_PAGE,
 } from "./fixtures/themes";
 import {
@@ -53,6 +52,10 @@ import {
 function readRawDataUri(filename: string): string {
 	const filePath = path.join(CAPTURE_RAW_DIR, filename);
 	return `data:image/png;base64,${fs.readFileSync(filePath).toString("base64")}`;
+}
+
+async function topOf(locator: Locator): Promise<number> {
+	return Math.floor((await locator.boundingBox())?.y ?? 0);
 }
 
 async function waitForStageAssets(
@@ -99,7 +102,7 @@ body {
 }
 .hero-browser {
 	position: absolute;
-	left: 70px;
+	left: 50px;
 	top: 80px;
 	box-shadow:
 		0 34px 70px -24px rgba(0, 0, 0, 0.26),
@@ -107,7 +110,7 @@ body {
 }
 .hero-phone {
 	position: absolute;
-	right: 90px;
+	right: 50px;
 	bottom: 60px;
 	box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.36);
 }`;
@@ -122,18 +125,25 @@ const DESKTOP_FRAMES = [
 		filename: "gallery-desktop.png",
 		address: "localhost/feeds/visual-preview",
 	},
-	{ filename: "augur-desktop.png", address: "localhost/augur" },
+	{
+		filename: "augur-desktop.png",
+		address: `localhost/augur/${AUGUR_CONVERSATION_ID}`,
+	},
 	{
 		filename: "morning-letter-desktop.png",
 		address: "localhost/recap/morning-letter",
 	},
-	{ filename: "acolyte-desktop.png", address: "localhost/acolyte/reports" },
+	{
+		filename: "acolyte-desktop.png",
+		address: `localhost/acolyte/reports/${ACOLYTE_REPORT_ID}`,
+	},
 ] as const;
 
-const PHONE_FRAMES = [
-	"today-phone.png",
-	"swipe-phone.png",
-	"themes-phone.png",
+const STEPS = [
+	"step-pick.png",
+	"step-keep.png",
+	"step-collect.png",
+	"step-ask.png",
 ] as const;
 
 test.describe("README Screenshot Captures", () => {
@@ -218,33 +228,6 @@ test.describe("README Screenshot Captures", () => {
 		});
 	});
 
-	test.describe("Themes (phone)", () => {
-		test.use(PHONE_CONTEXT);
-
-		test("Themes on phone", async ({ page }) => {
-			await prepareCapturePage(page);
-			await mockThemeRoutes(page);
-
-			await page.goto("/knowledge");
-
-			await expect(
-				page.getByRole("heading", { level: 1, name: "Themes" }),
-			).toBeVisible();
-			await expect(
-				page.getByRole("navigation", { name: "Main navigation" }),
-			).toBeVisible();
-			await expect(page.getByTestId("theme-row")).toHaveCount(
-				THEME_LIST_TITLES.length,
-			);
-
-			await captureSurface(page, {
-				filename: "themes-phone.png",
-				contentLocator: page.getByTestId("themes-list"),
-				expectedTitles: THEME_LIST_TITLES,
-			});
-		});
-	});
-
 	test.describe("Reader (desktop)", () => {
 		test.use(DESKTOP_CONTEXT);
 
@@ -312,59 +295,15 @@ test.describe("README Screenshot Captures", () => {
 			await page.goto(`/augur/${AUGUR_CONVERSATION_ID}`);
 
 			await expect(page.locator(".citation-rail")).toBeVisible();
+			// A saved conversation opens at its end; the picture starts at the first question.
+			await page.locator(".augur-thread").evaluate((thread) => {
+				thread.scrollTop = 0;
+			});
 
 			await captureSurface(page, {
 				filename: "augur-desktop.png",
 				contentLocator: page.locator(".citation-rail"),
 				expectedTitles: AUGUR_EXPECTED_TEXTS,
-			});
-		});
-	});
-
-	test.describe("Visual Preview Swipe (phone)", () => {
-		test.use(PHONE_CONTEXT);
-
-		test("Swipe visual preview on phone", async ({ page }) => {
-			await prepareCapturePage(page);
-			await mockSwipeRoutes(page);
-
-			await page.goto("/today");
-			await page
-				.getByRole("navigation", { name: "Main navigation" })
-				.getByRole("link", { name: "Swipe" })
-				.click();
-			await page.waitForURL(/\/feeds\/swipe\/visual-preview/);
-
-			const card = page.getByTestId("visual-preview-card");
-			await expect(card).toBeVisible();
-			await page.getByTestId("swipe-pass-button").click();
-			await expect(page.getByTestId("dispatch-counter")).toHaveText("1 swiped");
-
-			await expect(
-				card.getByRole("heading", {
-					name: "Designing editorial grids with variable display type",
-				}),
-			).toBeVisible();
-			const coverImg = card.getByTestId("thumbnail-image");
-			await expect(coverImg).toBeVisible();
-			await expect
-				.poll(() =>
-					coverImg.evaluate(
-						(el) =>
-							el instanceof HTMLImageElement &&
-							el.complete &&
-							el.naturalWidth > 0,
-					),
-				)
-				.toBe(true);
-			await expect(page.getByTestId("swipe-pass-button")).toBeVisible();
-			await expect(page.getByTestId("swipe-queue-button")).toBeVisible();
-
-			await captureSurface(page, {
-				filename: "swipe-phone.png",
-				contentLocator: card,
-				expectedTitles: SWIPE_EXPECTED_TITLES,
-				minVisibleTitles: 1,
 			});
 		});
 	});
@@ -408,6 +347,88 @@ test.describe("README Screenshot Captures", () => {
 		});
 	});
 
+	test.describe("Steps (phone width)", () => {
+		// Wide enough to be read at its own size beside a paragraph.
+		test.use({ ...PHONE_CONTEXT, viewport: { width: 393, height: 640 } });
+		const NAV = 60;
+
+		test("Pick", async ({ page }) => {
+			await page.setViewportSize({ width: 393, height: 580 });
+			await prepareCapturePage(page);
+			await mockSwipeRoutes(page);
+			await page.goto("/today");
+			await page
+				.getByRole("navigation", { name: "Main navigation" })
+				.getByRole("link", { name: "Swipe" })
+				.click();
+			const card = page.getByTestId("visual-preview-card");
+			await page.getByTestId("swipe-pass-button").click();
+			await expect(
+				card.getByRole("heading", { name: READER_ARTICLE.title }),
+			).toBeVisible();
+			await expect(card.getByTestId("thumbnail-image")).toBeVisible();
+			await captureSurface(page, {
+				filename: "step-pick.png",
+				contentLocator: card,
+				expectedTitles: SWIPE_EXPECTED_TITLES,
+				minVisibleTitles: 1,
+			});
+		});
+
+		test("Keep", async ({ page }) => {
+			await prepareCapturePage(page);
+			await mockReaderRoutes(page);
+			await page.goto(READER_PATH);
+			const takeaways = page.getByTestId("article-takeaway-list");
+			await expect(takeaways).toBeVisible();
+			await page.getByText("We changed one rule").evaluate((paragraph) => {
+				const { top } = paragraph.getBoundingClientRect();
+				window.scrollTo(0, top + scrollY - 64);
+			});
+			const next = await topOf(
+				page.getByText("Surprise", { exact: true }).first(),
+			);
+			await captureSurface(page, {
+				filename: "step-keep.png",
+				contentLocator: takeaways,
+				expectedTitles: READER_EXPECTED_TEXTS,
+				minVisibleTitles: 2,
+				clip: { x: 0, y: 0, width: 393, height: next - 18 },
+			});
+		});
+
+		test("Collect", async ({ page }) => {
+			await prepareCapturePage(page);
+			await mockThemeRoutes(page);
+			await page.goto(`/knowledge/themes/${THEME_ID}`);
+			const next = await topOf(page.getByTestId("theme-keypoint-row").nth(1));
+			await captureSurface(page, {
+				filename: "step-collect.png",
+				contentLocator: page.getByTestId("theme-section-key-points"),
+				expectedTitles: THEME_EXPECTED_TEXTS,
+				clip: { x: 0, y: 0, width: 393, height: next - 4 },
+			});
+		});
+
+		test("Ask", async ({ page }) => {
+			await prepareCapturePage(page);
+			await mockAugurRoutes(page);
+			await page.goto(`/augur/${AUGUR_CONVERSATION_ID}`);
+			const thread = page.locator(".augur-thread");
+			await expect(thread).toBeVisible();
+			await thread.evaluate((element) => {
+				element.scrollTop = 0;
+			});
+			await captureSurface(page, {
+				filename: "step-ask.png",
+				contentLocator: thread,
+				expectedTitles: AUGUR_EXPECTED_TEXTS,
+				minVisibleTitles: 2,
+				clip: { x: 0, y: 0, width: 393, height: 640 - NAV },
+			});
+		});
+	});
+
 	test.describe("Frame Composition", () => {
 		test.describe("Desktop frames", () => {
 			test.use({
@@ -446,34 +467,19 @@ test.describe("README Screenshot Captures", () => {
 			}
 		});
 
-		test.describe("Phone frames", () => {
-			test.use({
-				viewport: { width: 600, height: 1100 },
-				deviceScaleFactor: 3,
-				colorScheme: "light",
-				contextOptions: { reducedMotion: "reduce" },
-				locale: "en-US",
-				timezoneId: "UTC",
-			});
+		test.describe("Step frames", () => {
+			test.use({ viewport: { width: 500, height: 800 }, deviceScaleFactor: 3 });
 
-			for (const filename of PHONE_FRAMES) {
-				test(`Compose phone frame for ${filename}`, async ({ page }) => {
+			for (const filename of STEPS) {
+				test(`Outline ${filename}`, async ({ page }) => {
 					await installCaptureNetworkGuard(page);
-
-					const html = frameDocument({
-						body: `<div class="stage">${phoneFrame({
-							src: readRawDataUri(filename),
-							screenWidth: 393,
-						})}</div>`,
-						extraCss: STAGE_CSS,
-					});
-					await page.setContent(html);
+					await page.setContent(
+						`<style>body{margin:0}img{display:block;box-sizing:border-box;width:393px;border:1px solid #c8c8c8}</style><img src="${readRawDataUri(filename)}" alt="">`,
+					);
 					await waitForStageAssets(page);
-
 					fs.mkdirSync(CAPTURE_OUTPUT_DIR, { recursive: true });
-					await page.locator(".stage").screenshot({
+					await page.locator("img").screenshot({
 						path: path.join(CAPTURE_OUTPUT_DIR, filename),
-						omitBackground: true,
 						animations: "disabled",
 					});
 				});
@@ -503,7 +509,7 @@ test.describe("README Screenshot Captures", () => {
 				body: `${browserFrame({
 					src: themeDataUri,
 					address: `localhost/knowledge/themes/${THEME_ID}`,
-					width: 1250,
+					width: 1220,
 					className: "hero-browser",
 				})}
 ${phoneFrame({

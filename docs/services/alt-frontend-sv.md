@@ -1,13 +1,13 @@
 # Alt Frontend SV
 
-_Last reviewed: September 5, 2026_
+_Last reviewed: September 5, 2026 (routes and screens: January 2, 2027)_
 
 **Location:** `alt-frontend-sv`
 **Base Path:** `/` (root). `vite.config.ts` sets `kit.paths.base = ""` via `sveltekit({ paths: { base: "" } })`. The app previously ran under `/sv`; that prefix now survives only as a small set of server-side redirect stubs (`/sv`, `/sv/home` → `/feeds`; `/sv/error`, `/sv/register`, `/sv/auth/login` → the equivalent root path) kept for old bookmarks and Kratos return URLs.
 
 ## Role
 - **Next-Gen Frontend**: A SvelteKit (Svelte 5 Runes) + Vite application serving as the modern, high-performance interface for the platform.
-- **Unified Interface**: Serves both desktop (dashboard) and mobile (feed reader) experiences with a focus on speed and interaction.
+- **Unified Interface**: One set of screens for phones, tablets and desktops. Most screens are one component whose layout changes at 48rem and 64rem.
 - **Auth Consumer**: Integrated with Ory Kratos for identity management, using `auth-hub` for backend token exchange.
 
 ## Architecture Snapshot
@@ -17,8 +17,8 @@ _Last reviewed: September 5, 2026_
 | **Routing** | File-system based routing in `src/routes`. Served at the **root (`/`)** base path (configured in `vite.config.ts`). |
 | **State Management** | **Svelte 5 Runes** (`$state`, `$derived`, `$effect`) for reactive state. `src/lib/stores` contains global stores (e.g., `auth.svelte.ts`). |
 | **Data Fetching** | `src/lib/api.ts` wraps `fetch` for REST. `src/lib/connect/` handles Connect-RPC. Server-side calls (`transport-server.ts`, `backend-rest-client.ts`) target `BACKEND_CONNECT_URL` / `BACKEND_REST_URL`, which in the Compose deployment (`compose/core.yaml`) default to `alt-butterfly-facade:9250` — i.e. through the BFF, not straight to alt-backend. Token exchange with `auth-hub` provides `X-Alt-Backend-Token` (JWT). |
-| **Real-time** | Connect-RPC server streaming via `src/lib/connect/streamingAdapter.ts` is now the typed stream path and has replaced the REST SSE fallback for feed stats (`useFeedStats.svelte.ts` delegates to `useStreamingFeedStats.svelte.ts`). Raw SSE parsing helpers remain at `src/lib/utils/sse-parser.ts` / `sse-processors.ts`; the only remaining `EventSource` consumer is the dashboard's `SystemMonitorTab.svelte`. |
-| **Styling** | **TailwindCSS v4** (using the new Vite plugin) with `bits-ui` for primitives and `lucide-svelte` for icons. |
+| **Real-time** | Connect-RPC server streaming via `src/lib/connect/streamingAdapter.ts` is now the typed stream path and has replaced the REST SSE fallback for feed stats (`useFeedStats.svelte.ts` delegates to `useStreamingFeedStats.svelte.ts`). Raw SSE parsing helpers remain at `src/lib/utils/sse-parser.ts` / `sse-processors.ts`; the only remaining `EventSource` consumer is `SystemMonitorTab.svelte` on `/eval-dashboard`. |
+| **Styling** | **TailwindCSS v4** (using the new Vite plugin) with `bits-ui` for primitives and `@lucide/svelte` for icons. |
 | **Middleware** | `src/hooks.server.ts` validates Ory sessions, populates `event.locals.User` / `Session`, and handles redirects for protected routes. |
 
 ### Data Path Overview
@@ -77,41 +77,45 @@ The app uses SvelteKit file-system routing at the root base path. The `(app)` ro
 
 | Route | Description | Layout Group |
 |-------|-------------|--------------|
-| `/` | Landing page with auth status and login/register links | root |
-| `/home` | Home dashboard (mobile: feed stats with SSE; desktop: redirects) | `(app)` |
+| `/` | Signed-in readers go to `/today` (303); anyone else gets links to log in or register | root |
+| `/today` | Today, the start screen: the reading queue, takeaways to revisit, the recap and updated themes | `(app)` |
+| `/home` | Redirects to `/today` ([[001043]]) | `(app)` |
 | `/login` | Ory Kratos login flow | root |
 | `/auth/login` | Alternative Ory Kratos login flow | root |
 | `/register` | Ory Kratos registration flow | root |
 | `/error` | Error display page | root |
-| `/feeds` | Feed list (desktop: grid + modal; mobile: swipe cards) | `(app)` |
+| `/feeds` | Library: every article by date, with the chosen one beside the list on a desktop | `(app)` |
 | `/feeds/search` | Full-text feed search with infinite scroll | `(app)` |
-| `/feeds/favorites` | Favorite/bookmarked feeds | `(app)` |
-| `/feeds/viewed` | Previously viewed feeds | `(app)` |
-| `/feeds/swipe` | Swipe-based feed reader | `(app)` |
-| `/feeds/swipe/visual-preview` | Visual preview for swipe cards | `(app)` |
-| `/feeds/visual-preview` | Visual preview (non-swipe entry point) | `(app)` |
-| `/feeds/tag-trail` | Tag-based feed browsing | `(app)` |
-| `/feeds/tag-verse` | 3D tag cloud visualization (Tag Verse) | `(app)` |
+| `/feeds/favorites` | Favorites: articles the reader kept | `(app)` |
+| `/feeds/viewed` | Viewed: articles the reader has read | `(app)` |
+| `/feeds/swipe` | Redirects to `/feeds/swipe/visual-preview` | `(app)` |
+| `/feeds/swipe/visual-preview` | Swipe: one card at a time, left to pass and right to read today. On a desktop it points to the Library | `(app)` |
+| `/feeds/visual-preview` | Gallery: articles by their cover image | `(app)` |
+| `/feeds/tag-trail` | Tag Trail: from one article to others that share its tags | `(app)` |
+| `/feeds/tag-verse` | Tag Verse: the tags in 3D, or as a list | `(app)` |
 | `/articles/[id]` | Article detail view | `(app)` |
 | `/articles/by-tag` | Articles filtered by tag | `(app)` |
-| `/settings/feeds` | RSS feed management (add/remove/subscribe) | `(app)` |
+| `/settings/feeds` | Feeds: add and remove feeds, OPML, daily caps | `(app)` |
 | `/settings/notifications` | Notification preferences | `(app)` |
 | `/settings/knowledge-home-admin` | Redirects to `/admin/knowledge-home` | `(app)` |
 | `/search` | Global search | `(app)` |
 | `/augur` | AI chat interface (Ask Augur) | `(app)` |
 | `/augur/[conversationId]` | Single Augur conversation | `(app)` |
-| `/augur/history` | Augur conversation history | `(app)` |
+| `/augur/history` | History of Augur conversations | `(app)` |
 | `/acolyte` | Acolyte report list | `(app)` |
 | `/acolyte/new` | Start a new Acolyte report | `(app)` |
 | `/acolyte/reports/[id]` | Acolyte report detail | `(app)` |
-| `/knowledge/trail` | Redirects to `/knowledge` | `(app)` |
+| `/knowledge` | Themes: pages built from the articles the reader has read | `(app)` |
+| `/knowledge/themes/[themeId]` | One theme: key points with their sources, and the reader's questions and notes | `(app)` |
+| `/knowledge/takeaways` | Takeaways: every note the reader has kept | `(app)` |
+| `/knowledge/trail` | Redirects to `/knowledge` ([[001043]]) | `(app)` |
 | `/recap` | 3-day recap viewer | `(app)` |
 | `/recap/cards` | Topic Cards recap viewer (ranked Japanese story cards with sources) | `(app)` |
 | `/recap/morning-letter` | Morning letter recap | `(app)` |
 | `/recap/job-status` | Recap generation job status | `(app)` |
 | `/dashboard` | Daily Pulse: the recap, the latest unread articles and the running counts | `(app)` |
-| `/stats` | Feed analytics and trend charts | `(app)` |
-| `/menu` | Mobile menu / navigation hub | `(app)` |
+| `/stats` | Statistics: counts and trend charts | `(app)` |
+| `/menu` | Menu: the phone's way to every screen the tabs do not hold | `(app)` |
 | `/admin/knowledge-home` | Knowledge Home admin dashboard (SLO, Reproject, Backfill, Projection Health) | `(app)` |
 | `/admin/monitor` | System monitor (Prometheus-backed, via `AdminMonitorService`) | `(app)` |
 | `/eval-dashboard` | `Recap Evaluation`: evaluation metrics dashboard (classification, clustering, summarization) | root |
@@ -143,13 +147,14 @@ Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_UR
 ## Key Directories
 
 - `src/routes`:
-    - `(app)/feeds`: Unified feed views (responsive desktop/mobile).
+    - `(app)/today`: Today, the start screen.
+    - `(app)/feeds`: Library, Favorites, Viewed, Swipe, Gallery, Tag Trail and Tag Verse.
+    - `(app)/knowledge`: Themes and Takeaways.
     - `(app)/augur`: AI chat interface.
     - `(app)/recap/*`: Recap views (3-day, topic cards, morning letter, job status).
     - `(app)/settings/feeds`: Feed management.
     - `(app)/dashboard`: Daily Pulse, the recap and the latest articles at a glance.
     - `(app)/stats`: Analytics and trend charts.
-    - `/home`: Mobile home dashboard.
     - `/login`, `/register`: Authentication pages.
     - `/health`: Health check endpoint.
     - `/api/v2/[...path]`: Connect-RPC proxy endpoint.
@@ -178,8 +183,10 @@ Located in `src/lib/connect/`:
 | `rss.ts` | RSS feed management (add, remove, import OPML) |
 | `morning_letter.ts` | Morning letter generation and retrieval |
 | `knowledge_home_admin.ts` | Knowledge Home Admin API client (projection health, feature flags, backfill, SLO, reproject operations) |
-| `knowledge_home.ts` | KnowledgeHomeService client (Knowledge Home items) |
-| `knowledge_trail.ts` | KnowledgeTrailService client (Knowledge Trail footprint spine) |
+| `reading.ts` | The Read today queue, takeaways, article connections and Themes |
+| `tts.ts` | TTSService client (streamed speech) |
+| `knowledge_home.ts` | KnowledgeHomeService client. Since `/home` became a redirect ([[001043]]), screens use it only to record that an article was opened |
+| `knowledge_trail.ts` | KnowledgeTrailService client. No screen uses it since `/knowledge/trail` became a redirect ([[001043]]) |
 | `global_search.ts` | GlobalSearchService client |
 | `acolyte.ts` / `acolyteAutostart.ts` | Acolyte report client (REST wrapper over `/api/v2` pending proto codegen) and autostart/resume URL-param resolution |
 | `admin_monitor.ts` | AdminMonitorService client (system monitor, Prometheus-backed) |
@@ -305,7 +312,10 @@ bun run format
 # Run unit tests (Vitest — not `bun test`, see alt-frontend-sv/CLAUDE.md)
 bun run test
 
-# Run E2E tests (Playwright)
+# Run component tests (Vitest in Chromium)
+bun run test:client
+
+# Run E2E tests (Playwright against mock servers)
 bun run test:e2e
 ```
 

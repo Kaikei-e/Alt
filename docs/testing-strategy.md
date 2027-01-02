@@ -333,7 +333,7 @@ altctl/pacts/altctl-knowledge-sovereign.json
 フロントエンドのモックデータが proto スキーマと乖離していないことを検証する。
 
 ```bash
-cd alt-frontend-sv && bun test src/test/contracts/
+cd alt-frontend-sv && bun run test src/test/contracts/
 ```
 
 | テストファイル | 検証内容 |
@@ -458,7 +458,7 @@ flowchart TD
 ## その他のテストカテゴリ
 
 ### Unit Tests
-- **Frontend**: `cd alt-frontend-sv && bun test`
+- **Frontend**: `cd alt-frontend-sv && bun run test`（`bun test` は別のテストランナーが動くので使わない）
 - **Backend (Go)**: `cd <service>/app && go test ./...`
 - **Backend (Python)**: `cd <service>/app && SERVICE_SECRET=test-secret uv run pytest tests/ -v`
 - **Backend (Rust)**: `cd <service> && cargo test`
@@ -470,8 +470,8 @@ flowchart TD
 
 ### E2E Tests (Mock)
 - **Command**: `cd alt-frontend-sv && bun run test:e2e`
-- **Projects**: auth, desktop-chromium, desktop-webkit, mobile-chrome, mobile-safari
-- **Location**: `tests/e2e/{auth,desktop,mobile}/`
+- **Projects**: auth, desktop-chromium, desktop-webkit, mobile-chrome, mobile-safari, a11y-desktop, a11y-mobile
+- **Location**: `tests/e2e/{auth,desktop,mobile,a11y}/`
 
 ### E2E Tests (Integration)
 - **Command**: `ALT_RUNTIME_URL=http://<IP>:4173/sv/ bun run test:e2e:integration`

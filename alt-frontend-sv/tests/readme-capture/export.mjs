@@ -13,7 +13,7 @@ const OUTPUT_DIR = path.resolve("../docs/images/readme");
 function targetWidthFor(filename) {
 	if (filename === "hero.png") return 2400;
 	if (filename.endsWith("-desktop.png")) return 1920;
-	if (filename.endsWith("-phone.png")) return 720;
+	if (filename.startsWith("step-")) return 786;
 	return null;
 }
 

@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { daysAgo, fulfillJson } from "../helpers";
-import { AUGUR_CONVERSATION_ID } from "./augur";
 
 export const THEME_RPCS = {
 	listThemes: "**/api/v2/alt.reading.v1.ReadingService/ListThemes",
@@ -13,11 +12,14 @@ export const THEME_RPCS = {
 		"**/api/v2/alt.reading.v1.ReadingService/ListArticleAnnotations",
 } as const;
 
+/** Here and not in augur.ts, which takes its sources from this file. */
+export const AUGUR_CONVERSATION_ID = "019a9f00-4000-7000-8000-000000000001";
+
 export const THEME_ID = "019a9f00-6000-7000-8000-000000000001";
 
-const SRC_SHADOW = "019a9f00-6100-7000-8000-000000000001";
-const SRC_IDEMPOTENCY = "019a9f00-6100-7000-8000-000000000002";
-const SRC_CHECKPOINTS = "019a9f00-6100-7000-8000-000000000003";
+export const SRC_SHADOW = "019a9f00-6100-7000-8000-000000000001";
+export const SRC_IDEMPOTENCY = "019a9f00-6100-7000-8000-000000000002";
+export const SRC_CHECKPOINTS = "019a9f00-6100-7000-8000-000000000003";
 export const SRC_REPLAY = "019a9f00-6100-7000-8000-000000000004";
 const SRC_COMPACTION = "019a9f00-6100-7000-8000-000000000005";
 
@@ -57,12 +59,12 @@ export const THEME_PAGE = {
 	createdAt: daysAgo(1),
 	keyPoints: [
 		{
-			text: "A shadow projection can be rebuilt from offset zero while readers stay on the live table, then swapped in a single transaction.",
-			sourceArticleIds: [SRC_SHADOW, SRC_REPLAY],
-		},
-		{
 			text: "A projector should read only the event payload; looking up the latest row makes a replay disagree with the original run.",
 			sourceArticleIds: [SRC_REPLAY],
+		},
+		{
+			text: "A shadow projection can be rebuilt from offset zero while readers stay on the live table, then swapped in a single transaction.",
+			sourceArticleIds: [SRC_SHADOW, SRC_REPLAY],
 		},
 		{
 			text: "Consumers need idempotency keys, because at-least-once delivery hands the same event over again after a crash.",
@@ -213,8 +215,6 @@ export const THEME_LIST = [
 		lastOpenedVersion: 1,
 	},
 ];
-
-export const THEME_LIST_TITLES = THEME_LIST.map((theme) => theme.title);
 
 export async function mockThemeRoutes(page: Page): Promise<void> {
 	await Promise.all([

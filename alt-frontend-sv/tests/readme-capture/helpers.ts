@@ -115,6 +115,7 @@ export async function captureSurface(
 		contentLocator: Locator;
 		expectedTitles: string[];
 		minVisibleTitles?: number;
+		clip?: { x: number; y: number; width: number; height: number };
 	},
 ): Promise<void> {
 	const minVisibleTitles = options.minVisibleTitles ?? 3;
@@ -142,10 +143,13 @@ export async function captureSurface(
 	}
 	expect(visibleTitles).toBeGreaterThanOrEqual(minVisibleTitles);
 
+	// The pointer stays where it last pressed and would leave that button shaded.
+	await page.mouse.move(0, 0);
 	fs.mkdirSync(CAPTURE_RAW_DIR, { recursive: true });
 	await page.screenshot({
 		path: path.join(CAPTURE_RAW_DIR, options.filename),
 		fullPage: false,
+		clip: options.clip,
 		animations: "disabled",
 	});
 }

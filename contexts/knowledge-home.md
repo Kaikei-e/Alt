@@ -1,6 +1,6 @@
 # Knowledge Home — Context Glossary
 
-`/home` を surface とするダッシュボード型境界。Today's Digest と Recall candidate を束ね、
+`/home` を surface としていたダッシュボード型境界（画面は ADR-001043 で `/today` に統合し、`/home` は転送だけ）。Today's Digest と Recall candidate を束ね、
 append-only の `knowledge_events` から disposable read model へ投影する。
 knowledge-sovereign / alt-backend / alt-frontend-sv にまたがる。
 

@@ -93,5 +93,10 @@ TRUNCATE と checkpoint UPDATE は必ず同一トランザクションで行う�
    `TestProjector_ActOutcomeReplayIsDeterministic` が CI で保証。密度耐性
    (batch 境界での silent truncation) は
    `TestProjector_HighDensityReplayIsExactAtBatchBoundaries` が保証。
-3. `/knowledge/trail` の spine が表示され、歴史 Loop 期イベント由来の
-   footprint が残っていること (event log 永久保存の検証)。
+3. 歴史 Loop 期イベント由来の footprint が残っていること (event log 永久保存の検証)。
+   `/knowledge/trail` は `/knowledge` へ転送されるので ([[001043]])、画面ではなく SQL で見る。
+   `knowledge_loop.acted.v1` の行があればよい。
+   ```sql
+   SELECT source_event_type, COUNT(*), MIN(occurred_at), MAX(occurred_at)
+   FROM knowledge_trail_footprints GROUP BY 1 ORDER BY 1;
+   ```

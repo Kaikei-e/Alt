@@ -21,6 +21,7 @@
 - `daily/` — デイリーノート（gitignored、YYYY-MM-DD.md）
 - `proposals/` — 提案書（コードから参照される歴史的記録）
 - `testing-strategy.md` — テスト戦略ドキュメント（ルート直下保持）
+- `architecture.md` — 全体像（サービスの地図、記事の一生、質問の流れ、ディレクトリ一覧）。README から移した入口（ルート直下保持）
 
 ## ルール
 - frontmatter必須: title, date, tags

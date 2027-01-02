@@ -23,7 +23,7 @@
 6. **Communicate** – Summarize changes, list tests, surface risks, and suggest next actions.
 
 ## Repository Map
-- `alt-frontend-sv/` – SvelteKit 2 + Svelte 5 Runes client (TailwindCSS v4, Vitest, Playwright).
+- `alt-frontend-sv/` – SvelteKit 3 + Svelte 5 Runes client (TailwindCSS v4, Vitest, Playwright).
 - `alt-backend/app/` – Go 1.27.1 HTTP API in Clean Architecture layers.
 - `alt-backend/sidecar-proxy/` – Go egress proxy (historical; not run by compose).
 - `pre-processor/app/` – Go feed and summarization worker with exponential-backoff retries.
@@ -81,7 +81,7 @@
 - **Deno TypeScript** – Use `@std/testing` BDD utilities, stub global fetch for token refresh tests, never log secrets.
 
 ## Service Capsules
-- **alt-frontend-sv** – SvelteKit App Router at `/`, Alt-Paper theme, Runes-only. Tests via Vitest; Playwright E2E uses page objects. Lint/format (`biome`) before hand-off.
+- **alt-frontend-sv** – SvelteKit routes at `/`, one design system (`alt-frontend-sv/docs/DESIGN_LANGUAGE.md`), Runes-only. Tests via Vitest; Playwright E2E uses page objects. Lint/format (`biome`) before hand-off.
 - **alt-backend** – Echo handlers → Usecase → Port → Gateway → Driver. Respect rate limiting (5 s external API gap). Use `log/slog` and structured error wrapping.
 - **Sidecar Proxy** – Go reverse proxy (historical; compose does not run it). Outbound allowlists, timeouts, header normalization.
 - **auth-hub** – Kratos session validator with 5-minute TTL cache. Exposes `/validate` and `/health`; ensure identity headers (`X-Alt-*`) are authoritative.

@@ -251,10 +251,10 @@ docker exec alt-knowledge-sovereign-db-1 \
    GROUP BY 1 ORDER BY 1 DESC LIMIT 3;"
 ```
 
-Expected: the new `v_active` has `empty_url` ≤ original-no-URL count (≈14,946 as of 2026-04-28). Articles with `articles.url` truly missing in the source-of-truth table stay empty (legitimate `Archived` kicker).
+Expected: the new `v_active` has `empty_url` ≤ original-no-URL count (≈14,946 as of 2026-04-28). Articles with `articles.url` truly missing in the source-of-truth table stay empty, which is correct.
 
-### Step 5 — UI verification
+### Step 5 — If the count is still high
 
-Browse `/home`. The `Archived · No source URL` kicker should now appear only on the small subset of articles whose `articles.url` was never recorded — not the majority.
+No screen shows these items any more: `/home` redirects to `/today` ([[001043]]), so Step 4 is the check.
 
-If many cards still show the kicker, re-emit Step 1 with the corrected SQL filter and repeat Steps 2–4.
+If `empty_url` is well above the number of articles whose `articles.url` was never recorded, re-emit Step 1 with the corrected SQL filter and repeat Steps 2–4.
