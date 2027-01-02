@@ -94,19 +94,19 @@ units:
     # Read-only Docker API proxy that replaced the raw docker.sock mounts on the
     # 16 log forwarders and cAdvisor; long-running by design (security boundary).
     exception: X-SECURITY-BOUNDARY
-    sunset: "2026-12-31"
+    sunset: "2027-06-30"
   embedding-proxy:
     class: essential
     kind: app
     # Token-auth boundary; raw embedding Ollama has no alt-network access.
     exception: X-SECURITY-BOUNDARY
-    sunset: "2026-12-31"
+    sunset: "2027-06-30"
   generation-proxy:
     class: essential
     kind: app
     # Token-auth boundary; raw generation Ollama has no alt-network access.
     exception: X-SECURITY-BOUNDARY
-    sunset: "2026-12-31"
+    sunset: "2027-06-30"
   grafana:
     class: platform
     kind: platform
@@ -172,7 +172,7 @@ units:
     kind: platform
     # Private Plecto-to-Rask relay inserts the file-backed ingest credential.
     exception: X-SECURITY-BOUNDARY
-    sunset: "2026-12-31"
+    sunset: "2027-06-30"
   pact-broker:
     class: platform
     kind: platform
